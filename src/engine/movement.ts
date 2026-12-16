@@ -1,0 +1,476 @@
+import { BUILDING_IDS, type BuildingId } from '../data/buildings';
+import { mapResources, RESOURCE_KEYS, zeroResources } from '../data/resources';
+import { defaultPlan, type BattlePlan } from '../data/tactics';
+import { emptyUnits, UNIT_IDS, type UnitCounts } from '../data/units';
+import { addUnits, armySpeed, carryCapacity, describeUnits, hasUnits, subUnits, totalUnits } from './army';
+import { applyLeader, planEffects, planProblems } from './combat/modifiers';
+import { catapultDamage, ramDamage, simulateBattle, takeLoot } from './combat/simulate';
+import { captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_TURNS } from './conquest';
+import { hasPact, ownerName, recordGrievance } from './diplomacy';
+import { DEFENDING_SCOUT_STRENGTH, observe, recordBattleIntel, recordSnapshot, tierForSurvivors } from './intel';
+import { deliverGoods } from './market';
+import type { Rng } from './rng';
+import type { ArmyMission, BattleReport, GameEvent, GameState, Movement, ScoutReport, Village, VillageId } from './types';
+import { storageCaps } from './village';
+import { WARLORD_SPEED } from '../data/warlord';
+import { canLead, gainXp, guardBonus, hasTalent, leaderBonus, warlordAt, wound, xpForKills } from './warlord';
+import { spoilsFor } from './oasis';
+import { applyRealm, mountedSpeedBonus, realmMods, scoutPower } from './realm';
+import { ARMY_SIGHT, distance, isExplored, reveal, travelTurns } from './world';
+
+export type SendCheck = { travel: number; arriveTurn: number } & ({ ok: true } | { ok: false; reason: string });
+
+export function checkSend(
+  state: GameState,
+  fromId: VillageId,
+  toId: VillageId,
+  troops: UnitCounts,
+  mission: ArmyMission = 'raid',
+  plan?: BattlePlan,
+  warlord = false,
+): SendCheck {
+  const from = state.villages[fromId];
+  const to = state.villages[toId];
+  const ownSpeed = armySpeed(troops, from ? mountedSpeedBonus(state, from.owner) : 0);
+  const speed = warlord ? Math.min(WARLORD_SPEED, ownSpeed) : ownSpeed;
+  const extra = (mission === 'raid' || mission === 'assault') && plan ? planEffects(plan, []).extraTurns : 0;
+  const quick = warlord && hasTalent(state.warlord, 'quartermaster') ? 1 : 0;
+  const travel = from && to && Number.isFinite(speed) ? Math.max(1, travelTurns(distance(from, to), speed) + extra - quick) : 0;
+  const base = { travel, arriveTurn: state.turn + travel };
+  const fail = (reason: string): SendCheck => ({ ok: false, reason, ...base });
+
+  if (!from || from.owner === 'barbarian') return fail('You can only send troops from your own village');
+  if (!to) return fail('Unknown target');
+  if (to.id === from.id) return fail('Choose another village as the target');
+  if (mission === 'reinforce' && to.owner !== from.owner) return fail('You can only reinforce your own villages');
+  if (mission !== 'reinforce' && to.owner === from.owner) return fail('That village is yours. Choose Reinforce');
+  if (from.owner === 'player' && !isExplored(state.world, to.x, to.y)) return fail('Target is not explored');
+  if ((mission === 'raid' || mission === 'assault') && hasPact(state, from.owner, to.owner)) {
+    return fail(`You have a pact with ${ownerName(state, to.owner)}. Break it first (Tribes)`);
+  }
+  if (to.oasis) {
+    if (mission === 'scout') return fail('You can count the beasts from here: no need to scout');
+    if (troops.noble > 0) return fail('Nobles cannot talk to beasts');
+    if (to.oasis.holder && state.villages[to.oasis.holder]?.owner === from.owner) return fail('You hold this oasis');
+  }
+  if (warlord) {
+    if (from.owner !== 'player') return fail('Only your tribe has a Hero');
+    if (mission === 'scout') return fail('The Hero does not scout');
+    const lead = canLead(state, fromId);
+    if (!lead.ok) return fail(lead.reason);
+  }
+  if (!UNIT_IDS.every((id) => Number.isInteger(troops[id]) && troops[id] >= 0)) return fail('Invalid troop counts');
+  if (totalUnits(troops) === 0 && !(warlord && mission === 'reinforce')) return fail('Select some troops');
+  if (!hasUnits(from.troops, troops)) return fail('Not enough troops at home');
+  if (mission === 'scout' && totalUnits(troops) !== troops.scout) return fail('Only Scouts can scout');
+  if ((mission === 'raid' || mission === 'assault') && troops.scout === totalUnits(troops)) {
+    return fail('Scouts cannot fight alone. Choose Scout');
+  }
+  if (mission === 'raid' && troops.noble > 0) return fail('Nobles only join assaults');
+  if ((mission === 'raid' || mission === 'assault') && plan) {
+    const problems = planProblems(plan, troops);
+    if (problems.length) return fail(problems[0]);
+  }
+  return { ok: true, ...base };
+}
+
+export function sendArmy(
+  state: GameState,
+  fromId: VillageId,
+  toId: VillageId,
+  troops: UnitCounts,
+  mission: ArmyMission,
+  planIn?: BattlePlan,
+  warlord = false,
+): Movement {
+  const plan = mission === 'raid' || mission === 'assault' ? (planIn ?? defaultPlan(mission)) : undefined;
+  const check = checkSend(state, fromId, toId, troops, mission, plan, warlord);
+  if (!check.ok) throw new Error(check.reason);
+  if (warlord) state.warlord.away = true;
+  const from = state.villages[fromId];
+  from.troops = subUnits(from.troops, troops);
+  const m: Movement = {
+    id: `m${state.nextId++}`,
+    kind: mission,
+    plan,
+    homeId: fromId,
+    fromId,
+    toId,
+    troops: { ...troops },
+    loot: zeroResources(),
+    departTurn: state.turn,
+    arriveTurn: check.arriveTurn,
+    warlord: warlord || undefined,
+  };
+  state.movements.push(m);
+  return m;
+}
+
+/** Resolves every movement that arrives at the start of the next turn. Mutates state. */
+export function resolveArrivals(state: GameState, rng: Rng, events: GameEvent[]): void {
+  const arrivingTurn = state.turn + 1;
+  const arriving = state.movements
+    .filter((m) => m.arriveTurn <= arrivingTurn)
+    .sort((a, b) => a.arriveTurn - b.arriveTurn || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+  state.movements = state.movements.filter((m) => m.arriveTurn > arrivingTurn);
+
+  for (const m of arriving) {
+    switch (m.kind) {
+      case 'return':
+        arriveHome(state, m, events);
+        break;
+      case 'scout':
+        arriveScouts(state, m, rng, events);
+        break;
+      case 'reinforce':
+        arriveReinforcement(state, m, events);
+        break;
+      case 'trade': {
+        const [delivered, back] = deliverGoods(state, m);
+        const to = state.villages[m.toId];
+        events.push({
+          turn: state.turn,
+          kind: 'trade',
+          villageId: m.toId,
+          text: `Merchants delivered ${delivered} resources to ${to?.name}${back > 0 ? `; ${back} did not fit and go back` : ''}.`,
+        });
+        break;
+      }
+      default:
+        arriveAtTarget(state, m, rng, events);
+    }
+  }
+}
+
+function sendHome(state: GameState, m: Movement, from: Village, home: Village, troops: UnitCounts, loot = zeroResources()) {
+  // The Hero comes home even when nobody else does.
+  if (totalUnits(troops) === 0 && !m.warlord) return;
+  const own = armySpeed(troops, mountedSpeedBonus(state, home.owner));
+  const speed = m.warlord ? Math.min(WARLORD_SPEED, own) : own;
+  state.movements.push({
+    id: `m${state.nextId++}`,
+    kind: 'return',
+    homeId: home.id,
+    fromId: from.id,
+    toId: home.id,
+    troops,
+    loot,
+    departTurn: state.turn + 1,
+    arriveTurn: state.turn + 1 + travelTurns(distance(from, home), speed),
+    spotted: m.spotted,
+    warlord: m.warlord,
+  });
+}
+
+function arriveHome(state: GameState, m: Movement, events: GameEvent[]): void {
+  const home = state.villages[m.homeId];
+  if (!home) return;
+  if (m.warlord) {
+    state.warlord.away = false;
+    state.warlord.homeId = home.id;
+  }
+  const caps = storageCaps(home);
+  home.resources = mapResources(home.resources, (have, k) => Math.min(caps[k], have + m.loot[k]));
+  if (m.merchants) return; // merchants are free again; any unsold goods are back in store
+  if (home.barbarian) {
+    // War parties rejoin the camp; the camp never grows past its normal size.
+    const base = home.barbarian.garrison;
+    for (const id of UNIT_IDS) home.troops[id] = Math.min(base[id], home.troops[id] + m.troops[id]);
+    return;
+  }
+  home.troops = addUnits(home.troops, m.troops);
+  if (home.owner !== 'player') return;
+  const lootTotal = m.loot.timber + m.loot.clay + m.loot.ore + m.loot.grain;
+  events.push({
+    turn: state.turn,
+    kind: 'army',
+    villageId: home.id,
+    text: `${describeUnits(m.troops)} returned to ${home.name}${lootTotal > 0 ? ` with ${lootTotal} resources` : ''}.`,
+  });
+}
+
+/** Reinforcements join the target village for good: it now feeds and commands them. */
+function arriveReinforcement(state: GameState, m: Movement, events: GameEvent[]): void {
+  const target = state.villages[m.toId];
+  const home = state.villages[m.homeId];
+  if (!target || !home) return;
+  if (target.owner !== home.owner) {
+    // The village was lost on the way: turn back.
+    sendHome(state, m, target, home, m.troops);
+    return;
+  }
+  target.troops = addUnits(target.troops, m.troops);
+  if (m.warlord) {
+    state.warlord.away = false;
+    state.warlord.homeId = target.id;
+  }
+  if (target.owner !== 'player') return;
+  const who = m.warlord
+    ? `${state.warlord.name}${totalUnits(m.troops) > 0 ? ` with ${describeUnits(m.troops)}` : ''}`
+    : describeUnits(m.troops);
+  events.push({ turn: state.turn, kind: 'army', villageId: target.id, text: `${who} from ${home.name} ${m.warlord ? 'arrived in' : 'joined'} ${target.name}.` });
+}
+
+/**
+ * Scouts fight the target's scouts (who have a home advantage and the help of a watchtower).
+ * The more scouts survive, the more they see: 1 → troop ranges and wall, 3 → exact troops and
+ * stores, 6 → hidden traits too.
+ */
+function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent[]): void {
+  const target = state.villages[m.toId];
+  const home = state.villages[m.homeId];
+  if (!target || !home) return;
+  const sent = m.troops.scout;
+  const strength = sent * scoutPower(state, home.owner);
+  const defense = target.troops.scout * DEFENDING_SCOUT_STRENGTH * (1 + 0.1 * target.buildings.watchtower) * scoutPower(state, target.owner);
+  let lost: number;
+  if (strength <= defense) lost = sent;
+  else {
+    const exact = sent * Math.pow(defense / strength, 1.5);
+    lost = Math.min(sent, Math.floor(exact) + (rng.next() < exact - Math.floor(exact) ? 1 : 0));
+  }
+  if (strength > 2 * defense && target.troops.scout > 0) target.troops.scout -= Math.ceil(target.troops.scout / 2);
+  const survivors = sent - lost;
+  const tier = tierForSurvivors(survivors);
+  const seen = tier > 0 ? observe(target, tier as 1 | 2 | 3, state.turn, rng) : null;
+  if (seen) {
+    recordSnapshot(state, target.id, seen);
+    reveal(state.world, target.x, target.y, ARMY_SIGHT);
+  }
+
+  const report: ScoutReport = {
+    kind: 'scout',
+    id: `r${state.nextId++}`,
+    turn: state.turn,
+    attackerVillageId: home.id,
+    targetVillageId: target.id,
+    sent,
+    lost,
+    seen,
+    read: false,
+  };
+  state.reports.push(report);
+  events.push({
+    turn: state.turn,
+    kind: 'scout',
+    villageId: home.id,
+    reportId: report.id,
+    text: seen
+      ? `Scouts reached ${target.name} (intel tier ${tier}${lost ? `, ${lost} lost` : ''}).`
+      : `No scout came back from ${target.name}.`,
+  });
+  sendHome(state, m, target, home, { ...emptyUnits(), scout: survivors });
+}
+
+function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEvent[]): void {
+  const target = state.villages[m.toId];
+  const home = state.villages[m.homeId];
+  if (!target || !home || (m.kind !== 'raid' && m.kind !== 'assault')) return;
+  const mission = m.kind;
+
+  if (target.owner === home.owner) {
+    // The target became ours while the army marched (e.g. captured): the troops join it.
+    arriveReinforcement(state, m, events);
+    return;
+  }
+
+  if (hasPact(state, home.owner, target.owner)) {
+    // A pact was sworn while the army marched: it turns back without a fight.
+    if (home.owner === 'player') {
+      events.push({ turn: state.turn, kind: 'army', villageId: home.id, text: `Your army reached ${target.name} but turned back: you now have a pact with ${ownerName(state, target.owner)}.` });
+    }
+    sendHome(state, m, target, home, m.troops);
+    return;
+  }
+
+  const involvesPlayer = home.owner === 'player' || target.owner === 'player';
+  const plan = m.plan ?? defaultPlan(mission);
+  const doctrine = target.owner === 'player' ? target.doctrine : 'hold';
+  const effects = planEffects(plan, target.traits, doctrine);
+  const realm = realmMods(state, home.owner, target);
+  applyRealm(effects, realm);
+  const moraleFactor = morale(realmPopulation(state, home.owner, home), realmPopulation(state, target.owner, target), target.owner);
+  effects.all.att *= moraleFactor;
+  // The Warlord: leading the attack, or standing with the defenders of their village.
+  const w = state.warlord;
+  const leads = !!m.warlord;
+  const defends = !leads && target.owner === 'player' && warlordAt(state, target.id);
+  if (leads) applyLeader(effects, leaderBonus(w, target));
+  effects.all.def *= guardBonus(state, target);
+  const defenders = { ...target.troops };
+  const outcome = simulateBattle(
+    { mission, attacker: m.troops, defender: defenders, wallLevel: target.buildings.wall, effects, retreatAt: plan.retreatAt },
+    rng,
+  );
+  target.troops = subUnits(target.troops, outcome.defenderLosses);
+  const survivors = subUnits(m.troops, outcome.attackerLosses);
+
+  // Rams and catapults leave lasting damage after a won assault.
+  const siege = mission === 'assault' && outcome.attackerWon ? siegeDamage(target, survivors, effects.ramFactor, plan, rng) : undefined;
+
+  // Nobles talk to the survivors: each lowers loyalty. At 0 the village changes hands.
+  let loyalty: BattleReport['loyalty'];
+  let captured = false;
+  if (mission === 'assault' && outcome.attackerWon && survivors.noble > 0) {
+    const before = target.loyalty;
+    target.loyalty = Math.max(0, before - envoyLoyaltyHit(rng, survivors.noble, realm.envoy));
+    target.unrestUntil = state.turn + UNREST_TURNS;
+    loyalty = { before, after: target.loyalty };
+    captured = target.loyalty <= 0;
+  }
+
+  const loot =
+    outcome.attackerWon && !captured && totalUnits(survivors) > 0
+      ? takeLoot(target.resources, survivors, effects.lootFactor, effects.carryFactor)
+      : zeroResources();
+  target.resources = mapResources(target.resources, (have, k) => have - loot[k]);
+
+  // Slain beasts leave hides and meat, as much as the survivors can carry.
+  let spoils = 0;
+  if (target.oasis) {
+    const s = spoilsFor(outcome.defenderLosses);
+    const room = Math.floor(carryCapacity(survivors) * effects.carryFactor) - RESOURCE_KEYS.reduce((t, k) => t + loot[k], 0);
+    const total = RESOURCE_KEYS.reduce((t, k) => t + s[k], 0);
+    const factor = total > 0 ? Math.max(0, Math.min(1, room / total)) : 0;
+    for (const k of RESOURCE_KEYS) {
+      const add = Math.floor(s[k] * factor);
+      loot[k] += add;
+      spoils += add;
+    }
+    if (totalUnits(target.troops) === 0) target.oasis.clearedTurn = state.turn;
+  }
+
+  // The Hero gains experience for the enemies slain and takes wounds for the losses.
+  let warlordNote: BattleReport['warlord'];
+  if (leads || (defends && outcome.result !== 'undefended')) {
+    const mine = leads ? m.troops : defenders;
+    const lost = leads ? outcome.attackerLosses : outcome.defenderLosses;
+    const escaped = leads && totalUnits(survivors) === 0;
+    const share = escaped ? 1 : totalUnits(mine) > 0 ? totalUnits(lost) / totalUnits(mine) : 0;
+    const dmg = wound(w, share, rng);
+    const xp = xpForKills(leads ? outcome.defenderLosses : outcome.attackerLosses);
+    const levelsGained = gainXp(state, xp, events);
+    warlordNote = { side: leads ? 'attacker' : 'defender', xp, wound: dmg, levelsGained, escaped };
+  }
+
+  // What the player learns.
+  let discovered: BattleReport['discovered'] = [];
+  if (home.owner === 'player') {
+    reveal(state.world, target.x, target.y, ARMY_SIGHT);
+    const shown = outcome.result === 'undefended' ? [] : effects.triggered.map((t) => t.trait);
+    discovered = recordBattleIntel(state, target.id, defenders, target.buildings.wall, shown, target.loyalty, target.unrestUntil);
+    if (target.barbarian) target.barbarian.grudge += mission === 'assault' ? 1.5 : 1;
+  }
+  recordGrievance(state, home.owner, target.owner, captured ? 'capture' : mission);
+  const attackerOwner = home.owner;
+
+  if (!involvesPlayer) {
+    // Battles between other tribes and camps are not reported to the player.
+    if (captured && attackerOwner !== 'barbarian') captureVillage(state, target, attackerOwner, { ...survivors, noble: 0 }, rng, events);
+    else sendHome(state, m, target, home, survivors, loot);
+    return;
+  }
+
+  const report: BattleReport = {
+    kind: 'battle',
+    id: `r${state.nextId++}`,
+    turn: state.turn,
+    mission,
+    plan,
+    doctrine,
+    result: outcome.result,
+    rounds: outcome.rounds,
+    triggered: outcome.result === 'undefended' ? [] : effects.triggered,
+    discovered,
+    morale: moraleFactor,
+    loyalty,
+    captured,
+    warlord: warlordNote,
+    siege,
+    spoils: spoils || undefined,
+    attackerVillageId: home.id,
+    defenderVillageId: target.id,
+    attackerOwner: home.owner,
+    defenderOwner: target.owner,
+    attackerTroops: { ...m.troops },
+    attackerLosses: outcome.attackerLosses,
+    defenderTroops: defenders,
+    defenderLosses: outcome.defenderLosses,
+    wallLevel: target.buildings.wall,
+    attackPower: outcome.attackPower,
+    defensePower: outcome.defensePower,
+    luck: outcome.luck,
+    attackerWon: outcome.attackerWon,
+    loot,
+    read: false,
+  };
+  state.reports.push(report);
+
+  const missionName = mission === 'raid' ? 'Raid' : 'Assault';
+  events.push(
+    target.owner === 'player'
+      ? {
+          turn: state.turn,
+          kind: outcome.attackerWon ? 'warning' : 'battle',
+          villageId: target.id,
+          reportId: report.id,
+          text: `${home.name}${home.owner !== 'barbarian' ? ` (${ownerName(state, home.owner)})` : ''} attacked ${target.name}: ${outcome.attackerWon ? (captured ? 'the village fell' : 'the village was plundered') : 'the attack was beaten off'}.`,
+        }
+      : {
+          turn: state.turn,
+          kind: 'battle',
+          villageId: home.id,
+          reportId: report.id,
+          text: `${missionName} on ${target.name}: ${outcome.attackerWon ? 'victory' : 'defeat'}${loyalty && !captured ? ` · loyalty ${loyalty.before} → ${loyalty.after}` : ''}${discovered.length ? ` · discovered ${discovered.length} trait${discovered.length > 1 ? 's' : ''}` : ''}.`,
+        },
+  );
+
+  if (captured && attackerOwner !== 'barbarian') {
+    // The Nobles stay to govern; the rest of the army garrisons the new village.
+    captureVillage(state, target, attackerOwner, { ...survivors, noble: 0 }, rng, events);
+    if (leads) {
+      w.away = false;
+      w.homeId = target.id;
+    }
+    return;
+  }
+  sendHome(state, m, target, home, survivors, loot);
+}
+
+/**
+ * Lasting damage from a won assault: surviving Rams knock levels off the wall, surviving
+ * Catapults off the building the plan names (or a random one). Mutates the village.
+ */
+function siegeDamage(target: Village, survivors: UnitCounts, ramFactor: number, plan: BattlePlan, rng: Rng): BattleReport['siege'] {
+  if (target.oasis) return undefined;
+  const out: NonNullable<BattleReport['siege']> = {};
+  const wall = target.buildings.wall;
+  const ramLevels = Math.floor(ramDamage(survivors.ram, wall, ramFactor));
+  if (ramLevels > 0) {
+    target.buildings.wall = wall - ramLevels;
+    out.wall = { before: wall, after: target.buildings.wall };
+    dropQueued(target, 'wall');
+  }
+  if (survivors.catapult > 0) {
+    const built = BUILDING_IDS.filter((id) => target.buildings[id] > 0 && id !== 'wall');
+    const wanted = plan.catapultTarget && plan.catapultTarget !== 'random' ? plan.catapultTarget : null;
+    const id: BuildingId | undefined = wanted && target.buildings[wanted] > 0 ? wanted : built.length ? rng.pick(built) : undefined;
+    if (id) {
+      const before = target.buildings[id];
+      // The Main Building never falls below level 1.
+      const floor = id === 'hall' ? 1 : 0;
+      const after = Math.max(floor, before - catapultDamage(survivors.catapult, before));
+      if (after < before) {
+        target.buildings[id] = after;
+        out.building = { id, before, after };
+        dropQueued(target, id);
+      }
+    }
+  }
+  return out.wall || out.building ? out : undefined;
+}
+
+/** A damaged building's queued upgrades are lost (their levels no longer follow). */
+function dropQueued(v: Village, id: BuildingId): void {
+  v.queue = v.queue.filter((q) => !(q.target.type === 'building' && q.target.id === id));
+}

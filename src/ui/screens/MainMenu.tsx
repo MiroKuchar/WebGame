@@ -1,0 +1,100 @@
+import { useState } from 'react';
+import { CULTURE_IDS, CULTURES, type CultureId } from '../../data/cultures';
+import { DIFFICULTIES, DIFFICULTY_IDS, type Difficulty } from '../../data/tribes';
+import { isCompatible } from '../../store/persistence';
+import { useGame } from '../../store/gameStore';
+import { Emblem } from '../components/Emblem';
+import { ImportButton, SaveList } from '../components/SaveList';
+
+export function MainMenu() {
+  const saves = useGame((s) => s.saves);
+  const startNewGame = useGame((s) => s.startNewGame);
+  const continueLatest = useGame((s) => s.continueLatest);
+  const [seed, setSeed] = useState('');
+  const [difficulty, setDifficulty] = useState<Difficulty>('normal');
+  const [culture, setCulture] = useState<CultureId>('norse');
+  const [ironman, setIronman] = useState(false);
+  const latest = saves.find(isCompatible);
+
+  const start = () => {
+    const parsed = seed.trim() === '' ? undefined : Number.parseInt(seed, 10) >>> 0;
+    startNewGame({ seed: Number.isNaN(parsed) ? undefined : parsed, difficulty, culture, ironman });
+  };
+
+  return (
+    <div className="menu">
+      <header className="menu-head">
+        <Emblem size={76} />
+        <div>
+          <h1>Emberwild</h1>
+          <p className="tagline">Raise a village. Read your enemy. Strike where they are weak.</p>
+        </div>
+      </header>
+
+      <div className="menu-body">
+        <section className="panel new-game">
+          <h2>New game</h2>
+          <div className="culture-cards">
+            {CULTURE_IDS.map((c) => {
+              const def = CULTURES[c];
+              return (
+                <button key={c} className={culture === c ? 'culture-card selected' : 'culture-card'} onClick={() => setCulture(c)}>
+                  <span className="culture-icon">{def.icon}</span>
+                  <strong>{def.name}</strong>
+                  <span className="muted small">{def.tagline}</span>
+                  <ul>
+                    {def.perks.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                </button>
+              );
+            })}
+          </div>
+          <div className="new-game-row">
+            <div className="segmented" role="group" aria-label="Difficulty">
+              {DIFFICULTY_IDS.map((d) => (
+                <button key={d} className={difficulty === d ? 'active' : ''} onClick={() => setDifficulty(d)} title={DIFFICULTIES[d].description}>
+                  {DIFFICULTIES[d].name}
+                </button>
+              ))}
+            </div>
+            <label className="check" title="One save, written after every action. No loading back; a lost game is gone.">
+              <input type="checkbox" checked={ironman} onChange={(e) => setIronman(e.target.checked)} /> ⚔️ Ironman
+            </label>
+            <input
+              className="seed"
+              placeholder="Seed (optional)"
+              value={seed}
+              inputMode="numeric"
+              onChange={(e) => setSeed(e.target.value.replace(/\D/g, ''))}
+            />
+            <button className="primary" onClick={start}>
+              Start as the {CULTURES[culture].name}
+            </button>
+          </div>
+          <p className="muted small">
+            {DIFFICULTIES[difficulty].description}{' '}
+            {ironman ? 'Ironman: the game saves itself after every move, and a lost game is erased.' : ''}
+          </p>
+          <p className="muted small goal-line">
+            Win by holding 3 of the 5 relics for 20 days, or by gathering half of all people in the land under your banner.
+          </p>
+        </section>
+
+        <section className="panel saves-panel">
+          <div className="row-between">
+            <h2>Saved games</h2>
+            <ImportButton />
+          </div>
+          {latest && (
+            <button className="primary wide" onClick={() => void continueLatest()}>
+              Continue “{latest.name}” · day {latest.day}
+            </button>
+          )}
+          <SaveList />
+        </section>
+      </div>
+    </div>
+  );
+}

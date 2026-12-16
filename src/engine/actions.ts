@@ -1,0 +1,176 @@
+import { claimQuest } from './quests';
+import { RESOURCE_KEYS } from '../data/resources';
+import { defaultPlan, DOCTRINE_IDS } from '../data/tactics';
+import { cancelTraining, checkTrain, enqueueTraining } from './army';
+import { cancelQueueItem, checkUpgrade, enqueueUpgrade } from './construction';
+import { checkExchange, checkSendResources, exchange, sendResources } from './market';
+import { checkBreakPact, breakPact, checkTribute, pactAnswer, payTribute, proposePact } from './diplomacy';
+import { checkSend, sendArmy } from './movement';
+import { checkClaim, checkRelease, claimOasis } from './oasis';
+import { checkLearnTalent, checkSpendPoint } from './warlord';
+import { MAX_LOG, resolveTurn } from './turn';
+import type { ActionResult, ConstructionTarget, GameAction, GameEvent, GameState } from './types';
+import { storageCaps } from './village';
+
+/**
+ * The single entry point for changing the game. Pure: it returns a new state
+ * and never mutates the input.
+ */
+export function applyAction(state: GameState, action: GameAction): ActionResult {
+  if (state.outcome && !(state.playOn && state.outcome.kind !== 'defeat') && action.type !== 'markReportRead' && action.type !== 'markAllReportsRead' && action.type !== 'playOn') {
+    return { ok: false, error: 'The game is over' };
+  }
+  const next = structuredClone(state);
+  const fail = (error: string): ActionResult => ({ ok: false, error });
+  const ownVillage = (id: string) => {
+    const v = next.villages[id];
+    return v && v.owner === 'player' ? v : undefined;
+  };
+
+  switch (action.type) {
+    case 'upgradeField':
+    case 'upgradeBuilding': {
+      const v = ownVillage(action.villageId);
+      if (!v) return fail('Unknown village');
+      let target: ConstructionTarget;
+      if (action.type === 'upgradeField') {
+        if (!RESOURCE_KEYS.includes(action.kind)) return fail('Unknown field');
+        target = { type: 'field', kind: action.kind };
+      } else {
+        target = { type: 'building', id: action.buildingId };
+      }
+      const check = checkUpgrade(next, v, target);
+      if (!check.ok) return fail(check.reason);
+      enqueueUpgrade(next, v, target);
+      return { ok: true, state: next };
+    }
+    case 'cancelQueueItem': {
+      const v = ownVillage(action.villageId);
+      if (!v?.queue[action.index]) return fail('Nothing to cancel');
+      cancelQueueItem(v, action.index);
+      return { ok: true, state: next };
+    }
+    case 'train': {
+      const v = ownVillage(action.villageId);
+      if (!v) return fail('Unknown village');
+      const check = checkTrain(next, v, action.unitId, action.count);
+      if (!check.ok) return fail(check.reason);
+      enqueueTraining(next, v, action.unitId, action.count);
+      return { ok: true, state: next };
+    }
+    case 'cancelTraining': {
+      const v = ownVillage(action.villageId);
+      if (!v?.training[action.building]?.[action.index]) return fail('Nothing to cancel');
+      cancelTraining(next, v, action.building, action.index, storageCaps(v));
+      return { ok: true, state: next };
+    }
+    case 'sendArmy': {
+      if (!ownVillage(action.fromId)) return fail('You can only send troops from your own village');
+      const battle = action.mission === 'raid' || action.mission === 'assault';
+      const plan = battle ? (action.plan ?? defaultPlan(action.mission as 'raid' | 'assault')) : undefined;
+      const check = checkSend(next, action.fromId, action.toId, action.troops, action.mission, plan, !!action.warlord);
+      if (!check.ok) return fail(check.reason);
+      sendArmy(next, action.fromId, action.toId, action.troops, action.mission, plan, !!action.warlord);
+      return { ok: true, state: next };
+    }
+    case 'sendResources': {
+      const check = checkSendResources(next, action.fromId, action.toId, action.resources);
+      if (!check.ok) return fail(check.reason);
+      sendResources(next, action.fromId, action.toId, action.resources);
+      return { ok: true, state: next };
+    }
+    case 'exchange': {
+      const v = ownVillage(action.villageId);
+      if (!v) return fail('Unknown village');
+      const check = checkExchange(v, action.give, action.get, action.amount);
+      if (!check.ok) return fail(check.reason);
+      exchange(v, action.give, action.get, action.amount);
+      return { ok: true, state: next };
+    }
+    case 'setDoctrine': {
+      const v = ownVillage(action.villageId);
+      if (!v || !DOCTRINE_IDS.includes(action.doctrine)) return fail('Invalid doctrine');
+      v.doctrine = action.doctrine;
+      return { ok: true, state: next };
+    }
+    case 'markReportRead': {
+      const r = next.reports.find((x) => x.id === action.reportId);
+      if (!r) return fail('Unknown report');
+      r.read = true;
+      return { ok: true, state: next };
+    }
+    case 'markAllReportsRead':
+      next.reports.forEach((r) => (r.read = true));
+      return { ok: true, state: next };
+    case 'renameVillage': {
+      const v = ownVillage(action.villageId);
+      const name = action.name.trim().slice(0, 24);
+      if (!v || !name) return fail('Invalid name');
+      v.name = name;
+      return { ok: true, state: next };
+    }
+    case 'proposePact': {
+      const answer = pactAnswer(next, action.tribeId);
+      if (!answer.ok) return fail(answer.reason);
+      const events: GameEvent[] = [];
+      proposePact(next, action.tribeId, events);
+      next.log = [...next.log, ...events].slice(-MAX_LOG);
+      return { ok: true, state: next };
+    }
+    case 'breakPact': {
+      const check = checkBreakPact(next, action.tribeId);
+      if (!check.ok) return fail(check.reason);
+      const events: GameEvent[] = [];
+      breakPact(next, action.tribeId, events);
+      next.log = [...next.log, ...events].slice(-MAX_LOG);
+      return { ok: true, state: next };
+    }
+    case 'sendTribute': {
+      const check = checkTribute(next, action.villageId, action.tribeId, action.resources);
+      if (!check.ok) return fail(check.reason);
+      const events: GameEvent[] = [];
+      payTribute(next, action.villageId, action.tribeId, action.resources, events);
+      next.log = [...next.log, ...events].slice(-MAX_LOG);
+      return { ok: true, state: next };
+    }
+    case 'spendPoint': {
+      const check = checkSpendPoint(next.warlord, action.stat);
+      if (!check.ok) return fail(check.reason);
+      next.warlord.points -= 1;
+      next.warlord.stats[action.stat] += 1;
+      return { ok: true, state: next };
+    }
+    case 'learnTalent': {
+      const check = checkLearnTalent(next.warlord, action.talent);
+      if (!check.ok) return fail(check.reason);
+      next.warlord.talents.push(action.talent);
+      return { ok: true, state: next };
+    }
+    case 'claimOasis': {
+      const check = checkClaim(next, action.villageId, action.oasisId);
+      if (!check.ok) return fail(check.reason);
+      claimOasis(next, action.villageId, action.oasisId);
+      return { ok: true, state: next };
+    }
+    case 'releaseOasis': {
+      const check = checkRelease(next, action.oasisId);
+      if (!check.ok) return fail(check.reason);
+      next.villages[action.oasisId].oasis!.holder = null;
+      return { ok: true, state: next };
+    }
+    case 'claimQuest': {
+      const r = claimQuest(next);
+      return r.ok ? { ok: true, state: next } : fail(r.reason);
+    }
+    case 'toggleQuests':
+      next.quests.hidden = !next.quests.hidden;
+      return { ok: true, state: next };
+    case 'playOn':
+      if (!next.outcome || next.outcome.kind === 'defeat' || next.outcome.kind === 'relicLoss') return fail('Nothing to play on from');
+      next.playOn = true;
+      return { ok: true, state: next };
+    case 'endTurn':
+      resolveTurn(next);
+      return { ok: true, state: next };
+  }
+}

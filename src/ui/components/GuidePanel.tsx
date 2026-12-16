@@ -1,0 +1,68 @@
+import { CULTURES } from '../../data/cultures';
+import { currentQuest, QUESTS } from '../../engine/quests';
+import { useGame, useGameState } from '../../store/gameStore';
+
+const WHERE: Record<string, string> = { village: 'Village', map: 'Map', reports: 'Reports', warlord: 'Hero', tribes: 'Tribes' };
+
+/** The guide: one goal at a time, as a banner over the village. */
+export function GuideBanner() {
+  const game = useGameState();
+  const dispatch = useGame((s) => s.dispatch);
+  const setView = useGame((s) => s.setView);
+  const view = useGame((s) => s.view);
+  const q = currentQuest(game);
+  const step = game.quests.current;
+  const toggle = () => dispatch({ type: 'toggleQuests' });
+
+  if (game.quests.hidden) {
+    return (
+      <div className="guide collapsed">
+        <button className="link-btn" onClick={toggle}>
+          Show the guide{q ? ` (${step + 1}/${QUESTS.length})` : ''}
+        </button>
+      </div>
+    );
+  }
+  if (!q) {
+    return (
+      <div className="guide">
+        <span className="guide-step">Guide complete</span>
+        <span className="guide-text small">
+          You know the ways of the {CULTURES[game.culture].name}. Now take the relics, or gather half the land under your banner.
+        </span>
+        <button className="ghost" title="Hide the guide" onClick={toggle}>
+          ✕
+        </button>
+      </div>
+    );
+  }
+  const done = q.done(game);
+  return (
+    <div className={done ? 'guide ready' : 'guide'}>
+      <span className="guide-step" title={`Goal ${step + 1} of ${QUESTS.length}`}>
+        {step + 1}/{QUESTS.length}
+      </span>
+      <span className="guide-text" title={q.hint}>
+        <strong>{q.title}</strong>
+        <span className="muted small"> {q.hint}</span>
+      </span>
+      {done ? (
+        <button className="primary" onClick={() => dispatch({ type: 'claimQuest' })}>
+          Collect {q.reward} of each
+        </button>
+      ) : (
+        <>
+          <span className="muted small nowrap">Reward {q.reward} each</span>
+          {view !== q.where && (
+            <button className="link-btn" onClick={() => setView(q.where)}>
+              Go to {WHERE[q.where]}
+            </button>
+          )}
+        </>
+      )}
+      <button className="ghost" title="Hide the guide" onClick={toggle}>
+        ✕
+      </button>
+    </div>
+  );
+}

@@ -1,0 +1,75 @@
+import { RELICS_TO_WIN, RELIC_HOLD_TURNS } from '../../data/relics';
+import { isTribe, ownerName, rankings, villagesOf } from '../../engine/diplomacy';
+import { peopleShare, relicsOf } from '../../engine/realm';
+import { RELICS } from '../../data/relics';
+import { useGame, useGameState } from '../../store/gameStore';
+import { Emblem } from '../components/Emblem';
+
+/** Shown when the game ends: a victory (relics or dominion) or a defeat (fallen, or a rival's relic victory). */
+export function EndScreen() {
+  const game = useGameState();
+  const quit = useGame((s) => s.quitToMenu);
+  const dispatch = useGame((s) => s.dispatch);
+  const o = game.outcome!;
+  const won = o.kind === 'relicWin' || o.kind === 'dominion';
+  const top = rankings(game)[0];
+  const leader = top && isTribe(top.owner) ? game.tribes[top.owner] : null;
+  const fall = [...game.log].reverse().find((e) => e.kind === 'warning' && e.text.includes('has fallen to'));
+  const { mine, total } = peopleShare(game, 'player');
+
+  const title = {
+    relicWin: 'The relics are yours',
+    dominion: 'Dominion',
+    defeat: 'Your tribe is scattered',
+    relicLoss: 'Another tribe rules the land',
+  }[o.kind];
+  const line = {
+    relicWin: `On day ${o.turn} your tribe had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_TURNS} days. Every hearth in the land now pays you homage.`,
+    dominion: `On day ${o.turn}, ${Math.round((100 * mine) / Math.max(1, total))}% of all people in the land lived under your banner. None can stand against you.`,
+    defeat: `On day ${o.turn} your last village fell.`,
+    relicLoss: `On day ${o.turn}, ${o.by ? ownerName(game, o.by) : 'a rival'} had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_TURNS} days and claimed the land.`,
+  }[o.kind];
+
+  return (
+    <div className={won ? 'menu victory' : 'menu defeat'}>
+      {won && <Emblem size={130} />}
+      <h1>{title}</h1>
+      <p className="tagline">{line}</p>
+      {o.kind === 'defeat' && fall && <p className="muted">{fall.text}</p>}
+      {o.kind === 'defeat' && leader && (
+        <p className="muted">
+          {leader.name}, led by {leader.chieftain}, now rules these lands.
+        </p>
+      )}
+      <div className="end-stats">
+        <span>
+          <strong>{villagesOf(game, 'player').length}</strong> villages
+        </span>
+        <span>
+          <strong>{mine}</strong> people
+        </span>
+        <span>
+          <strong>{relicsOf(game, 'player').map((r) => RELICS[r].icon).join(' ') || '—'}</strong> relics
+        </span>
+        <span>
+          <strong>{game.warlord.level}</strong> Hero level
+        </span>
+        <span>
+          <strong>{game.reports.filter((r) => r.kind === 'battle' && r.attackerOwner === 'player' && r.attackerWon).length}</strong> recent victories
+        </span>
+      </div>
+      <div className="menu-actions">
+        {won && (
+          <button className="primary" onClick={() => dispatch({ type: 'playOn' })}>
+            Keep playing
+          </button>
+        )}
+        <button className={won ? '' : 'primary'} onClick={quit}>
+          Back to menu
+        </button>
+      </div>
+      {o.kind === 'relicLoss' && <p className="muted small">Tip: the tribes gang up on a relic racer. Join them next time, before the count runs out.</p>}
+      {!won && game.ironman && <p className="muted small">⚔️ Ironman: this game’s save has been erased.</p>}
+    </div>
+  );
+}

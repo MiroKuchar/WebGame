@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+import { DOMINION_MIN_POP, RELIC_HOLD_TURNS, RELIC_IDS, SHRINE_DISTANCE } from '../data/relics';
+import { applyAction } from './actions';
+import { CULTURE_IDS, CULTURES } from '../data/cultures';
+import { emptyUnits } from '../data/units';
+import { armySpeed, checkTrain } from './army';
+import { checkUpgrade, upgradeTurns } from './construction';
+import { newGame } from './newGame';
+import { QUESTS } from './quests';
+import { buildTimeFactor, checkVictory, mountedSpeedBonus, realmMods, relicLeader, scoutPower } from './realm';
+import { withoutRivals } from './testing';
+import type { GameAction, GameEvent, GameState, Village } from './types';
+import { netProduction } from './village';
+import { distance } from './world';
+
+const run = (state: GameState, action: GameAction): GameState => {
+  const r = applyAction(state, action);
+  if (!r.ok) throw new Error(r.error);
+  return r.state;
+};
+const shrines = (s: GameState): Village[] => s.villageOrder.map((id) => s.villages[id]).filter((v) => v.relic);
+const give = (_s: GameState, v: Village, owner: Village['owner']) => {
+  v.owner = owner;
+  v.barbarian = undefined;
+};
+
+describe('cultures', () => {
+  it('every culture trains the same units', () => {
+    for (const culture of CULTURE_IDS) {
+      const s = withoutRivals(newGame(1, 'normal', culture));
+      const v = s.villages.v1;
+      Object.assign(v.buildings, { hall: 10, barracks: 5, stable: 5, workshop: 3, warehouse: 10, granary: 10 });
+      v.resources = { timber: 9000, clay: 9000, ore: 9000, grain: 9000 };
+      for (const u of ['spear', 'sword', 'axe', 'archer', 'scout', 'lightCav', 'mountedArcher', 'heavyCav', 'ram', 'catapult'] as const) {
+        expect(checkTrain(s, v, u, 1).ok).toBe(true);
+      }
+    }
+  });
+
+  it('each culture gets its own small edge', () => {
+    const g = (c: (typeof CULTURE_IDS)[number]) => newGame(1, 'normal', c);
+    const norse = g('norse');
+    const slavs = g('slavs');
+    const magyars = g('magyars');
+    const franks = g('franks');
+    const celts = g('celts');
+    const camp = Object.values(norse.villages).find((v) => v.barbarian)!;
+    // Norse: infantry hits harder and carries more.
+    expect(realmMods(norse, 'player', camp).attClass.infantry).toBeGreaterThan(1);
+    expect(realmMods(norse, 'player', camp).carry).toBeGreaterThan(1);
+    expect(realmMods(slavs, 'player', camp).carry).toBe(1);
+    // Slavs: cheaper wall that counts more.
+    const wall = (s: GameState) => checkUpgrade(s, s.villages.v1, { type: 'building', id: 'wall' }).cost.clay;
+    expect(wall(slavs)).toBeLessThan(wall(norse));
+    expect(realmMods(slavs, camp.owner, slavs.villages.v1).wallFactor).toBeGreaterThan(1);
+    expect(realmMods(norse, camp.owner, norse.villages.v1).wallFactor).toBe(1);
+    // Magyars: mounted units hit harder and ride faster.
+    expect(realmMods(magyars, 'player', camp).attMounted).toBeGreaterThan(1);
+    const riders = { ...emptyUnits(), lightCav: 5 };
+    expect(armySpeed(riders, mountedSpeedBonus(magyars, 'player'))).toBe(armySpeed(riders) + 1);
+    expect(mountedSpeedBonus(norse, 'player')).toBe(0);
+    // Franks: faster building, stronger Nobles.
+    const turns = (s: GameState) => checkUpgrade(s, s.villages.v1, { type: 'field', kind: 'timber' }).turns;
+    const late = (s: GameState) => {
+      s.villages.v1.buildings.hall = 1;
+      return upgradeTurns(s.villages.v1, { type: 'building', id: 'warehouse' }, 12, buildTimeFactor(s, 'player'));
+    };
+    expect(turns(franks)).toBeLessThanOrEqual(turns(norse));
+    expect(late(franks)).toBeLessThan(late(norse));
+    expect(realmMods(franks, 'player', camp).envoy).toBeGreaterThan(realmMods(norse, 'player', camp).envoy);
+    // Celts: stronger scouts and archers.
+    expect(scoutPower(celts, 'player')).toBeGreaterThan(scoutPower(norse, 'player'));
+    expect(realmMods(norse, camp.owner, celts.villages.v1).defClass.ranged).toBeUndefined();
+    expect(realmMods(celts, camp.owner, celts.villages.v1).defClass.ranged).toBeGreaterThan(1);
+  });
+
+  it('village and tribe names follow their culture', () => {
+    const s = newGame(5, 'hard', 'slavs');
+    const ends = CULTURES.slavs.placeEnd;
+    expect(ends.some((e) => s.villages.v1.name.endsWith(e))).toBe(true);
+    for (const id of s.tribeOrder) {
+      const t = s.tribes[id];
+      expect(t.name.startsWith(CULTURES[t.culture].name + ' of ')).toBe(true);
+      expect(CULTURES[t.culture].people).toContain(t.chieftain);
+    }
+    // Rival tribes never share a culture.
+    expect(new Set(s.tribeOrder.map((id) => s.tribes[id].culture)).size).toBe(s.tribeOrder.length);
+  });
+
+  it('every rival tribe has a culture', () => {
+    const s = newGame(4, 'hard');
+    for (const id of s.tribeOrder) expect(CULTURE_IDS).toContain(s.tribes[id].culture);
+  });
+});
+
+describe('relic shrines', () => {
+  it('five shrines, one per relic, at mid range from home and away from rival capitals', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const s = newGame(seed, 'hard');
+      const list = shrines(s);
+      expect(list.map((v) => v.relic).sort()).toEqual([...RELIC_IDS].sort());
+      for (const v of list) {
+        expect(v.owner).toBe('barbarian');
+        expect(distance(v, s.villages.v1)).toBeGreaterThanOrEqual(SHRINE_DISTANCE[0] - 1);
+        expect(distance(v, s.villages.v1)).toBeLessThanOrEqual(SHRINE_DISTANCE[1] + 8);
+      }
+    }
+  });
+
+  it('shrine guardians never ride out as war parties', () => {
+    let s = withoutRivals(newGame(2));
+    for (const v of shrines(s)) v.barbarian!.grudge = 100;
+    for (let i = 0; i < 40; i++) s = run(s, { type: 'endTurn' });
+    const fromShrines = s.movements.filter((m) => s.villages[m.homeId]?.relic);
+    expect(fromShrines).toHaveLength(0);
+  });
+
+  it('the Ember Crown raises production of its holder', () => {
+    const s = withoutRivals(newGame(3));
+    const before = netProduction(s, s.villages.v1).timber;
+    give(s, shrines(s).find((v) => v.relic === 'crown')!, 'player');
+    expect(netProduction(s, s.villages.v1).timber).toBe(Math.round(before * 1.1));
+  });
+});
+
+describe('victory and defeat', () => {
+  it('holding three relics starts a countdown; keeping them wins', () => {
+    let s = withoutRivals(newGame(5));
+    const [a, b, c] = shrines(s);
+    for (const v of [a, b, c]) give(s, v, 'player');
+    expect(relicLeader(s)).toBe('player');
+    s = run(s, { type: 'endTurn' });
+    expect(s.relicRace?.owner).toBe('player');
+    for (let i = 0; i < RELIC_HOLD_TURNS && !s.outcome; i++) s = run(s, { type: 'endTurn' });
+    expect(s.outcome?.kind).toBe('relicWin');
+    // The game is over, but the player may keep playing.
+    expect(applyAction(s, { type: 'endTurn' }).ok).toBe(false);
+    s = run(s, { type: 'playOn' });
+    expect(applyAction(s, { type: 'endTurn' }).ok).toBe(true);
+  });
+
+  it('losing a relic stops the countdown', () => {
+    let s = withoutRivals(newGame(5));
+    const [a, b, c] = shrines(s);
+    for (const v of [a, b, c]) give(s, v, 'player');
+    s = run(s, { type: 'endTurn' });
+    s.villages[c.id].owner = 'barbarian';
+    s = run(s, { type: 'endTurn' });
+    expect(s.relicRace).toBeUndefined();
+  });
+
+  it('a rival tribe holding three relics long enough beats the player', () => {
+    const s = newGame(6);
+    const t = s.tribeOrder[0];
+    for (const v of shrines(s).slice(0, 3)) give(s, v, t);
+    const events: GameEvent[] = [];
+    checkVictory(s, events);
+    expect(s.relicRace?.owner).toBe(t);
+    s.turn += RELIC_HOLD_TURNS;
+    checkVictory(s, events);
+    expect(s.outcome).toMatchObject({ kind: 'relicLoss', by: t });
+  });
+
+  it('dominion: half of all people in the land, once the realm is big enough', () => {
+    const s = newGame(7);
+    const events: GameEvent[] = [];
+    checkVictory(s, events);
+    expect(s.outcome).toBeUndefined();
+    // Without rivals' villages the share is 100%, but a tiny realm does not count.
+    expect(DOMINION_MIN_POP).toBeGreaterThan(100);
+    // Take every rival village and grow them: now nearly everyone is yours.
+    for (const id of s.villageOrder) if (s.villages[id].owner !== 'player' && s.villages[id].owner !== 'barbarian') s.villages[id].owner = 'player';
+    for (const id of s.villageOrder) if (s.villages[id].owner === 'player') Object.assign(s.villages[id].fields, { timber: 20, clay: 20, ore: 20, grain: 20 });
+    checkVictory(s, events);
+    expect(s.outcome?.kind).toBe('dominion');
+  });
+});
+
+describe('the guide', () => {
+  it('a goal pays out only when done, then the next one starts', () => {
+    let s = withoutRivals(newGame(8));
+    expect(applyAction(s, { type: 'claimQuest' }).ok).toBe(false);
+    s = run(s, { type: 'upgradeField', villageId: 'v1', kind: 'timber' });
+    s = run(s, { type: 'endTurn' });
+    const before = s.villages.v1.resources.timber;
+    s = run(s, { type: 'claimQuest' });
+    expect(s.quests.current).toBe(1);
+    expect(s.villages.v1.resources.timber).toBe(Math.min(600, before + QUESTS[0].reward));
+  });
+
+  it('goals are unique and none is done at the start', () => {
+    const s = withoutRivals(newGame(9));
+    expect(QUESTS.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(QUESTS.map((q) => q.id)).size).toBe(QUESTS.length);
+    // The first goals are already testable on a fresh game: none is done yet.
+    expect(QUESTS.some((q) => q.done(s))).toBe(false);
+  });
+});

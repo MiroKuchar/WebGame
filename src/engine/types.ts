@@ -1,0 +1,372 @@
+import type { CultureId } from '../data/cultures';
+import type { RelicId } from '../data/relics';
+import type { BuildingId } from '../data/buildings';
+import type { ResourceKey, Resources } from '../data/resources';
+import type { BattlePlan, DoctrineId } from '../data/tactics';
+import type { TraitId } from '../data/traits';
+import type { Difficulty, Personality } from '../data/tribes';
+import type { StatId, TalentId } from '../data/warlord';
+import type { TrainingBuilding, UnitCounts, UnitId } from '../data/units';
+
+/** Bump when the save shape changes. Older saves are then refused. */
+export const SAVE_VERSION = 8;
+
+export type VillageId = string;
+export type TribeId = `t${number}`;
+export type Owner = 'player' | 'barbarian' | TribeId;
+
+/** A rival tribe run by the computer. */
+export interface Tribe {
+  id: TribeId;
+  name: string;
+  chieftain: string;
+  color: string;
+  personality: Personality;
+  culture: CultureId;
+  /** Feelings towards the player and the other tribes, -100..100. */
+  attitude: Partial<Record<Owner, number>>;
+  /** Turn of the player's last pact offer (offers have a cooldown). */
+  lastProposal?: number;
+  /** Turn the tribe lost its last village. */
+  fallen?: number;
+}
+
+/** A non-aggression pact: neither side may attack the other until it ends. */
+export interface Pact {
+  a: Owner;
+  b: Owner;
+  until: number;
+}
+
+export type ConstructionTarget =
+  | { type: 'field'; kind: ResourceKey }
+  | { type: 'building'; id: BuildingId };
+
+export interface QueueItem {
+  target: ConstructionTarget;
+  toLevel: number;
+  /** Turns left. Only the first item in the queue counts down. */
+  turnsLeft: number;
+  totalTurns: number;
+  /** What was paid, so a cancel can refund it. */
+  paid: Resources;
+}
+
+export interface TrainItem {
+  unitId: UnitId;
+  remaining: number;
+}
+
+export interface Village {
+  id: VillageId;
+  name: string;
+  owner: Owner;
+  x: number;
+  y: number;
+  /** Stock is kept as integers. */
+  resources: Resources;
+  /** Level of the village's one field per resource. */
+  fields: Record<ResourceKey, number>;
+  buildings: Record<BuildingId, number>;
+  queue: QueueItem[];
+  /** Troops at home. Troops on the march are in GameState.movements. */
+  troops: UnitCounts;
+  training: Record<TrainingBuilding, TrainItem[]>;
+  /** Training points carried over towards the next unit. */
+  trainProgress: Record<TrainingBuilding, number>;
+  /** 0–100. Nobles lower it; at 0 the village changes hands. Recovers each turn. */
+  loyalty: number;
+  /** Unrest after a Noble's visit: loyalty does not recover before the end of this turn. */
+  unrestUntil?: number;
+  /** Resources handed to traders this turn (Marketplace exchange). */
+  exchangeUsed: number;
+  /** Hidden weaknesses and strengths. Scouting (tier 3) reveals them. */
+  traits: TraitId[];
+  /** How the village defends itself (player villages). */
+  doctrine: DoctrineId;
+  /** Only for relic shrines: the relic kept here. Whoever owns the village holds it. */
+  relic?: RelicId;
+  /** Only for oases: wild land guarded by beasts. Its owner stays 'barbarian'; a player village may hold it. */
+  oasis?: Oasis;
+  /** Only for barbarian villages. */
+  barbarian?: {
+    tier: number;
+    garrison: UnitCounts;
+    /** Grows when the player attacks the camp, fades over time. Drives war parties. */
+    grudge: number;
+  };
+}
+
+export interface Oasis {
+  /** The resource it boosts. */
+  kind: ResourceKey;
+  /** Production bonus for the holding village (0.25 or 0.5). */
+  bonus: number;
+  /** 1 (wolves, near home) to 4 (bears, far away). */
+  tier: number;
+  /** The beasts that normally live here; they come back when the oasis is not held. */
+  beasts: UnitCounts;
+  /** The player village holding it, if any. */
+  holder: VillageId | null;
+  /** Turn the beasts were last wiped out (they stay away for a while). */
+  clearedTurn?: number;
+}
+
+/** The player's champion. */
+export interface Warlord {
+  name: string;
+  level: number;
+  /** Experience towards the next level. */
+  xp: number;
+  /** Stat points not yet spent. */
+  points: number;
+  stats: Record<StatId, number>;
+  /** 0–100. Wounds come from battles; recovers at home. */
+  health: number;
+  /** The village the Warlord lives in (and returns to). */
+  homeId: VillageId;
+  /** Marching with an army (that movement has warlord: true). */
+  away: boolean;
+  talents: TalentId[];
+}
+
+export type Terrain = 'plains' | 'forest' | 'hills' | 'lake' | 'mountain';
+
+export interface World {
+  width: number;
+  height: number;
+  /** One char per tile, row-major: p f h l m. */
+  terrain: string;
+  /** One char per tile: '1' explored, '0' not. */
+  explored: string;
+}
+
+export type BattleMission = 'raid' | 'assault';
+/** Missions troops can be sent on. 'reinforce' moves troops into another of your villages for good. */
+export type ArmyMission = 'scout' | BattleMission | 'reinforce';
+
+export interface Movement {
+  id: string;
+  kind: ArmyMission | 'return' | 'trade';
+  /** Merchants busy with this movement (trade and their return trip). */
+  merchants?: number;
+  /** Battle plan for raids and assaults. */
+  plan?: BattlePlan;
+  /** The player has seen this army coming (watchtower). */
+  spotted?: boolean;
+  /** The Warlord marches with this army. */
+  warlord?: boolean;
+  /** The village that owns these troops (they come back here). */
+  homeId: VillageId;
+  fromId: VillageId;
+  toId: VillageId;
+  troops: UnitCounts;
+  /** Loot or trade goods being carried. */
+  loot: Resources;
+  departTurn: number;
+  /** The movement arrives at the start of this turn (it is resolved when turn arriveTurn-1 ends). */
+  arriveTurn: number;
+}
+
+export type BattleResult =
+  | 'undefended'
+  | 'defendersRouted'
+  | 'defendersWiped'
+  | 'attackerRetreated'
+  | 'attackerRouted'
+  | 'stalemate';
+
+export interface BattleRound {
+  phase: 'opening' | 'clash';
+  attackPower: number;
+  defensePower: number;
+  /** Share of each army still standing after the round. */
+  attackerAlive: number;
+  defenderAlive: number;
+}
+
+export interface TriggeredTrait {
+  trait: TraitId;
+  result: 'exploited' | 'punished';
+}
+
+export interface BattleReport {
+  kind: 'battle';
+  id: string;
+  turn: number;
+  mission: BattleMission;
+  plan: BattlePlan;
+  doctrine: DoctrineId;
+  result: BattleResult;
+  rounds: BattleRound[];
+  triggered: TriggeredTrait[];
+  /** Traits the player learned from this battle. */
+  discovered: TraitId[];
+  /** Attack strength multiplier from morale (1 = none). */
+  morale: number;
+  /** Loyalty before and after, when Nobles took part. */
+  loyalty?: { before: number; after: number };
+  /** The village changed hands. */
+  captured: boolean;
+  /** What happened to the Warlord, if they fought. */
+  warlord?: { side: 'attacker' | 'defender'; xp: number; wound: number; levelsGained: number; escaped: boolean };
+  /** Damage done by rams (wall) and catapults (a building) after a won assault. */
+  siege?: { wall?: { before: number; after: number }; building?: { id: BuildingId; before: number; after: number } };
+  /** Part of the loot that came from slain beasts. */
+  spoils?: number;
+  attackerVillageId: VillageId;
+  defenderVillageId: VillageId;
+  attackerOwner: Owner;
+  defenderOwner: Owner;
+  attackerTroops: UnitCounts;
+  attackerLosses: UnitCounts;
+  defenderTroops: UnitCounts;
+  defenderLosses: UnitCounts;
+  wallLevel: number;
+  attackPower: number;
+  defensePower: number;
+  /** -0.1..0.1 */
+  luck: number;
+  attackerWon: boolean;
+  loot: Resources;
+  read: boolean;
+}
+
+/** What one look at a village showed. */
+export interface IntelSnapshot {
+  turn: number;
+  /** 1: troop ranges + wall. 2: exact troops, resources, buildings. 3: also all traits. */
+  tier: 1 | 2 | 3;
+  loyalty: number;
+  unrestUntil?: number;
+  troopsMin: UnitCounts;
+  troopsMax: UnitCounts;
+  wall: number;
+  resources?: Resources;
+  buildings?: Partial<Record<BuildingId, number>>;
+  traits?: TraitId[];
+}
+
+export interface ScoutReport {
+  kind: 'scout';
+  id: string;
+  turn: number;
+  attackerVillageId: VillageId;
+  targetVillageId: VillageId;
+  sent: number;
+  lost: number;
+  /** null when no scout came back. */
+  seen: IntelSnapshot | null;
+  read: boolean;
+}
+
+export type Report = BattleReport | ScoutReport;
+
+/** What the player knows about a village. */
+export interface Intel {
+  /** Latest troop knowledge (from scouting or from a battle). */
+  troops?: { turn: number; min: UnitCounts; max: UnitCounts };
+  wall?: { turn: number; level: number };
+  loyalty?: { turn: number; value: number; unrestUntil?: number };
+  resources?: { turn: number; amount: Resources };
+  buildings?: { turn: number; levels: Partial<Record<BuildingId, number>> };
+  /** Traits known so far. */
+  traits: TraitId[];
+  /** True once a tier-3 scouting revealed every trait. */
+  traitsComplete: boolean;
+}
+
+export type GameEventKind =
+  | 'construction'
+  | 'training'
+  | 'army'
+  | 'battle'
+  | 'scout'
+  | 'conquest'
+  | 'trade'
+  | 'diplomacy'
+  | 'info'
+  | 'warning';
+
+export interface GameEvent {
+  turn: number;
+  kind: GameEventKind;
+  villageId?: VillageId;
+  reportId?: string;
+  text: string;
+}
+
+export interface GameState {
+  version: typeof SAVE_VERSION;
+  /** Identifies this game across its saves. */
+  gameId: string;
+  /** Ironman: one save that is written after every action; no loading of older states. */
+  ironman: boolean;
+  seed: number;
+  rngState: number;
+  turn: number;
+  /** Counter for movement and report ids. */
+  nextId: number;
+  world: World;
+  villages: Record<VillageId, Village>;
+  /** Every village (player and barbarian) in a fixed order, for deterministic iteration. */
+  villageOrder: VillageId[];
+  movements: Movement[];
+  /** Newest last. */
+  reports: Report[];
+  /** The player's knowledge of other villages. */
+  intel: Record<VillageId, Intel>;
+  /** Newest last. Trimmed to MAX_LOG entries. */
+  log: GameEvent[];
+  difficulty: Difficulty;
+  tribes: Record<TribeId, Tribe>;
+  tribeOrder: TribeId[];
+  pacts: Pact[];
+  warlord: Warlord;
+  /** The player's people. */
+  culture: CultureId;
+  /** Who holds enough relics to win, and since when. */
+  relicRace?: { owner: Owner; since: number };
+  /** Guided goals for new players. */
+  quests: QuestState;
+  /** Set when the game is over. `by` is the winner when the player lost to a tribe. */
+  outcome?: { kind: GameOutcome; turn: number; by?: Owner };
+  /** The player chose to keep playing after a victory. */
+  playOn?: boolean;
+}
+
+export type GameOutcome = 'defeat' | 'relicLoss' | 'relicWin' | 'dominion';
+
+export interface QuestState {
+  /** Index of the current goal in the quest list. */
+  current: number;
+  /** The player turned the guide off. */
+  hidden: boolean;
+}
+
+export type GameAction =
+  | { type: 'upgradeField'; villageId: VillageId; kind: ResourceKey }
+  | { type: 'upgradeBuilding'; villageId: VillageId; buildingId: BuildingId }
+  | { type: 'cancelQueueItem'; villageId: VillageId; index: number }
+  | { type: 'train'; villageId: VillageId; unitId: UnitId; count: number }
+  | { type: 'cancelTraining'; villageId: VillageId; building: TrainingBuilding; index: number }
+  | { type: 'sendArmy'; fromId: VillageId; toId: VillageId; troops: UnitCounts; mission: ArmyMission; plan?: BattlePlan; warlord?: boolean }
+  | { type: 'sendResources'; fromId: VillageId; toId: VillageId; resources: Resources }
+  | { type: 'exchange'; villageId: VillageId; give: ResourceKey; get: ResourceKey; amount: number }
+  | { type: 'setDoctrine'; villageId: VillageId; doctrine: DoctrineId }
+  | { type: 'markReportRead'; reportId: string }
+  | { type: 'markAllReportsRead' }
+  | { type: 'renameVillage'; villageId: VillageId; name: string }
+  | { type: 'proposePact'; tribeId: TribeId }
+  | { type: 'breakPact'; tribeId: TribeId }
+  | { type: 'sendTribute'; villageId: VillageId; tribeId: TribeId; resources: Resources }
+  | { type: 'spendPoint'; stat: StatId }
+  | { type: 'learnTalent'; talent: TalentId }
+  | { type: 'claimOasis'; villageId: VillageId; oasisId: VillageId }
+  | { type: 'releaseOasis'; oasisId: VillageId }
+  | { type: 'claimQuest' }
+  | { type: 'toggleQuests' }
+  | { type: 'playOn' }
+  | { type: 'endTurn' };
+
+export type ActionResult = { ok: true; state: GameState } | { ok: false; error: string };
