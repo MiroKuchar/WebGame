@@ -135,6 +135,10 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
   const wallKnocked = ramDamage(input.attacker.ram, input.wallLevel, effects.ramFactor);
   const wall = wallBonus(Math.max(0, input.wallLevel - wallKnocked) * effects.wallFactor);
   const openingMods = combine(effects.all, effects.opening);
+  // The troop mixes never change inside a battle (losses are tracked as shares), so each side's full
+  // strength is worked out once for the opening and once for the clashes, not again every round.
+  const fullAttack = [sumParts(attackParts(input.attacker, openingMods)), sumParts(attackParts(input.attacker, effects.all))];
+  const fullDefense = [unitDefense(defenders, input.attacker, openingMods), unitDefense(defenders, input.attacker, effects.all)];
 
   let a = 1; // share of the attacker still fighting
   let d = 1; // share of the defender still fighting
@@ -145,7 +149,7 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
 
   if (!fighting(defenders)) {
     result = 'undefended';
-  } else if (!fighting(input.attacker) || sumParts(attackParts(input.attacker, effects.all)) === 0) {
+  } else if (!fighting(input.attacker) || fullAttack[1] === 0) {
     result = 'attackerRouted';
     a = 0;
   }
@@ -153,9 +157,9 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
   for (let r = 0; result === null && r < rules.maxRounds; r++) {
     const mods = r === 0 ? openingMods : effects.all;
     const noise = 1 + (rng.next() * 2 - 1) * ROUND_NOISE;
-    const parts = attackParts(input.attacker, mods);
-    const A = a * sumParts(parts) * (1 + luck) * noise;
-    const D = (BASE_VILLAGE_DEFENSE + d * unitDefense(defenders, input.attacker, mods)) * wall;
+    const phase = r === 0 ? 0 : 1;
+    const A = a * fullAttack[phase] * (1 + luck) * noise;
+    const D = (BASE_VILLAGE_DEFENSE + d * fullDefense[phase]) * wall;
     if (r === 0) {
       firstA = A;
       firstD = D;
@@ -197,7 +201,7 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
     wallKnocked,
     result,
     rounds,
-    attackPower: Math.round(firstA || sumParts(attackParts(input.attacker, effects.all))),
+    attackPower: Math.round(firstA || fullAttack[1]),
     defensePower: Math.round(firstD || BASE_VILLAGE_DEFENSE * wall),
     luck,
     attackerLosses: lossesFor(input.attacker, 1 - a, rng),

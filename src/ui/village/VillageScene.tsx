@@ -1,5 +1,5 @@
 import { seasonOf, type SeasonId } from '../../data/seasons';
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BUILDINGS, type BuildingId } from '../../data/buildings';
 import { CULTURES } from '../../data/cultures';
 import { FIELD_NAMES } from '../../data/fields';
@@ -211,65 +211,25 @@ const diamond = (w: number, d: number) => {
   return [l, f, r, b].map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
 };
 
-export function VillageScene({
-  game,
-  village,
-  selected,
-  onSelect,
-  showNames = false,
-}: {
-  game: GameState;
-  village: Village;
-  selected: ConstructionTarget;
-  onSelect: (t: ConstructionTarget) => void;
-  showNames?: boolean;
-}) {
-  const [hover, setHover] = useState<string | null>(null);
-  const hoverAs = (key: string) => (on: boolean) => setHover((h) => (on ? key : h === key ? null : h));
-  const culture = CULTURES[village.owner === 'player' ? game.culture : 'norse'];
-  const roof = roofMat(culture.roof);
-  const banner = '#c0392b';
-  const seed = village.x * 131 + village.y * 7;
-  const deco = rand(seed);
-  const tufts = Array.from({ length: 150 }, () => ({
-    x: -150 + deco() * (W + 300),
-    y: -60 + deco() * (H + 120),
-    s: 0.6 + deco() * 0.8,
-  }));
-  const flowers = Array.from({ length: 55 }, () => ({
-    x: -150 + deco() * (W + 300),
-    y: -60 + deco() * (H + 120),
-    c: ['#f1e4a0', '#e9a0a0', '#d8d0f0'][Math.floor(deco() * 3)],
-  }));
-  const edgeTrees = groves(seed);
-  const season = seasonOf(game.turn).id;
-  const snow = season === 'winter' ? Array.from({ length: 160 }, () => ({ x: -150 + deco() * (W + 300), y: -60 + deco() * (H + 120), r: 0.8 + deco() * 1.6, o: 0.5 + deco() * 0.45 })) : [];
-  const hallLevel = village.buildings.hall;
-  const homes = HOMES.slice(0, Math.min(HOMES.length, 1 + Math.floor(hallLevel / 1.7))).filter((h) =>
-    RESERVED.every((r) => Math.hypot(h[0] - r[0], h[1] - r[1]) > 40),
-  );
-  const homeTier = tierOf(Math.max(1, hallLevel));
-
-  const wallT: ConstructionTarget = { type: 'building', id: 'wall' };
-  const wallSt = elementState(game, village, wallT, selected);
-  const plots = (Object.keys(PLOTS) as Plot[]).sort((a, b) => PLOTS[a][1] - PLOTS[b][1]);
-  const built = plots.map((id) => {
-    const target: ConstructionTarget = { type: 'building', id };
-    const st = elementState(game, village, target, selected);
-    const art = st.level > 0 ? buildingArt(id, st.level, roof, banner) : null;
-    return { id, target, st, art, at: PLOTS[id] };
-  });
-  const visible = built.filter((b) => b.st.level > 0 || b.st.pending > 0);
-
+/**
+ * The land under the village: meadow, grass, flowers, roads and the trees around it. It only changes with
+ * the season, so it is drawn once and kept while days pass and the pointer moves over buildings.
+ */
+const Land = memo(function Land({ seed, season }: { seed: number; season: SeasonId }) {
+  const { tufts, flowers, edgeTrees } = useMemo(() => {
+    const deco = rand(seed);
+    return {
+      tufts: Array.from({ length: 150 }, () => ({ x: -150 + deco() * (W + 300), y: -60 + deco() * (H + 120), s: 0.6 + deco() * 0.8 })),
+      flowers: Array.from({ length: 55 }, () => ({
+        x: -150 + deco() * (W + 300),
+        y: -60 + deco() * (H + 120),
+        c: ['#f1e4a0', '#e9a0a0', '#d8d0f0'][Math.floor(deco() * 3)],
+      })),
+      edgeTrees: groves(seed),
+    };
+  }, [seed]);
   return (
-    <svg
-      className={showNames ? 'village-scene names' : 'village-scene'}
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="xMidYMid meet"
-      overflow="visible"
-      role="group"
-      aria-label={`${village.name}: fields and buildings`}
-    >
+    <>
       <defs>
         <radialGradient id="vs-meadow" cx="45%" cy="40%" r="75%">
           <stop offset="0%" stopColor="#93ad5a" />
@@ -336,6 +296,72 @@ export function VillageScene({
           {t.pine ? <Pine s={t.s} /> : <Tree s={t.s} hue={t.h} />}
         </g>
       ))}
+    </>
+  );
+});
+
+/** Falling snow in winter: drawn once per village. */
+const Snow = memo(function Snow({ seed }: { seed: number }) {
+  const flakes = useMemo(() => {
+    const deco = rand(seed + 1);
+    return Array.from({ length: 160 }, () => ({ x: -150 + deco() * (W + 300), y: -60 + deco() * (H + 120), r: 0.8 + deco() * 1.6, o: 0.5 + deco() * 0.45 }));
+  }, [seed]);
+  return (
+    <g pointerEvents="none" fill="#ffffff">
+      {flakes.map((f, i) => (
+        <circle key={i} cx={f.x} cy={f.y} r={f.r} opacity={f.o} />
+      ))}
+    </g>
+  );
+});
+
+export function VillageScene({
+  game,
+  village,
+  selected,
+  onSelect,
+  showNames = false,
+}: {
+  game: GameState;
+  village: Village;
+  selected: ConstructionTarget;
+  onSelect: (t: ConstructionTarget) => void;
+  showNames?: boolean;
+}) {
+  const [hover, setHover] = useState<string | null>(null);
+  const hoverAs = (key: string) => (on: boolean) => setHover((h) => (on ? key : h === key ? null : h));
+  const culture = CULTURES[village.owner === 'player' ? game.culture : 'norse'];
+  const roof = roofMat(culture.roof);
+  const banner = '#c0392b';
+  const seed = village.x * 131 + village.y * 7;
+  const season = seasonOf(game.turn).id;
+  const hallLevel = village.buildings.hall;
+  const homes = HOMES.slice(0, Math.min(HOMES.length, 1 + Math.floor(hallLevel / 1.7))).filter((h) =>
+    RESERVED.every((r) => Math.hypot(h[0] - r[0], h[1] - r[1]) > 40),
+  );
+  const homeTier = tierOf(Math.max(1, hallLevel));
+
+  const wallT: ConstructionTarget = { type: 'building', id: 'wall' };
+  const wallSt = elementState(game, village, wallT, selected);
+  const plots = (Object.keys(PLOTS) as Plot[]).sort((a, b) => PLOTS[a][1] - PLOTS[b][1]);
+  const built = plots.map((id) => {
+    const target: ConstructionTarget = { type: 'building', id };
+    const st = elementState(game, village, target, selected);
+    const art = st.level > 0 ? buildingArt(id, st.level, roof, banner) : null;
+    return { id, target, st, art, at: PLOTS[id] };
+  });
+  const visible = built.filter((b) => b.st.level > 0 || b.st.pending > 0);
+
+  return (
+    <svg
+      className={showNames ? 'village-scene names' : 'village-scene'}
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="xMidYMid meet"
+      overflow="visible"
+      role="group"
+      aria-label={`${village.name}: fields and buildings`}
+    >
+      <Land seed={seed} season={season} />
 
       {/* the resource sites */}
       {(Object.keys(SITES) as ResourceKey[]).map((kind) => {
@@ -410,13 +436,7 @@ export function VillageScene({
         <WallRing level={wallSt.level} half="front" {...RING} roof={roof} />
       </Clickable>
 
-      {season === 'winter' && (
-        <g pointerEvents="none" fill="#ffffff">
-          {snow.map((f, i) => (
-            <circle key={i} cx={f.x} cy={f.y} r={f.r} opacity={f.o} />
-          ))}
-        </g>
-      )}
+      {season === 'winter' && <Snow seed={seed} />}
       {season === 'autumn' && <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="#e0892b" opacity={0.08} pointerEvents="none" />}
       <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="url(#vs-vignette)" pointerEvents="none" />
 

@@ -177,6 +177,7 @@ export function checkVictory(state: GameState, events: GameEvent[]): void {
     });
     return;
   }
+  if (state.observer) return;
   const { mine, total } = peopleShare(state, 'player');
   if (mine >= DOMINION_MIN_POP && total > 0 && mine / total >= DOMINION_SHARE) {
     state.outcome = { kind: 'dominion', turn: state.turn, by: 'player' };

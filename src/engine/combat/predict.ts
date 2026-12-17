@@ -110,7 +110,8 @@ export function predictBattle(p: PredictParams, samples = DEFAULT_SAMPLES, seed 
       taken = RESOURCE_KEYS.reduce((s, k) => s + l[k], 0);
     }
     // Slain beasts leave hides and meat, as much as the survivors can still carry (as in the real battle).
-    const spoils = RESOURCE_KEYS.reduce((s, k) => s + spoilsFor(o.defenderLosses)[k], 0);
+    const slain = spoilsFor(o.defenderLosses);
+    const spoils = RESOURCE_KEYS.reduce((s, k) => s + slain[k], 0);
     if (spoils > 0) taken += Math.min(spoils, Math.max(0, Math.floor(carryCapacity(survivors) * effects.carryFactor) - taken));
     loot.push(taken);
   }

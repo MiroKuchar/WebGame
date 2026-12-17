@@ -18,11 +18,11 @@ export function UnitList({ units }: { units: UnitCounts }) {
 }
 
 /** Battle table: one column per unit type that took part, rows for troops and losses. */
-export function UnitTable({ rows }: { rows: { label: string; units: UnitCounts | null; className?: string }[] }) {
+export function UnitTable({ rows, big }: { rows: { label: string; units: UnitCounts | null; className?: string }[]; big?: boolean }) {
   const ids = UNIT_IDS.filter((id) => rows.some((r) => r.units && r.units[id] > 0));
   if (ids.length === 0) return <p className="muted small">No troops.</p>;
   return (
-    <table className="unit-table">
+    <table className={big ? 'unit-table big' : 'unit-table'}>
       <thead>
         <tr>
           <th />

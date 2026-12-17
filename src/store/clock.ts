@@ -9,8 +9,10 @@ import { seasonOf } from '../data/seasons';
  * the clock only decides when. Speed 0 is paused. Overlays (menu, wiki, war room, dialogs) hold the
  * clock while they are open without changing the chosen speed.
  */
-export type Speed = 0 | 1 | 2 | 4;
+export type Speed = 0 | 1 | 2 | 4 | 8 | 16;
 export const SPEEDS: Speed[] = [1, 2, 4];
+/** Watching a world can go faster than playing one. */
+export const OBSERVER_SPEEDS: Speed[] = [1, 2, 4, 8, 16];
 /** Length of one day at normal speed. */
 export const DAY_MS = 10_000;
 /** Longest real-time step taken in one frame, so a background tab or a stall does not skip days. */
@@ -94,7 +96,8 @@ export const useClock = create<Clock>((set, get) => ({
 
   setSpeed(speed) {
     if (speed > 0) {
-      localStorage.setItem(SPEED_KEY, String(speed));
+      // Only playing speeds are remembered: an observer's 16× must not carry over into a game.
+      if (speed <= 4) localStorage.setItem(SPEED_KEY, String(speed));
       set({ speed, lastSpeed: speed as Exclude<Speed, 0> });
     } else set({ speed: 0 });
   },
@@ -108,7 +111,8 @@ export const useClock = create<Clock>((set, get) => ({
   },
   nextDay() {
     const before = useGame.getState().game;
-    if (!before || before.outcome) return;
+    // A decided game stops; an observed world goes on after a clan has won.
+    if (!before || (before.outcome && !before.observer)) return;
     set({ progress: 0 });
     useGame.getState().dispatch({ type: 'endTurn' });
     const after = useGame.getState().game;
@@ -125,14 +129,14 @@ export const useClock = create<Clock>((set, get) => ({
     const c = get();
     if (!running(c)) return;
     const game = useGame.getState().game;
-    if (!game || game.outcome) return;
+    if (!game || (game.outcome && !game.observer)) return;
     const progress = c.progress + (Math.min(ms, MAX_STEP_MS) * c.speed) / DAY_MS;
     if (progress >= 1) c.nextDay();
     else set({ progress });
   },
   hold: () => set((c) => ({ holds: c.holds + 1 })),
   release: () => set((c) => ({ holds: Math.max(0, c.holds - 1) })),
-  reset: () => set({ speed: 0, progress: 0 }),
+  reset: () => set({ speed: 0, progress: 0, lastSpeed: storedSpeed() }),
 }));
 
 // Dev only: expose the clock for browser tests.

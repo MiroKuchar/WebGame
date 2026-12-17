@@ -1,15 +1,16 @@
 import { daysToNextSeason, nextSeason, seasonOf } from '../../data/seasons';
 import { useEffect } from 'react';
-import { running, SPEEDS, useClock } from '../../store/clock';
+import { running, SPEEDS, useClock, type Speed } from '../../store/clock';
 import { useGame } from '../../store/gameStore';
 import { useWiki } from '../../wiki/store';
 import { Icon } from '../icons/Icon';
 
 /** Day counter with a progress ring, pause and speed buttons, and "next day". */
-export function ClockControls() {
+export function ClockControls({ speeds = SPEEDS }: { speeds?: Speed[] }) {
   const turn = useGame((s) => s.game?.turn ?? 0);
   const speed = useClock((s) => s.speed);
-  const progress = useClock((s) => s.progress);
+  // The ring moves in 1/120 steps (under a pixel), so the bar re-renders a few times a second, not every frame.
+  const progress = useClock((s) => Math.round(s.progress * 120) / 120);
   const live = useClock(running);
   const held = useClock((s) => s.holds > 0);
   const { setSpeed, toggle, nextDay } = useClock.getState();
@@ -24,13 +25,13 @@ export function ClockControls() {
       if (e.key === ' ') {
         e.preventDefault();
         c.toggle();
-      } else if (e.key === '+' || e.key === '=') c.setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(c.lastSpeed) + 1)]);
-      else if (e.key === '-') c.setSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(c.lastSpeed) - 1)]);
+      } else if (e.key === '+' || e.key === '=') c.setSpeed(speeds[Math.min(speeds.length - 1, speeds.indexOf(c.lastSpeed) + 1)]);
+      else if (e.key === '-') c.setSpeed(speeds[Math.max(0, speeds.indexOf(c.lastSpeed) - 1)]);
       else if (e.key.toLowerCase() === 'e') c.nextDay();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [speeds]);
 
   const season = seasonOf(turn);
   const left = daysToNextSeason(turn);
@@ -56,8 +57,8 @@ export function ClockControls() {
         <button className={speed === 0 ? 'active' : ''} onClick={toggle} title={speed === 0 ? 'Resume (Space)' : 'Pause (Space)'} aria-label={speed === 0 ? 'Resume' : 'Pause'}>
           {speed === 0 ? <Icon name="forward" /> : <span className="pause-glyph" />}
         </button>
-        {SPEEDS.map((s) => (
-          <button key={s} className={speed === s ? 'active' : ''} onClick={() => setSpeed(s)} title={`${s}× speed: a day every ${10 / s} s`}>
+        {speeds.map((s) => (
+          <button key={s} className={speed === s ? 'active' : ''} onClick={() => setSpeed(s)} title={`${s}× speed: a day every ${(10 / s).toLocaleString('en')} s`}>
             {s}×
           </button>
         ))}

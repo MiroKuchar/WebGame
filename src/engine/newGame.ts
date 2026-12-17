@@ -51,6 +51,8 @@ function rivalCapital(rng: Rng, id: string, name: string, owner: TribeId, at: { 
 
 export interface NewGameOptions {
   ironman?: boolean;
+  /** A world of AI clans only: the village in the middle goes to one more clan, and nobody plays. */
+  observer?: boolean;
   /** Defaults to one derived from the seed. */
   gameId?: string;
 }
@@ -111,10 +113,29 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
   const all = [...placed, ...oases];
   const warlord = newWarlord(rng, home.id, culture);
 
+  if (opts.observer) {
+    // One more clan takes the middle of the land: the same start as every other capital.
+    const id: TribeId = 't0';
+    const nature = personalities(rng, 1)[0];
+    tribes.unshift({
+      id,
+      name: `${CULTURES[culture].name} of ${home.name}`,
+      chieftain: rng.pick(CULTURES[culture].people),
+      color: '#e8833a',
+      personality: nature,
+      culture,
+      attitude: {},
+    });
+    const capital = rivalCapital(rng, home.id, home.name, id, home, difficulty);
+    const at = all.findIndex((v) => v.id === home.id);
+    all[at] = capital;
+  }
+
   return {
     version: SAVE_VERSION,
     gameId: opts.gameId ?? `g${seed.toString(36)}`,
-    ironman: !!opts.ironman,
+    ironman: !!opts.ironman && !opts.observer,
+    observer: opts.observer || undefined,
     seed,
     rngState: rng.state,
     turn: 1,
@@ -125,14 +146,14 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
     movements: [],
     reports: [],
     intel: {},
-    log: [{ turn: 1, kind: 'info', villageId: home.id, text: `Your tribe settles at ${home.name}.` }],
+    log: [opts.observer ? { turn: 1, kind: 'info', text: `${tribes.length} clans wake in a wide land.` } : { turn: 1, kind: 'info', villageId: home.id, text: `Your tribe settles at ${home.name}.` }],
     difficulty,
     tribes: Object.fromEntries(tribes.map((t) => [t.id, t])),
     tribeOrder: tribes.map((t) => t.id),
     pacts: [],
     warlord,
     culture,
-    quests: { current: 0, hidden: false },
+    quests: { current: 0, hidden: !!opts.observer },
     research: {},
     stats: newStats(),
   };

@@ -20,7 +20,7 @@ const topic = (id: string) => TOPIC_PAGES.find((p) => p.id === `topic:${id}`)!;
 
 /** Every page, in the order the sidebar shows them. The first page of a category is its landing page. */
 export const WIKI_PAGES: WikiPage[] = [
-  ...['start', 'time', 'seasons', 'economy', 'map', 'trade', 'saves', 'chronicle', 'shortcuts'].map(topic),
+  ...['start', 'time', 'seasons', 'economy', 'map', 'trade', 'saves', 'chronicle', 'shortcuts', 'observer', 'credits'].map(topic),
   ...VILLAGE_PAGES,
   UNITS_TOPIC,
   ...UNIT_PAGES,

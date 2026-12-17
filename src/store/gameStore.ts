@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { applyAction } from '../engine/actions';
 import { newGame } from '../engine/newGame';
 import type { Difficulty } from '../data/tribes';
-import type { CultureId } from '../data/cultures';
+import { CULTURE_IDS, type CultureId } from '../data/cultures';
 import type { GameAction, GameState, VillageId } from '../engine/types';
 import { playerVillages } from '../engine/village';
 import { createSaveService, exportGame, importGame, type SaveMeta, type SlotId } from './persistence';
@@ -39,6 +39,8 @@ interface Store {
   setActiveVillage(id: VillageId): void;
   setMenuOpen(open: boolean): void;
   startNewGame(settings: NewGameSettings): void;
+  /** A world of AI clans only, to watch. Never saved. */
+  startObserver(settings: { seed?: number; difficulty: Difficulty }): void;
   continueLatest(): Promise<void>;
   loadSlot(slot: SlotId): Promise<void>;
   saveToSlot(slot: SlotId, name?: string): Promise<void>;
@@ -70,6 +72,8 @@ const opened = (game: GameState) => ({
 export const useGame = create<Store>((setState, getState) => {
   const refreshSaves = async () => setState({ saves: await saves.list() });
   const persist = (game: GameState) => {
+    // An observed world is never saved: it must not take the place of the player's own autosave.
+    if (game.observer) return;
     saves
       .autosave(game)
       .then(refreshSaves)
@@ -98,6 +102,13 @@ export const useGame = create<Store>((setState, getState) => {
       const game = newGame(seed, difficulty, culture, { ironman, gameId: freshGameId() });
       persist(game);
       setState(opened(game));
+    },
+
+    startObserver({ seed, difficulty }) {
+      const s = seed ?? Date.now() >>> 0;
+      const culture = CULTURE_IDS[s % CULTURE_IDS.length];
+      const game = newGame(s, difficulty, culture, { observer: true, gameId: freshGameId() });
+      setState({ ...opened(game), view: 'map' });
     },
 
     async continueLatest() {

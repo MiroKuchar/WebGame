@@ -1,8 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
+/** The root font size as a multiple of 16px: the interface grows with the window (see :root in index.css). */
+export const remScale = (): number => (typeof document === 'undefined' ? 1 : parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1);
+
 /**
  * How many rows of a given height fit in an element. Lists use it to show one page that fits the screen,
- * with page buttons, instead of growing and making the window scroll.
+ * with page buttons, instead of growing and making the window scroll. `rowHeight` is in pixels at the
+ * base font size (16px); it grows with the interface.
  */
 export function useFit<T extends HTMLElement>(rowHeight: number, min = 1) {
   const ref = useRef<T>(null);
@@ -10,7 +14,16 @@ export function useFit<T extends HTMLElement>(rowHeight: number, min = 1) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const measure = () => setRows(Math.max(min, Math.floor(el.clientHeight / rowHeight)));
+    const measure = () => {
+      // A real row, when there is one, beats the estimate: never count on rows smaller than they are.
+      let h = rowHeight * remScale();
+      const first = el.firstElementChild as HTMLElement | null;
+      if (first && (first.tagName === 'LI' || first.tagName === 'TR') && first.offsetHeight > 0) {
+        const cs = getComputedStyle(first);
+        h = Math.max(h, first.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom));
+      }
+      setRows(Math.max(min, Math.floor(el.clientHeight / h)));
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);

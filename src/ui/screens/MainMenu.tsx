@@ -13,6 +13,7 @@ export function MainMenu() {
   const saves = useGame((s) => s.saves);
   const startNewGame = useGame((s) => s.startNewGame);
   const continueLatest = useGame((s) => s.continueLatest);
+  const startObserver = useGame((s) => s.startObserver);
   const [seed, setSeed] = useState('');
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [culture, setCulture] = useState<CultureId>('norse');
@@ -28,10 +29,11 @@ export function MainMenu() {
   }, [openWiki]);
   const latest = saves.find(isCompatible);
 
-  const start = () => {
+  const parsedSeed = () => {
     const parsed = seed.trim() === '' ? undefined : Number.parseInt(seed, 10) >>> 0;
-    startNewGame({ seed: Number.isNaN(parsed) ? undefined : parsed, difficulty, culture, ironman });
+    return Number.isNaN(parsed) ? undefined : parsed;
   };
+  const start = () => startNewGame({ seed: parsedSeed(), difficulty, culture, ironman });
 
   return (
     <div className="menu">
@@ -98,6 +100,15 @@ export function MainMenu() {
           <p className="muted small goal-line">
             Win by holding 3 of the 5 relics for 20 days, or by gathering a quarter of all people in the land under your banner.
           </p>
+          <div className="observe-row">
+            <Icon name="eye" />
+            <span className="small">
+              Or just watch: {DIFFICULTIES[difficulty].rivals + 1} clans and no player, playing out on their own. You can pause and speed up to 16×.
+            </span>
+            <button onClick={() => startObserver({ seed: parsedSeed(), difficulty })} title="Watch a world of AI clans (not saved)">
+              Observe a world
+            </button>
+          </div>
         </section>
 
         <section className="panel saves-panel">

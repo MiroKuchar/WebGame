@@ -18,6 +18,8 @@ export const TOPIC_IDS = [
   'trade',
   'saves',
   'shortcuts',
+  'observer',
+  'credits',
   'units',
   'combat',
   'plan',

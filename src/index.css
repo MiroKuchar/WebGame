@@ -44,8 +44,8 @@
   --body: 'Source Sans 3 Variable', 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   font-family: var(--body);
-  /* 14px at 720p, 16px from 900p up; narrow windows shrink it a little too. */
-  font-size: clamp(13px, min(1.2vh + 5.5px, 0.85vw + 4.5px), 16px);
+  /* The whole interface is in rem and grows with the window: 14px at 720p, 16px at 900p, about 18.5px at 1080p, at most 20px. */
+  font-size: clamp(13px, min(1.2vh + 5.5px, 0.85vw + 4.5px), 20px);
   line-height: 1.38;
   color: var(--text);
   background: var(--bg);
@@ -102,6 +102,9 @@ p { margin: 0.3rem 0; }
 .icon { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; flex: none; overflow: visible; }
 .icon .f { fill: var(--icon-fill); }
 .icon .k { fill: currentColor; stroke: none; }
+/* game-icons.net silhouettes: solid, or in their colour with a thin outline in the text colour. */
+.icon.gi path { fill: var(--icon-fill); stroke: none; }
+.icon.gi.tinted path { stroke: currentColor; stroke-width: 18; paint-order: stroke; stroke-linejoin: round; }
 
 /* ---------- controls ---------- */
 button, .button {
@@ -574,7 +577,9 @@ select { background: #fbf5e4; }
 .reports-view { grid-template-columns: clamp(16rem, 24vw, 22rem) minmax(0, 1fr); }
 .report-list { display: flex; flex-direction: column; }
 .report-list ul { list-style: none; margin: 0.4rem 0 0; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
-.report-list li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; gap: 0.4rem; align-items: center; height: 2.15rem; padding: 0 0.4rem; border-radius: 5px; font-size: 0.88rem; }
+.report-list li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 0.4rem; align-content: center; height: 2.75rem; margin-bottom: 0.15rem; padding: 0 0.45rem; border-radius: 5px; font-size: 0.88rem; }
+.report-list li > :first-child { grid-row: span 2; }
+.report-sub { grid-column: 2 / 4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .report-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .report-list li:hover, .report-list li.active { background: var(--panel-2); }
 .report-list li.unread .report-title { font-weight: 700; }
@@ -586,9 +591,36 @@ select { background: #fbf5e4; }
 .banner.conquest { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-2); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .chips span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 0.1rem 0.6rem; font-size: 0.8rem; white-space: nowrap; }
-.report-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
-.report-tables { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
-.report-tables > div { min-width: 0; overflow: hidden; }
+.report-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.7rem; }
+.report-lower { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 0.7rem; }
+.report-lower.single { grid-template-columns: minmax(0, 1fr); }
+.history { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.3rem; margin-top: 0.4rem; }
+.history-list { flex: 1; min-height: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
+.history-list li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 0.4rem; align-content: center; height: 2.35rem; margin-bottom: 0.15rem; padding: 0 0.45rem; border-radius: 5px; font-size: 0.85rem; background: #2f22160a; }
+.history-list li > :first-child { grid-row: span 2; }
+.history-list li:hover { background: var(--panel-2); }
+.history-list li.more { display: block; height: auto; background: none; }
+.report-card { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 8px; background: #fff8e440; }
+.report-card h3 { margin: 0; }
+.report-card p { margin: 0; }
+.side-card { border-top: 4px solid var(--line); }
+.side-card.won { border-top-color: var(--good); }
+.side-card.lost { border-top-color: var(--bad); }
+.side-head { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+.side-head strong { font-family: var(--display); font-size: 1.05rem; }
+.side-role { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.side-result { margin-left: auto; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.side-result.win { color: var(--good); } .side-result.loss { color: var(--bad); }
+.unit-table.big { font-size: 1rem; width: 100%; }
+.unit-table.big th { padding-bottom: 0.3rem; }
+.unit-table.big .icon { width: 1.6rem; height: 1.6rem; }
+.loot.big { font-size: 1.05rem; flex-wrap: wrap; gap: 0.4rem 1.1rem; }
+.loot.big .icon { width: 1.4rem; height: 1.4rem; }
+.rounds-card .rounds { flex: 1; min-height: 4rem; padding-top: 0.3rem; border-bottom: 1px solid var(--line); justify-content: space-around; gap: 0.6rem; }
+.rounds-card .round { flex: 1; max-width: 10rem; height: 100%; justify-content: flex-end; }
+.rounds-card .round-bars { flex: 1; width: 100%; height: auto; justify-content: center; }
+.rounds-card .round-bars { gap: 4px; }
+.rounds-card .round-bars div { width: 40%; max-width: 2.6rem; }
 .trait-list { list-style: none; margin: 0.2rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.84rem; }
 .trait-list li { padding: 0.25rem 0.55rem; border-radius: 6px; background: var(--panel-2); border-left: 3px solid var(--line); }
 .trait-list li.weakness { border-left-color: var(--good); }
@@ -661,8 +693,11 @@ select { background: #fbf5e4; }
   .menu .emblem { width: 58px; height: 58px; }
   .culture-card ul { font-size: 0.78rem; }
 }
-@media (max-width: 1500px) {
+/* The type grows with the window, so the brand's name needs more width than the pixels suggest. */
+@media (max-width: 2000px) {
   .brand span { display: none; }
+}
+@media (max-width: 1500px) {
   .resources { gap: 0.3rem; }
   .res { padding-right: 0.35rem; }
   .res-net { display: none; }
@@ -786,3 +821,63 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .luck-bar i.up { background: #4f7a2c; border-radius: 0 5px 5px 0; }
 .luck-bar i.down { background: #a8371f; border-radius: 5px 0 0 5px; }
 .luck-bar b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+
+/* The target's intel under the troops, only where the column has room for it. */
+.war-troops { container-type: size; }
+.war-intel { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+@container (max-height: 34rem) { .war-intel { display: none; } }
+
+/* ---------- Observer mode ---------- */
+.observer-leave { display: inline-flex; align-items: center; gap: 0.35rem; }
+.observer-title { display: flex; align-items: center; gap: 0.45rem; color: #f8ead0; font-family: var(--display); min-width: 0; white-space: nowrap; }
+.observer-title strong { color: #f5c46c; letter-spacing: 0.04em; }
+.observer-title .muted { color: #d8c39a; font-family: var(--body, inherit); }
+.observer-winner { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.6rem; border-radius: 999px; background: linear-gradient(180deg, var(--brass-hi), var(--brass)); color: #2a1806; font-weight: 700; white-space: nowrap; }
+.app > main.observer-main { grid-template-columns: minmax(0, 1fr) clamp(22rem, 30vw, 30rem); }
+.observer-side { display: grid; grid-template-rows: minmax(9rem, 1fr) auto minmax(9rem, 1.2fr); gap: var(--gap); min-height: 0; }
+.observer-side > .panel { display: flex; flex-direction: column; min-height: 0; padding: 0.55rem 0.7rem; gap: 0.35rem; }
+.panel-title { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.panel-title h2 { margin: 0; display: flex; align-items: center; gap: 0.4rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swatch-dot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px #2a1806aa; vertical-align: -1px; }
+.standings-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.standings-body { flex: 1; min-height: 0; overflow: hidden; }
+.standings-table th { text-align: right; font-weight: 600; color: var(--ink-soft, #6b5434); padding: 0 0.3rem 0.15rem; }
+.standings-table th:nth-child(2), .standings-table td:nth-child(2) { text-align: left; }
+.standings-table td { text-align: right; padding: 0 0.3rem; height: 1.8rem; box-sizing: border-box; border-top: 1px solid #a8884f33; white-space: nowrap; }
+.standings-table td.clan-name { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.standings-table td.clan-name .icon { margin-left: 0.2rem; }
+.standings-table tr.clickable:hover td { background: #f5dfae66; }
+.standings-table tr.active td { background: #e8c98a88; font-weight: 700; }
+.observer-side .standings, .observer-side .news { overflow: hidden; }
+.clan-card p { margin: 0; }
+.clan-card .small { line-height: 1.35; }
+.clan-stats { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.clan-stats span { display: inline-flex; align-items: center; gap: 0.25rem; }
+.news-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
+.news-list li { display: grid; grid-template-columns: 2.2rem 1.1rem minmax(0, 1fr); align-items: center; gap: 0.35rem; height: 2.45rem; box-sizing: border-box; padding: 0.1rem 0.2rem; border-top: 1px solid #a8884f33; font-size: 0.88rem; line-height: 1.2; }
+.news-list li.clickable:hover { background: #f5dfae66; }
+.news-list .news-day { font-variant-numeric: tabular-nums; text-align: right; }
+.news-list .news-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.news-list li.capture .icon, .news-list li.victory .icon { color: var(--accent); }
+.news-list li.fallen .icon { color: var(--bad); }
+.news-list li.race .icon { color: #4fa6c8; }
+.observe-row { display: flex; align-items: center; gap: 0.6rem; padding-top: 0.45rem; border-top: 1px dashed #a8884f66; }
+.observe-row .small { flex: 1; }
+
+/* Hero: level road, battles, talent cards that fill the panel */
+.level-track { list-style: none; margin: 0.2rem 0 0.3rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(1.5rem, 1fr)); gap: 0.2rem; }
+.level-track li { position: relative; height: 1.6rem; display: grid; place-items: center; border-radius: 4px; background: #a8884f2e; color: var(--muted); font-size: 0.78rem; font-weight: 700; }
+.level-track li.reached { background: linear-gradient(180deg, #c98a3a, #9b5f22); color: #fff4dc; }
+.level-track li.talent { background: #a8884f55; color: #6b5434; }
+.level-track li.talent.reached { background: linear-gradient(180deg, var(--brass-hi), var(--brass)); color: #2a1806; }
+.level-track li.current { box-shadow: 0 0 0 2px #2a1806, 0 0 10px #e8913f; }
+.battles-led { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 0.2rem; }
+.battle-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
+.battle-list li { display: grid; grid-template-columns: 3.6rem 1.1rem minmax(0, 1fr) auto auto; align-items: center; gap: 0.45rem; height: 2rem; padding: 0 0.3rem; border-top: 1px solid #a8884f33; }
+.battle-list li.clickable:hover { background: #f5dfae66; }
+.battle-list .battle-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talents .talent-grid { flex: 1; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+.talents .talent-grid .option { justify-content: center; padding: 0.7rem 1rem; }
+.talents .talent-icon .icon { width: 2.2rem; height: 2.2rem; }
+.talents .talent-grid .option strong { font-size: 1.08rem; }
+.battle-list li.empty { display: block; height: auto; padding: 0.4rem 0.3rem; border-top: none; }

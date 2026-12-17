@@ -370,6 +370,74 @@ export const TOPIC_PAGES: WikiPage[] = [
     ],
   }),
   page({
+    id: 'topic:observer',
+    title: 'Observer mode',
+    icon: 'eye',
+    category: 'basics',
+    summary: 'Watch a world of clans play itself, with no tribe of your own.',
+    keywords: ['observer', 'observe', 'watch', 'spectate', 'spectator', 'ai', 'news', 'follow'],
+    sections: [
+      {
+        heading: 'Watching a world',
+        body: () => (
+          <Prose>
+            <p>
+              Choose <b>Observe a world</b> on the main menu. You get the same land as a new game, but with no tribe of your own: every village that
+              would have been yours belongs to one more clan, so on Normal 23 clans play by the same rules the rivals use against you. The difficulty
+              sets how many clans there are, and a seed gives the same world again.
+            </p>
+            <ul>
+              <li>
+                <b>Time</b> runs at 2× from the start. Pause with Space, change speed with + and −, up to 16× (a day every 0.6 seconds). Next day (E) skips
+                ahead one day.
+              </li>
+              <li>
+                <b>Follow a clan</b> by clicking it in the standings or one of its villages on the map. Its card shows its culture, nature, villages, troops at
+                home and on the march, research, pacts and relics.
+              </li>
+              <li>
+                <b>News of the land</b> lists captures, assaults on clans and shrines, pacts made and ended, clans that fall and the race for the relics.
+                Click a line to find the place on the map, or show only the followed clan's news.
+              </li>
+              <li>
+                When a clan holds 3 relics for 20 days it has won. The game pauses to tell you, then the world goes on as long as you like. Dominion by people
+                is off here, so the relics decide.
+              </li>
+              <li>You can only watch. An observed world is never saved; Leave goes back to the main menu.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:credits',
+    title: 'Credits',
+    icon: 'medal',
+    category: 'basics',
+    summary: 'Who made the art and the fonts.',
+    keywords: ['credits', 'license', 'icons', 'fonts', 'attribution', 'art'],
+    sections: [
+      {
+        heading: 'Art and fonts',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>
+                <b>Icons</b> by Lorc, Delapouite and the other artists of <a href="https://game-icons.net" target="_blank" rel="noreferrer">game-icons.net</a>, used under{' '}
+                <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>. Their shapes are unchanged; the game only colours them.
+              </li>
+              <li>
+                <b>Fonts:</b> Cinzel by Natanael Gama and Source Sans 3 by Paul D. Hunt (Adobe), both under the SIL Open Font License.
+              </li>
+              <li>The village, the map, the crest and the small interface glyphs are drawn in code for this game.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
     id: 'topic:combat',
     title: 'Combat explained',
     icon: 'attack',

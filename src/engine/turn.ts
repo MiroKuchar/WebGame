@@ -72,7 +72,8 @@ export function resolveTurn(state: GameState): void {
   }
 
   checkVictory(state, events);
-  updateChronicle(state, turn, events);
+  // The chronicle and achievements are the player's; an observed world has no player.
+  if (!state.observer) updateChronicle(state, turn, events);
 
   state.rngState = rng.state;
   state.turn = turn + 1;
@@ -124,7 +125,7 @@ function checkFallen(state: GameState, events: GameEvent[]): void {
     state.pacts = state.pacts.filter((p) => p.a !== t.id && p.b !== t.id);
     events.push({ turn: state.turn, kind: 'conquest', text: `${t.name} is no more: their last village has fallen.` });
   }
-  if (villagesOf(state, 'player').length === 0) {
+  if (!state.observer && villagesOf(state, 'player').length === 0) {
     state.outcome = { kind: 'defeat', turn: state.turn };
     state.playOn = undefined;
     events.push({ turn: state.turn, kind: 'warning', text: 'Your last village has fallen. Your tribe is scattered.' });

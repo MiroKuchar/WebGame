@@ -305,6 +305,8 @@ export interface GameState {
   gameId: string;
   /** Ironman: one save that is written after every action; no loading of older states. */
   ironman: boolean;
+  /** Observer mode: a world of AI clans only, watched rather than played (never saved, no player villages). */
+  observer?: boolean;
   seed: number;
   rngState: number;
   turn: number;

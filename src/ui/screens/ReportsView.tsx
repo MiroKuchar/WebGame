@@ -4,7 +4,7 @@ import { ownerName } from '../../engine/diplomacy';
 import { APPROACHES, DOCTRINES, OPENINGS } from '../../data/tactics';
 import { TRAITS } from '../../data/traits';
 import { UNIT_IDS, UNITS } from '../../data/units';
-import { subUnits } from '../../engine/army';
+import { subUnits, totalUnits } from '../../engine/army';
 import type { BattleReport, BattleResult, GameState, Report, ScoutReport } from '../../engine/types';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Pager } from '../components/Pager';
@@ -34,6 +34,18 @@ function headline(game: GameState, r: Report): { title: string; good: boolean } 
   return { title: `${r.mission === 'raid' ? 'Raid' : 'Assault'} on ${defender}`, good: r.attackerWon };
 }
 
+/** One line under a report's title: what it came to. */
+function summary(r: Report): string {
+  if (r.kind === 'scout') return r.seen ? `${r.sent - r.lost} of ${r.sent} Scouts back · ${r.seen.tier === 1 ? 'rough count' : 'exact count'}` : `All ${r.sent} Scouts caught`;
+  const mine = r.defenderOwner === 'player' ? r.defenderLosses : r.attackerLosses;
+  const theirs = r.defenderOwner === 'player' ? r.attackerLosses : r.defenderLosses;
+  const loot = RESOURCE_KEYS.reduce((s, k) => s + r.loot[k], 0);
+  const parts = [`lost ${totalUnits(mine)}`, `slew ${totalUnits(theirs)}`];
+  if (r.captured) parts.push('captured');
+  else if (loot > 0) parts.push(`${r.defenderOwner === 'player' ? 'plundered' : 'loot'} ${loot.toLocaleString('en')}`);
+  return parts.join(' · ');
+}
+
 export function ReportsView() {
   const game = useGameState();
   const openId = useGame((s) => s.openReportId);
@@ -41,7 +53,7 @@ export function ReportsView() {
   const dispatch = useGame((s) => s.dispatch);
   const reports = [...game.reports].reverse();
   const open = reports.find((r) => r.id === openId) ?? null;
-  const [ref, rows] = useFit<HTMLUListElement>(31, 3);
+  const [ref, rows] = useFit<HTMLUListElement>(46, 3);
   const paged = usePaged(reports, rows);
 
   return (
@@ -67,7 +79,8 @@ export function ReportsView() {
               >
                 <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? <Icon name="scout" /> : h.good ? '▲' : '▼'}</span>
                 <span className="report-title">{h.title}</span>
-                <span className="muted">{r.turn}</span>
+                <span className="muted small">day {r.turn}</span>
+                <span className="report-sub muted small">{summary(r)}</span>
               </li>
             );
           })}
@@ -121,50 +134,151 @@ function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport
       </p>
       {s && (
         <>
-          <h3>Garrison {s.tier === 1 ? '(rough count)' : '(exact)'}</h3>
-          <table className="unit-table compact">
-            <tbody>
-              <tr>
-                {UNIT_IDS.filter((u) => s.troopsMax[u] > 0).map((u) => (
-                  <td key={u} title={UNITS[u].name}>
-                    <Icon name={UNITS[u].icon} /> {s.troopsMin[u] === s.troopsMax[u] ? s.troopsMin[u] : `${s.troopsMin[u]}–${s.troopsMax[u]}`}
-                  </td>
-                ))}
-                {UNIT_IDS.every((u) => s.troopsMax[u] === 0) && <td className="muted">no troops</td>}
-              </tr>
-            </tbody>
-          </table>
-          <p>
-            <Icon name="wall" /> Wall level {s.wall}
-          </p>
-          {s.resources && (
-            <div className="cost loot">
-              {RESOURCE_KEYS.map((k) => (
-                <span key={k}>
-                  <Icon name={RESOURCE_INFO[k].icon} /> {s.resources![k]}
-                </span>
-              ))}
+          <div className="report-sides">
+            <div className="report-card">
+              <h3>Garrison {s.tier === 1 ? '(rough count)' : '(exact)'}</h3>
+              {UNIT_IDS.every((u) => s.troopsMax[u] === 0) ? (
+                <p className="muted">No troops.</p>
+              ) : (
+                <table className="unit-table big">
+                  <thead>
+                    <tr>
+                      {UNIT_IDS.filter((u) => s.troopsMax[u] > 0).map((u) => (
+                        <th key={u}>
+                          <Help to={`unit:${u}`} label={`${UNITS[u].name}: open in the wiki`}>
+                            <Icon name={UNITS[u].icon} />
+                          </Help>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      {UNIT_IDS.filter((u) => s.troopsMax[u] > 0).map((u) => (
+                        <td key={u}>{s.troopsMin[u] === s.troopsMax[u] ? s.troopsMin[u] : `${s.troopsMin[u]}–${s.troopsMax[u]}`}</td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+              <p>
+                <Icon name="wall" /> Wall level <strong>{s.wall}</strong>
+              </p>
             </div>
-          )}
-          <h3>Traits</h3>
-          {s.traits ? (
-            <ul className="trait-list">
-              {s.traits.map((t) => (
-                <li key={t} className={TRAITS[t].kind}>
-                  <strong>
-                    <Icon name={TRAITS[t].icon} /> {TRAITS[t].name}
-                  </strong>
-                  <Help to={`trait:${t}`} />{' '}
-                  <span className="muted">{TRAITS[t].description}</span> {TRAITS[t].effect}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted small">Not enough scouts survived to learn its secrets (6 needed).</p>
-          )}
+            <div className="report-card">
+              <h3>Stores</h3>
+              {s.resources ? (
+                <div className="cost loot big">
+                  {RESOURCE_KEYS.map((k) => (
+                    <span key={k}>
+                      <Icon name={RESOURCE_INFO[k].icon} /> {s.resources![k].toLocaleString('en')}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted small">Too few Scouts came back to count the stores.</p>
+              )}
+            </div>
+          </div>
+          <div className="report-lower">
+            <div className="report-card">
+              <h3>Traits</h3>
+              {s.traits ? (
+                s.traits.length ? (
+                  <ul className="trait-list">
+                    {s.traits.map((t) => (
+                      <li key={t} className={TRAITS[t].kind}>
+                        <strong>
+                          <Icon name={TRAITS[t].icon} /> {TRAITS[t].name}
+                        </strong>
+                        <Help to={`trait:${t}`} /> <span className="muted">{TRAITS[t].description}</span> {TRAITS[t].effect}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted small">No weaknesses or strengths: a plain village.</p>
+                )
+              ) : (
+                <p className="muted small">Not enough scouts survived to learn its secrets (6 needed).</p>
+              )}
+            </div>
+            <div className="report-card">{target && <History game={game} villageId={target.id} current={r.id} />}</div>
+          </div>
         </>
       )}
     </section>
+  );
+}
+
+/** Does a report concern this village? */
+const about = (r: Report, id: string) => (r.kind === 'scout' ? r.targetVillageId === id : r.defenderVillageId === id || r.attackerVillageId === id);
+
+/** Earlier reports about the same village, newest first, as many as fit. */
+function History({ game, villageId, current }: { game: GameState; villageId: string; current: string }) {
+  const openReport = useGame((s) => s.openReport);
+  const list = game.reports.filter((r) => r.id !== current && about(r, villageId)).reverse();
+  const [ref, rows] = useFit<HTMLUListElement>(40, 1);
+  const name = game.villages[villageId]?.name;
+  return (
+    <div className="history">
+      <h3>Earlier reports on {name}</h3>
+      {list.length === 0 ? (
+        <p className="muted small">None yet: this is the first.</p>
+      ) : (
+        <ul ref={ref} className="history-list">
+          {list.slice(0, Math.max(1, rows)).map((r) => {
+            const h = headline(game, r);
+            return (
+              <li key={r.id} className="clickable" onClick={() => openReport(r.id)}>
+                <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? <Icon name="scout" /> : h.good ? '▲' : '▼'}</span>
+                <span className="report-title">{h.title}</span>
+                <span className="muted small">day {r.turn}</span>
+                <span className="report-sub muted small">{summary(r)}</span>
+              </li>
+            );
+          })}
+          {list.length > rows && rows > 0 && <li className="muted small more">and {list.length - rows} more</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** One side of a battle: who fought, with what, and what it cost them. */
+function SideCard(p: {
+  game: GameState;
+  role: string;
+  village: GameState['villages'][string] | undefined;
+  owner: BattleReport['attackerOwner'];
+  troops: BattleReport['attackerTroops'];
+  losses: BattleReport['attackerLosses'];
+  won: boolean;
+}) {
+  const sent = totalUnits(p.troops);
+  const lost = totalUnits(p.losses);
+  const who = p.owner === 'player' ? 'your tribe' : p.owner === 'barbarian' ? 'barbarians' : ownerName(p.game, p.owner);
+  return (
+    <div className={`report-card side-card ${p.won ? 'won' : 'lost'}`}>
+      <div className="side-head">
+        <span className="side-role">{p.role}</span>
+        <strong>{p.village?.name ?? 'A ruined village'}</strong>
+        <span className="muted small">{who}</span>
+        <span className={`side-result ${p.won ? 'win' : 'loss'}`}>{p.won ? 'won' : 'lost'}</span>
+      </div>
+      <UnitTable
+        big
+        rows={[
+          { label: 'Troops', units: p.troops },
+          { label: 'Lost', units: p.losses, className: 'loss-row' },
+          { label: 'Left', units: subUnits(p.troops, p.losses) },
+        ]}
+      />
+      {sent > 0 && (
+        <p className="muted small">
+          Lost {lost.toLocaleString('en')} of {sent.toLocaleString('en')} ({Math.round((100 * lost) / sent)}%)
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -240,25 +354,32 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
         </div>
       </div>
 
-      <div className="report-cols">
-        <div>
-          {r.triggered.length > 0 && (
-            <ul className="trait-list">
-              {r.triggered.map((t) => (
-                <li key={t.trait} className={t.result === 'exploited' ? 'weakness' : 'strength'} title={TRAITS[t.trait].effect}>
-                  {t.result === 'exploited' ? '✓ Exploited' : '✗ Ran into'}{' '}
-                  <strong>
-                    <Icon name={TRAITS[t.trait].icon} /> {TRAITS[t.trait].name}
-                  </strong>
-                  <Help to={`trait:${t.trait}`} />
-                  {r.discovered.includes(t.trait) && <span className="tag exploited">new</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-          {r.rounds.length > 0 && (
+      <div className="report-sides">
+        <SideCard
+          game={game}
+          role="Attacker"
+          village={attacker}
+          owner={r.attackerOwner}
+          troops={r.attackerTroops}
+          losses={r.attackerLosses}
+          won={r.attackerWon}
+        />
+        <SideCard
+          game={game}
+          role="Defender"
+          village={defender}
+          owner={r.defenderOwner}
+          troops={r.defenderTroops}
+          losses={r.defenderLosses}
+          won={!r.attackerWon}
+        />
+      </div>
+
+      <div className="report-lower">
+        <div className="report-card rounds-card">
+          <h3>How it went</h3>
+          {r.rounds.length > 0 ? (
             <>
-              <h3>How it went</h3>
               <div className="rounds" aria-label="Troops still fighting, round by round">
                 {r.rounds.map((round, i) => (
                   <div key={i} className="round" title={`${round.phase === 'opening' ? 'Opening' : `Round ${i + 1}`}: attack ${round.attackPower} vs defense ${round.defensePower}`}>
@@ -266,17 +387,36 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
                       <div className="att" style={{ height: `${round.attackerAlive * 100}%` }} />
                       <div className="def" style={{ height: `${round.defenderAlive * 100}%` }} />
                     </div>
-                    <span className="muted small">{round.phase === 'opening' ? 'O' : i + 1}</span>
+                    <span className="muted small">{round.phase === 'opening' ? 'Opening' : i + 1}</span>
                   </div>
                 ))}
               </div>
               <p className="muted small">
-                <span className="swatch att" /> {attacker?.name} · <span className="swatch def" /> {defender?.name}, still fighting
+                <span className="swatch att" /> {attacker?.name} · <span className="swatch def" /> {defender?.name} · still fighting
               </p>
             </>
+          ) : (
+            <p className="muted small">No fight: {RESULT_TEXT[r.result].toLowerCase()}</p>
           )}
         </div>
-        <div>
+        <div className="report-card outcome-card">
+          {r.triggered.length > 0 && (
+            <>
+              <h3>Weaknesses and strengths</h3>
+              <ul className="trait-list">
+                {r.triggered.map((t) => (
+                  <li key={t.trait} className={t.result === 'exploited' ? 'weakness' : 'strength'} title={TRAITS[t.trait].effect}>
+                    {t.result === 'exploited' ? '✓ Exploited' : '✗ Ran into'}{' '}
+                    <strong>
+                      <Icon name={TRAITS[t.trait].icon} /> {TRAITS[t.trait].name}
+                    </strong>
+                    <Help to={`trait:${t.trait}`} />
+                    {r.discovered.includes(t.trait) && <span className="tag exploited">new</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {r.loyalty && !r.captured && (
             <p className="small">
               <Icon name="noble" /> Nobles spoke to the people: loyalty {r.loyalty.before} → <strong>{r.loyalty.after}</strong>.
@@ -302,46 +442,22 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
           )}
           <h3>{playerDefends ? 'Plundered' : r.captured ? 'Stores (now yours)' : 'Loot'}</h3>
           {lootTotal > 0 ? (
-            <div className="cost loot">
-              {RESOURCE_KEYS.map((k) => (
-                <span key={k}>
-                  <Icon name={RESOURCE_INFO[k].icon} /> {r.loot[k]}
-                </span>
-              ))}
-            </div>
+            <>
+              <div className="cost loot big">
+                {RESOURCE_KEYS.map((k) => (
+                  <span key={k}>
+                    <Icon name={RESOURCE_INFO[k].icon} /> {r.loot[k].toLocaleString('en')}
+                  </span>
+                ))}
+              </div>
+              <p className="muted small">
+                {lootTotal.toLocaleString('en')} in all{r.spoils ? `, ${r.spoils} of it from hides and meat of the slain beasts` : ''}.
+              </p>
+            </>
           ) : (
             <p className="muted small">Nothing was carried off.</p>
           )}
-          {r.spoils ? <p className="muted small">{r.spoils} of it from hides and meat of the slain beasts.</p> : null}
-        </div>
-      </div>
-
-      <div className="report-tables">
-        <div>
-          <h3>
-            Attacker: {attacker?.name}
-            {r.attackerOwner !== 'player' && r.attackerOwner !== 'barbarian' && <span className="muted"> ({ownerName(game, r.attackerOwner)})</span>}
-          </h3>
-          <UnitTable
-            rows={[
-              { label: 'Troops', units: r.attackerTroops },
-              { label: 'Lost', units: r.attackerLosses, className: 'loss-row' },
-              { label: 'Left', units: subUnits(r.attackerTroops, r.attackerLosses) },
-            ]}
-          />
-        </div>
-        <div>
-          <h3>
-            Defender: {defender?.name}
-            {r.defenderOwner !== 'player' && r.defenderOwner !== 'barbarian' && <span className="muted"> ({ownerName(game, r.defenderOwner)})</span>}
-          </h3>
-          <UnitTable
-            rows={[
-              { label: 'Troops', units: r.defenderTroops },
-              { label: 'Lost', units: r.defenderLosses, className: 'loss-row' },
-              { label: 'Left', units: subUnits(r.defenderTroops, r.defenderLosses) },
-            ]}
-          />
+          {other && <History game={game} villageId={other.id} current={r.id} />}
         </div>
       </div>
     </section>

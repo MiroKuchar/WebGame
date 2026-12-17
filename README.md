@@ -3,7 +3,8 @@
 A single-player tribal strategy game played in live days: the calendar runs by itself (pause any time,
 or play at 1×, 2× or 4×), while the rules underneath stay turn-based, one day at a time. You build an
 economy, conquer villages among 20+ rival clans, and win battles by scouting the enemy's weaknesses and
-choosing a battle plan.
+choosing a battle plan. Or choose **Observe a world** on the main menu and watch the clans play it out
+on their own.
 
 ## Run
 
@@ -37,6 +38,8 @@ npm run balance -- --seeds 60 --turns 300 --samples 2000      # culture backtest
 - `src/engine/ai.ts`, `src/engine/diplomacy.ts`: rival tribes (building, training, choosing targets) and pacts, attitude, tribute, coalitions
 - `src/ui/`: React screens and components; `src/ui/village/` draws the isometric village, `src/ui/map/mapDraw.ts` the world map and minimap
 - `src/store/clock.ts`: the live clock (speed, day progress, auto-pause); the engine itself only knows whole days
+- `src/ui/screens/ObserverView.tsx`, `src/engine/news.ts`: observer mode, and the world news worked out by comparing the world before and after each day
+- `scripts/gen-icons.ts` (`npm run icons`): picks the game-icons.net shapes the game uses and writes `src/ui/icons/gameIcons.ts`
 - `src/wiki/`: the in-game wiki. Pages are generated from `src/data/*` and engine constants, so numbers stay in step with balance changes; `src/ui/wiki/WikiOverlay.tsx` shows it
 - `src/engine/balance.ts`, `scripts/balance.ts`: culture backtest
 - `scripts/sim.ts`: headless simulation
@@ -84,7 +87,13 @@ Targets: the largest culture is at most 12% larger than the smallest at day 200 
 - **Smithy research** is +3% attack and defense per level. In an even mirror battle, level 1 wins about 62%, level 2 76% and level 3 87%.
 - **Seasons** change the yearly grain by less than 3%: autumn's +25% and winter's −25% cancel out.
 - **Dominion** needs a quarter of all people. By day 300 the largest AI clan holds about 7%, so it takes roughly 14 villages on Normal, a late-game goal next to the relic race.
-- **Speed:** on Hard (24 clans, about 270 villages) a day resolves in 34 ms on average, 47 ms at the 95th percentile and 60 ms at worst, which keeps 4× smooth.
+- **Speed:** on Hard (24 clans, about 270 villages) a day resolves in about 31 ms (median), 46 ms at the 95th percentile and 53–61 ms at worst, which keeps 4× smooth when playing and 16× smooth when observing (a day every 0.6 s).
+
+## Credits
+
+- Icons: [game-icons.net](https://game-icons.net) by Lorc, Delapouite and contributors, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). `npm run icons` copies the ones the game uses into `src/ui/icons/gameIcons.ts`; the mapping is in `scripts/gen-icons.ts`.
+- Fonts: Cinzel (Natanael Gama) and Source Sans 3 (Adobe), SIL Open Font License, bundled through Fontsource.
+- Everything else (village, map, crest, interface glyphs) is drawn in code.
 
 ## Debugging
 
@@ -103,3 +112,4 @@ In dev builds the store is on `window.__emberwild` (the wiki's on `window.__embe
 - [x] M8 Plain names & lean rules: plain historical names (Wood, Clay, Iron, Grain; Main Building, Barracks, Stable, Academy, Wall, Hero, Oasis…); one field per resource (level 1–20) instead of 16; a shared 11-unit roster with infantry, cavalry and archer attacks and three defense values per unit, Rams that lower the Wall and Catapults that damage a building, trained at the new Workshop; 5 European cultures (Norse, Slavs, Magyars, Franks, Celts) with two small, backtested bonuses each and no units of their own; save slots, export and import, and an ironman mode; the village drawn as one picture; every screen fits the window without scrolling; scavenging, plan cards (and the War Council) and Hero items removed
 - [x] M9 Wiki: an in-game wiki (📖 in the top bar or on the main menu, key H) with about 90 pages across 8 categories: every unit, building, field, culture, trait, plan choice, doctrine, relic, talent, rival nature and difficulty, plus guides to the economy, combat, scouting, the forecast, conquest, oases, diplomacy, victory and saves. Numbers and level tables come from the game data; search, back and forward, cross-links, and “In your game” notes; ⓘ links across the game open the matching page; fits the window without scrolling
 - [x] M10 Look, live days & growth: a parchment, wood and brass theme with drawn icons instead of emoji; live days with pause, 1×/2×/4× and auto-pause on danger; the whole map visible from the start, 100×100 with 20/22/24 clans, about 120 barbarian villages and 70 oases, zoom, drag, a minimap and armies moving along their roads; an isometric village where buildings grow with their level; Smithy research (3 levels per unit), Hiding Place, seasons (spring, summer, autumn, winter), a Chronicle screen with charts and 22 achievements; a win-chance dial in the war room and power and luck bars in reports; dominion lowered to a quarter of all people
+- [x] M11 Observer & polish: observer mode (a world of 21–25 AI clans and no player, watched at up to 16×, with standings, a followed clan and news of the land); reports laid out as two side cards, a rounds chart and the place's history; game-icons.net icons (CC BY 3.0) in place of the hand-drawn set; screens load on demand (main bundle 670 → 440 KB) and render without a flash once fetched; a calmer live clock and village redraw; faster battle maths; the interface grows with large windows; a Hero screen with a level road and its battles
