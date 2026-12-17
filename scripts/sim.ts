@@ -132,6 +132,7 @@ function botWarlord(): void {
   }
 }
 
+const dayMs: number[] = [];
 for (let i = 0; i < turns && !s.outcome; i++) {
   if (bot) {
     for (const v of villagesOf(s, 'player')) {
@@ -141,7 +142,9 @@ for (let i = 0; i < turns && !s.outcome; i++) {
     }
     botWarlord();
   }
+  const t0 = performance.now();
   const r = applyAction(s, { type: 'endTurn' });
+  dayMs.push(performance.now() - t0);
   if (!r.ok) throw new Error(r.error);
   s = r.state;
   checkInvariants(s);
@@ -177,3 +180,8 @@ if (bot) {
 }
 for (const c of captures) console.log(`  ${c}`);
 console.log(`${turns} turns in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+{
+  const sorted = [...dayMs].sort((a, b) => a - b);
+  const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))].toFixed(1);
+  console.log(`Day resolution (ms): median ${q(0.5)}, p95 ${q(0.95)}, max ${q(1)} · ${s.villageOrder.length} villages, ${s.tribeOrder.length} clans`);
+}

@@ -1,0 +1,607 @@
+import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, storageCapacity, wallBonus } from '../../data/buildings';
+import { CULTURE_IDS, CULTURES } from '../../data/cultures';
+import { PACT_COOLDOWN, PACT_TURNS, GRIEVANCE, BETRAYAL } from '../../data/tribes';
+import { BARBARIAN_TIERS } from '../../engine/worldgen';
+import { describeUnits } from '../../engine/army';
+import { BASE_VILLAGE_DEFENSE, MAX_LUCK, ROUND_NOISE } from '../../engine/combat/simulate';
+import { DEFAULT_SAMPLES } from '../../engine/combat/predict';
+import { ENVOY_HIT_MAX, ENVOY_HIT_MIN, LOYALTY_AFTER_CAPTURE, LOYALTY_REGEN, morale, UNREST_TURNS } from '../../engine/conquest';
+import { MAX_QUEUE } from '../../engine/construction';
+import { COALITION_INTERVAL, COALITION_START } from '../../engine/diplomacy';
+import { DEFENDING_SCOUT_STRENGTH, SCOUT_TIER_SURVIVORS } from '../../engine/intel';
+import { BEAST_REGEN, OASIS_QUIET_TURNS, OASIS_RANGE, OASIS_TIERS } from '../../engine/oasis';
+import { MAX_DESERTION } from '../../engine/turn';
+import { WAR_PARTY_START_TURN } from '../../engine/barbarians';
+import { WORLD_SIZE } from '../../engine/worldgen';
+import { MANUAL_SLOTS } from '../../store/persistence';
+import { UNITS, type UnitId } from '../../data/units';
+import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
+import { daysToNextSeason, nextSeason, SEASON_DAYS, SEASON_IDS, SEASONS, seasonOf } from '../../data/seasons';
+import { RESEARCH_MAX, RESEARCH_SMITHY, RESEARCH_STEP, researchCost, researchDays } from '../../data/research';
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../../data/achievements';
+import { RESEARCHABLE } from '../../engine/research';
+import { STAT_EVERY } from '../../engine/chronicle';
+import { DAY_MS } from '../../store/clock';
+import { pct, pctChange } from '../format';
+import { Facts, InYourGame, L, Prose, Res, Table, Tip } from '../parts';
+import type { WikiPage } from '../types';
+import { Icon } from '../../ui/icons/Icon';
+
+const page = (p: WikiPage): WikiPage => p;
+
+const SEASON_ROWS = () =>
+  SEASON_IDS.map((id) => {
+    const s = SEASONS[id];
+    const prod = RESOURCE_KEYS.filter((k) => s.production[k] !== 1).map((k) => `${RESOURCE_INFO[k].name} ${pctChange(s.production[k])}`);
+    return [
+      <span key="n">
+        <Icon name={s.icon} /> {s.name}
+      </span>,
+      `Days ${SEASON_IDS.indexOf(id) * SEASON_DAYS + 1}–${(SEASON_IDS.indexOf(id) + 1) * SEASON_DAYS} of each year`,
+      prod.join(', ') || 'no change',
+      s.travel ? `+${s.travel} day on the road` : '—',
+    ];
+  });
+
+export const TOPIC_PAGES: WikiPage[] = [
+  page({
+    id: 'topic:start',
+    title: 'Getting started',
+    icon: 'sprout',
+    category: 'basics',
+    summary: 'Your first days: fields, storage, a barracks, a first raid.',
+    keywords: ['start', 'begin', 'new', 'tutorial', 'first', 'help', 'guide'],
+    sections: [
+      {
+        heading: 'The first ten days',
+        body: () => (
+          <Prose>
+            <ol>
+              <li>Upgrade your four fields: <L to="field:timber">Woodcutter</L>, <L to="field:clay">Clay Pit</L>, <L to="field:ore">Iron Mine</L> and <L to="field:grain">Farm</L>. Click them in the village picture.</li>
+              <li>Raise the <L to="building:hall">Main Building</L>: it speeds up everything you build.</li>
+              <li>Build the <L to="building:warehouse">Warehouse</L> and <L to="building:granary">Granary</L> before your stores fill up.</li>
+              <li>Build the <L to="building:barracks">Barracks</L>, train <L to="unit:axe">Axemen</L> and <L to="unit:scout">Scouts</L>.</li>
+              <li>Scout a weak barbarian village on the map, then <L to="topic:plan">raid</L> it for loot.</li>
+            </ol>
+            <Tip>Press <b>Space</b> to pause, <b>E</b> for the next day. The goal banner above the village gives one step at a time, with a reward.</Tip>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Where to look',
+        body: () => (
+          <Prose>
+            <ul>
+              <li><b>Village</b>: the picture of your village; the side tabs show the selected building, troops, queue and log. New buildings start from the Main Building's list.</li>
+              <li><b>Map</b>: explore, scout, raid and conquer. Click a tile, then choose an action to open the war room.</li>
+              <li><b>Reports</b>: every battle and scout report, with rounds, losses and what you learned.</li>
+              <li><b>Tribes</b>: rival tribes, pacts, tribute and the relic race.</li>
+              <li><b>Hero</b>: your leader's stats and talents.</li>
+              <li><b>Chronicle</b>: your tribe's history and <L to="topic:chronicle">achievements</L>.</li>
+              <li><b>ⓘ</b> buttons across the game open the page about that thing.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:time',
+    title: 'Time and days',
+    icon: 'hourglass',
+    category: 'basics',
+    summary: 'Days pass on their own; pause, speed up or skip to the next day.',
+    keywords: ['time', 'day', 'pause', 'speed', 'real time', 'turn', 'clock', 'next day'],
+    sections: [
+      {
+        heading: 'Live days',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>The game runs in days. A day passes on its own every {DAY_MS / 1000} seconds at 1×; choose 2× or 4× to go faster.</li>
+              <li><b>Space</b> pauses and resumes. <b>Next day</b> (or <b>E</b>) ends the day at once, like a turn.</li>
+              <li>Everything happens at the end of a day: building, training, research, marches, battles, production. Countdowns show the real time left at the current speed.</li>
+              <li>The game pauses by itself when one of your villages is attacked or lost, and while the wiki, a menu, the war room or any window is open. Time also stops while the game is in a background tab.</li>
+            </ul>
+            <Tip>Paused, the game is fully turn-based: plan in peace, then press Next day.</Tip>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:seasons',
+    title: 'Seasons',
+    icon: 'spring',
+    category: 'basics',
+    summary: `Four seasons of ${SEASON_DAYS} days: spring growth, autumn harvest, winter hunger and snow.`,
+    keywords: ['season', 'spring', 'summer', 'autumn', 'winter', 'harvest', 'snow', 'year', 'weather'],
+    sections: [
+      {
+        heading: 'The year',
+        body: () => (
+          <>
+            <Table head={['Season', 'When', 'Production', 'Travel']} rows={SEASON_ROWS()} />
+            <Prose>
+              <ul>
+                <li>A year is {SEASON_DAYS * 4} days. Over a whole year grain comes out even: the autumn harvest pays for the winter.</li>
+                <li>Travel time is set when an army or merchant sets out: leave before the snow and you arrive on time.</li>
+                <li>Checks for new buildings and troops use the year's average grain, so autumn does not tempt you into a famine and winter does not block growth. Watch your stores: a village that only just feeds itself will go hungry in winter.</li>
+              </ul>
+              <InYourGame render={(g) => `day ${g.turn}: ${seasonOf(g.turn).name}, ${daysToNextSeason(g.turn)} days until ${nextSeason(seasonOf(g.turn)).name.toLowerCase()}.`} />
+            </Prose>
+          </>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:research',
+    title: 'Research',
+    icon: 'research',
+    category: 'army',
+    summary: `The Smithy makes one kind of soldier stronger for your whole tribe: +${RESEARCH_STEP * 100}% per level, up to level ${RESEARCH_MAX}.`,
+    keywords: ['research', 'smithy', 'upgrade', 'weapons', 'armour', 'technology', 'improve'],
+    sections: [
+      {
+        heading: 'How it works',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Build a <L to="building:smithy">Smithy</L>, select it, and choose a soldier to research. You pay up front from that village.</li>
+              <li>Each level adds {RESEARCH_STEP * 100}% attack and {RESEARCH_STEP * 100}% defense to that soldier, in every village and army of your tribe.</li>
+              <li>One research at a time for the whole tribe. Levels 1, 2 and 3 need a Smithy of level {RESEARCH_SMITHY.join(', ')}: your biggest Smithy counts, and a bigger one works faster.</li>
+              <li>Cancelling refunds everything. Rival clans research too.</li>
+              <li>The forecast in the war room counts your research and the target's.</li>
+            </ul>
+            <InYourGame
+              render={(g) => {
+                const r = g.research.player;
+                const done = Object.entries(r?.levels ?? {}).filter(([, l]) => (l ?? 0) > 0);
+                return done.length ? done.map(([u, l]) => `${UNITS[u as UnitId].plural} ${l}`).join(' · ') : 'nothing researched yet.';
+              }}
+            />
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Costs and times',
+        body: () => (
+          <>
+            <Table
+              head={['Soldier', 'Level 1', 'Level 2', 'Level 3']}
+              rows={RESEARCHABLE.map((u) => [UNITS[u].name, ...[1, 2, 3].map((l) => <Res key={l} r={researchCost(u, l)} />)])}
+            />
+            <p className="muted small">
+              Days with a level-1 Smithy: {[1, 2, 3].map((l) => researchDays(l, 1)).join(', ')}; with a level-10 Smithy: {[1, 2, 3].map((l) => researchDays(l, 10)).join(', ')}.
+            </p>
+          </>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:chronicle',
+    title: 'Chronicle and achievements',
+    icon: 'chronicle',
+    category: 'basics',
+    summary: `Your tribe's story in numbers, and ${ACHIEVEMENT_IDS.length} achievements to earn.`,
+    keywords: ['chronicle', 'statistics', 'stats', 'achievement', 'history', 'graph', 'medal'],
+    sections: [
+      {
+        heading: 'The Chronicle',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>The Chronicle tab (key <b>6</b>) charts your people, army, villages and production over time, and counts your battles, loot and losses.</li>
+              <li>A point is recorded every {STAT_EVERY} days.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Achievements',
+        body: () => (
+          <Table
+            head={['', 'Achievement', 'How']}
+            rows={ACHIEVEMENT_IDS.map((id) => [<Icon key="i" name={ACHIEVEMENTS[id].icon} />, ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].description])}
+          />
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:economy',
+    title: 'Economy',
+    icon: 'grain',
+    category: 'basics',
+    summary: 'Production, storage, people, grain upkeep and the build queue.',
+    keywords: ['resources', 'production', 'grain', 'food', 'upkeep', 'famine', 'storage', 'queue', 'builders', 'population'],
+    sections: [
+      {
+        heading: 'Resources',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Days pass on their own (10 s each at 1×). Space pauses; 2× and 4× speed things up; <b>E</b> or “Next day” ends the day at once.</li>
+              <li>Four resources: wood, clay, iron and grain. Each comes from one field per village, and rises with its level.</li>
+              <li>Stores are capped by the <L to="building:warehouse">Warehouse</L> and <L to="building:granary">Granary</L>: {storageCapacity(0)} at level 0, {storageCapacity(10)} at level 10, {storageCapacity(20)} at 20. Anything above is lost.</li>
+              <li>Loot from raids, merchants and the market top up your stores.</li>
+            </ul>
+            <InYourGame render={(g) => `day ${g.turn}.`} />
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Grain and people',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Every field and building level adds people. Each person eats 1 grain a day.</li>
+              <li>Troops eat too (Spearman 1, cavalry 2–3, Noble 4), also while away from home.</li>
+              <li><L to="topic:seasons">Seasons</L> change production: more grain in autumn, less in winter.</li>
+              <li>An upgrade that would leave grain production below zero is blocked: raise the <L to="field:grain">Farm</L> first.</li>
+              <li>If grain runs out, up to {pct(MAX_DESERTION)} of the troops at home desert each day.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Building',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>You pay when you queue an upgrade. The queue holds {MAX_QUEUE} jobs; 2 builders work at once, 3 from Main Building 10.</li>
+              <li>Cancelling refunds everything, or 75% once work has started.</li>
+              <li>Each <L to="building:hall">Main Building</L> level makes building 5% faster.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:map',
+    title: 'Map and travel',
+    icon: 'map',
+    category: 'basics',
+    summary: 'The open map, travel time, barbarian villages and war parties.',
+    keywords: ['map', 'travel', 'distance', 'speed', 'clans', 'barbarian', 'camp', 'war party', 'zoom', 'minimap', 'winter'],
+    sections: [
+      {
+        heading: 'Moving around',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>The whole land is in view from the start: {WORLD_SIZE}×{WORLD_SIZE} tiles shared with more than twenty clans. What a village hides (troops, stores, weaknesses) still takes scouts.</li>
+              <li>Drag to move the map and use the wheel or the + and − buttons to zoom. The minimap in the corner shows the whole land: click or drag it to jump there.</li>
+              <li>An army moves at the speed of its slowest unit; travel takes distance ÷ speed days, at least 1. Armies that set out in winter take a day longer.</li>
+              <li>Troops return home on their own after a raid or assault, with any loot. Armies on the move are drawn along their road.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Barbarian villages',
+        body: () => (
+          <>
+            <Prose>
+              <p>Barbarian villages grow stronger the further they are from any clan's capital: the wilds between clans hold the toughest. Their garrisons regrow after you beat them. Raid them too often and they send war parties back (from day {WAR_PARTY_START_TURN}).</p>
+            </Prose>
+            <Table
+              head={['Strength', 'Garrison', 'Wall']}
+              rows={Object.entries(BARBARIAN_TIERS).map(([tier, t]) => [tier, describeUnits(t.garrison), t.wall])}
+            />
+            <p className="muted small">Garrisons vary a little from village to village. Barbarian villages have no morale protection.</p>
+          </>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:trade',
+    title: 'Trade',
+    icon: 'trade',
+    category: 'basics',
+    summary: 'Merchants between your villages, and swapping resources.',
+    keywords: ['trade', 'market', 'merchant', 'exchange', 'swap', 'send resources'],
+    sections: [
+      {
+        heading: 'Marketplace',
+        body: () => (
+          <Prose>
+            <ul>
+              <li><b>Merchants</b>: one per <L to="building:market">Marketplace</L> level, each carrying {MERCHANT_CAPACITY}. They travel {MERCHANT_SPEED} tiles a day to another of your villages and come back. What doesn't fit at the other end comes home.</li>
+              <li><b>Traders</b>: swap one resource for another at {pct(EXCHANGE_RATE)}, up to {EXCHANGE_PER_LEVEL} per Marketplace level each day.</li>
+            </ul>
+            <Tip>Swap your fullest store into what blocks your next upgrade, rather than let it overflow.</Tip>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:saves',
+    title: 'Saves and Ironman',
+    icon: 'chronicle',
+    category: 'basics',
+    summary: 'Autosave, save slots, export and import, and Ironman mode.',
+    keywords: ['save', 'load', 'ironman', 'export', 'import', 'backup', 'slot'],
+    sections: [
+      {
+        heading: 'Saving',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Every game autosaves after each action. <b>Continue</b> on the main menu opens the latest save.</li>
+              <li>The menu (☰ or Esc) saves to {MANUAL_SLOTS.length} named slots, loads, and exports the game to a .json file you can import later.</li>
+              <li><b>Ironman</b> (chosen at New game): one save written after every action, with no saving, loading, export or import. Defeat erases it; after a victory you can keep playing.</li>
+              <li>Saves are kept in this browser on this device.</li>
+            </ul>
+            <InYourGame render={(g) => (g.ironman ? 'this is an Ironman game.' : 'this game can be saved and loaded freely.')} />
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:shortcuts',
+    title: 'Keyboard shortcuts',
+    icon: 'info',
+    category: 'basics',
+    summary: 'Keys for the most common actions.',
+    keywords: ['keys', 'keyboard', 'shortcut', 'hotkey'],
+    sections: [
+      {
+        heading: 'Keys',
+        body: () => (
+          <Facts
+            items={[
+              ['Space', 'Pause or resume'], ['+ / −', 'Faster or slower'], ['E', 'Next day now'],
+              ['1 – 6', 'Village, Map, Reports, Tribes, Hero, Chronicle'],
+              ['L', 'Show every name in the village picture'],
+              ['H', 'Open the wiki'],
+              ['Esc', 'Close a window, or open the menu'],
+              ['Alt + ← / →', 'Back and forward in the wiki'],
+            ]}
+          />
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:combat',
+    title: 'Combat explained',
+    icon: 'attack',
+    category: 'battle',
+    summary: 'How attack, defense, the wall, rounds and luck decide a battle.',
+    keywords: ['combat', 'battle', 'fight', 'attack', 'defense', 'wall', 'luck', 'rounds', 'formula', 'loot', 'losses'],
+    sections: [
+      {
+        heading: 'Attack and defense',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Attack comes in three kinds: <b>infantry</b> (also Rams, Catapults and beasts), <b>cavalry</b> and <b>archer</b>.</li>
+              <li>Every unit has three defense values, one against each kind. A defender counts each value in proportion to the attack: against 70% infantry and 30% cavalry, a Spearman defends with 0.7 × {UNITS.spear.defInf} + 0.3 × {UNITS.spear.defCav}.</li>
+              <li>Defense = (village base {BASE_VILLAGE_DEFENSE} + defenders) × the <L to="building:wall">Wall</L> bonus. The Wall adds {pctChange(wallBonus(1))} per level, compounding: {pctChange(wallBonus(10))} at 10, {pctChange(wallBonus(20))} at 20.</li>
+              <li><L to="unit:ram">Rams</L> lower the wall before the fight; a <L to="approach:flank">Flank</L> halves it.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Rounds',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>A battle is fought in rounds. The first is the <L to="opening:advance">opening</L>; your opening choice applies there.</li>
+              <li>Each round, both sides lose a share of what is left. The stronger side loses less, and the gap grows quickly: twice the power costs far less than half the losses.</li>
+              <li>The battle ends when the defenders break, the attackers break, your <L to="topic:plan">retreat point</L> is reached, or time runs out.</li>
+              <li>Luck moves the whole battle by up to ±{pct(MAX_LUCK)}, and each round by ±{pct(ROUND_NOISE)} more.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'After the battle',
+        body: () => (
+          <Prose>
+            <ul>
+              <li><b>Raid</b>: the losers flee; the winners carry off what they can (each unit's carry).</li>
+              <li><b>Assault</b>: losing defenders are wiped out. Then Rams damage the wall, <L to="unit:catapult">Catapults</L> a building, and <L to="unit:noble">Nobles</L> lower loyalty.</li>
+              <li>Defending riders cut down part of a retreating or routed attacker.</li>
+              <li>
+                <b>Morale</b>: attacking a much smaller tribe weakens you, to {pct(morale(1000, 0, 'player'))} at worst. Your attack × (0.3 + 0.7 × their people ÷ yours), never above 100%. Barbarians have no morale.
+              </li>
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:scouting',
+    title: 'Scouting and intel',
+    icon: 'scout',
+    category: 'battle',
+    summary: 'How Scouts reveal troops, stores and hidden traits.',
+    keywords: ['scout', 'intel', 'spy', 'traits', 'reveal', 'information'],
+    sections: [
+      {
+        heading: 'What Scouts learn',
+        body: () => (
+          <>
+            <Table
+              head={['Scouts back', 'You learn']}
+              rows={[
+                [SCOUT_TIER_SURVIVORS[1], 'Rough troop counts (a range)'],
+                [SCOUT_TIER_SURVIVORS[2], 'Exact troops, stores and buildings'],
+                [SCOUT_TIER_SURVIVORS[3], 'All of that, and every hidden trait'],
+              ]}
+            />
+            <Prose>
+              <ul>
+                <li>Your Scouts first fight the target's Scouts, who count ×{DEFENDING_SCOUT_STRENGTH} at home. Send enough to come back with the tier you need.</li>
+                <li>Intel ages: the map shows how old it is, and the forecast widens its ranges for old or rough reports.</li>
+                <li>Battles teach you too: after a fight you know the exact defenders, the wall and any trait that showed itself.</li>
+                <li>See the 10 <L to="trait:rottenPalisade">traits</L>. <L to="culture:celts">Celtic</L> Scouts count double.</li>
+              </ul>
+            </Prose>
+          </>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:forecast',
+    title: 'Forecast and Advisor',
+    icon: 'target',
+    category: 'battle',
+    summary: 'What the win chance means, and how the Advisor picks a plan.',
+    keywords: ['forecast', 'prediction', 'win chance', 'percent', 'advisor', 'auto-resolve', 'odds'],
+    sections: [
+      {
+        heading: 'The forecast',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>The war room fights the battle {DEFAULT_SAMPLES} times with your troops and plan against what you know of the target, and shows how often you win, your losses, theirs, the loot and the chance to capture.</li>
+              <li>It is only as good as your intel. With rough intel the defenders are drawn from the range your Scouts saw; with none, from a typical garrison of that strength.</li>
+              <li><b>Traits you haven't found are not in it.</b> A warning shows when the report was not a full one.</li>
+              <li>Your culture, relics and Smithy research count, as do the target's Hiding Place (what it hides cannot be looted) and the morale between you.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Advisor and auto-resolve',
+        body: () => (
+          <Prose>
+            <ul>
+              <li><b>Ask Advisor</b> tries every allowed approach and opening against what you know (keeping your retreat point), and picks the plan with the best mix of win chance, losses and loot.</li>
+              <li><b>Auto-resolve</b> takes the Advisor's plan and sends the army at once.</li>
+            </ul>
+            <Tip>A full scout report first turns the Advisor from a good guess into a sure thing.</Tip>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:conquest',
+    title: 'Conquest',
+    icon: 'noble',
+    category: 'growth',
+    summary: 'Taking villages with Nobles: loyalty, unrest and expansion slots.',
+    keywords: ['conquer', 'capture', 'noble', 'loyalty', 'expand', 'expansion', 'village', 'slots', 'unrest'],
+    sections: [
+      {
+        heading: 'How to take a village',
+        body: () => (
+          <Prose>
+            <ol>
+              <li>Build an <L to="building:lodge">Academy</L> and train a <L to="unit:noble">Noble</L>. Each village you hold beyond the first needs a free expansion slot.</li>
+              <li>Win an <b>assault</b> with Nobles in the army. Each surviving Noble lowers loyalty by {ENVOY_HIT_MIN}–{ENVOY_HIT_MAX}.</li>
+              <li>Loyalty recovers {LOYALTY_REGEN} a day, but not for {UNREST_TURNS} days after a Noble's visit, so keep coming.</li>
+              <li>At 0 the village is yours, with its fields and buildings. Your surviving attackers stay as its garrison, and loyalty starts at {LOYALTY_AFTER_CAPTURE}.</li>
+            </ol>
+            <Tip>The forecast shows the capture chance, including the loyalty the village recovers while you march.</Tip>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Running several villages',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Switch villages in the top bar; ✎ renames one. Each has its own fields, buildings, troops, doctrine and queues.</li>
+              <li>Send troops between your villages with <b>Reinforce</b> (they stay), and resources with merchants (see <L to="topic:trade">Trade</L>).</li>
+              <li>Your own villages can be taken the same way: watch loyalty in the top bar.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:oases',
+    title: 'Oases',
+    icon: 'wolf',
+    category: 'growth',
+    summary: 'Clear wild beasts, claim the oasis, and boost a resource.',
+    keywords: ['oasis', 'oases', 'beast', 'lair', 'wolf', 'boar', 'bear', 'bonus', 'claim'],
+    sections: [
+      {
+        heading: 'Clearing and claiming',
+        body: () => (
+          <>
+            <Prose>
+              <ul>
+                <li>Oases are the diamonds on the map, coloured by the resource they boost. You can count their beasts without Scouts.</li>
+                <li>Wipe out the beasts with an assault; they leave spoils your army carries home.</li>
+                <li>A cleared oasis within {OASIS_RANGE} tiles can be claimed for +25% (some +50%) to one resource. A village holds one oasis at Main Building 5, two at 10, three at 15.</li>
+                <li>Unheld oases refill by {pct(BEAST_REGEN)} a day once left alone for {OASIS_QUIET_TURNS} days.</li>
+              </ul>
+            </Prose>
+            <Table head={['Strength', 'Beasts']} rows={Object.entries(OASIS_TIERS).map(([tier, b]) => [tier, Object.entries(b).map(([u, n]) => `${n} ${UNITS[u as keyof typeof UNITS].plural}`).join(', ')])} />
+          </>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:diplomacy',
+    title: 'Diplomacy',
+    icon: 'loyalty',
+    category: 'world',
+    summary: 'Attitude, pacts, tribute, grievances and coalitions.',
+    keywords: ['diplomacy', 'pact', 'peace', 'tribute', 'attitude', 'grievance', 'coalition', 'alliance', 'betray'],
+    sections: [
+      {
+        heading: 'Rivals and you',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Each rival has an <b>attitude</b> towards you, shown on the Tribes screen. It drifts back to its nature's starting point over time.</li>
+              <li><b>Grievances</b> lower it: a raid −{GRIEVANCE.raid}, an assault −{GRIEVANCE.assault}, a captured village −{GRIEVANCE.capture}.</li>
+              <li><b>Tribute</b> raises it; how much depends on the tribe's <L to="nature:opportunist">nature</L>.</li>
+              <li>A <b>pact</b> lasts {PACT_TURNS} days: neither side attacks the other. A tribe only signs if it likes you enough. After a refusal, wait {PACT_COOLDOWN} days before asking the same tribe again.</li>
+              <li>Attacking a pact partner is a betrayal: −{BETRAYAL.victim} with them, −{BETRAYAL.others} with everyone else.</li>
+              <li>From day {COALITION_START}, every {COALITION_INTERVAL} days, tribes sign pacts against whoever pulls far ahead, you included.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:balance',
+    title: 'Balance',
+    icon: 'trade',
+    category: 'cultures',
+    summary: 'How the cultures are kept fair.',
+    keywords: ['balance', 'fair', 'backtest', 'overpowered', 'culture'],
+    sections: [
+      {
+        heading: 'Fair by test',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>No culture has units of its own; each has two small bonuses.</li>
+              <li>A battle backtest pits each culture against a side without bonuses, with equal-cost armies. Each culture's strength is worth about 3–6% more army, and none is ahead on both attack and defense.</li>
+              <li>Hundreds of full games between computer tribes check that no culture grows much faster or wins much more often than the others.</li>
+            </ul>
+            <ul className="plain">
+              {CULTURE_IDS.map((c) => (
+                <li key={c}>
+                  <L to={`culture:${c}`}><Icon name={CULTURES[c].icon} /> {CULTURES[c].name}</L>: {CULTURES[c].perks.join('; ')}
+                </li>
+              ))}
+            </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+];

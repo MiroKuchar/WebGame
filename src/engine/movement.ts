@@ -1,3 +1,5 @@
+import { cellarCapacity } from '../data/buildings';
+import { seasonTravel } from '../data/seasons';
 import { BUILDING_IDS, type BuildingId } from '../data/buildings';
 import { mapResources, RESOURCE_KEYS, zeroResources } from '../data/resources';
 import { defaultPlan, type BattlePlan } from '../data/tactics';
@@ -35,7 +37,7 @@ export function checkSend(
   const speed = warlord ? Math.min(WARLORD_SPEED, ownSpeed) : ownSpeed;
   const extra = (mission === 'raid' || mission === 'assault') && plan ? planEffects(plan, []).extraTurns : 0;
   const quick = warlord && hasTalent(state.warlord, 'quartermaster') ? 1 : 0;
-  const travel = from && to && Number.isFinite(speed) ? Math.max(1, travelTurns(distance(from, to), speed) + extra - quick) : 0;
+  const travel = from && to && Number.isFinite(speed) ? Math.max(1, travelTurns(distance(from, to), speed) + extra - quick) + seasonTravel(state.turn) : 0;
   const base = { travel, arriveTurn: state.turn + travel };
   const fail = (reason: string): SendCheck => ({ ok: false, reason, ...base });
 
@@ -156,7 +158,7 @@ function sendHome(state: GameState, m: Movement, from: Village, home: Village, t
     troops,
     loot,
     departTurn: state.turn + 1,
-    arriveTurn: state.turn + 1 + travelTurns(distance(from, home), speed),
+    arriveTurn: state.turn + 1 + travelTurns(distance(from, home), speed) + seasonTravel(state.turn + 1),
     spotted: m.spotted,
     warlord: m.warlord,
   });
@@ -321,7 +323,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
 
   const loot =
     outcome.attackerWon && !captured && totalUnits(survivors) > 0
-      ? takeLoot(target.resources, survivors, effects.lootFactor, effects.carryFactor)
+      ? takeLoot(target.resources, survivors, effects.lootFactor, effects.carryFactor, cellarCapacity(target.buildings.cellar))
       : zeroResources();
   target.resources = mapResources(target.resources, (have, k) => have - loot[k]);
 

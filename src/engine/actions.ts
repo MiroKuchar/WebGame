@@ -9,6 +9,7 @@ import { checkSend, sendArmy } from './movement';
 import { checkClaim, checkRelease, claimOasis } from './oasis';
 import { checkLearnTalent, checkSpendPoint } from './warlord';
 import { MAX_LOG, resolveTurn } from './turn';
+import { cancelResearch, checkResearch, startResearch } from './research';
 import type { ActionResult, ConstructionTarget, GameAction, GameEvent, GameState } from './types';
 import { storageCaps } from './village';
 
@@ -158,6 +159,16 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       next.villages[action.oasisId].oasis!.holder = null;
       return { ok: true, state: next };
     }
+    case 'research': {
+      const v = ownVillage(action.villageId);
+      if (!v) return fail('Unknown village');
+      const check = checkResearch(next, v.id, action.unitId);
+      if (!check.ok) return fail(check.reason);
+      startResearch(next, v.id, action.unitId);
+      return { ok: true, state: next };
+    }
+    case 'cancelResearch':
+      return cancelResearch(next, 'player') ? { ok: true, state: next } : fail('No research under way');
     case 'claimQuest': {
       const r = claimQuest(next);
       return r.ok ? { ok: true, state: next } : fail(r.reason);

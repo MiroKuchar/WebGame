@@ -4,7 +4,7 @@ import { RESOURCE_KEYS, type ResourceKey, type Resources } from './resources';
 export const MAX_FIELD_LEVEL = 20;
 
 /**
- * Output per turn of a field, by level. One level here is about half a level of the old
+ * Output per day of a field, by level. One level here is about half a level of the old
  * 16-field layout on all four fields of a resource: level 20 = four old fields at level 10.
  */
 export const FIELD_PRODUCTION = [24, 36, 48, 62, 76, 92, 108, 128, 148, 172, 196, 224, 252, 286, 320, 360, 400, 448, 496, 552, 608] as const;

@@ -5,6 +5,7 @@ import { useGame } from '../../store/gameStore';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Pager } from './Pager';
 import { when } from '../format';
+import { Icon } from '../icons/Icon';
 
 const slotLabel = (m: SaveMeta) => (m.ironman ? 'Ironman' : m.slot === 'auto' ? 'Autosave' : `Slot ${m.slot.slice(4)}`);
 
@@ -27,7 +28,7 @@ export function SaveList({ onLoad }: { onLoad?: () => void }) {
             <li key={m.slot} className={ok ? '' : 'incompatible'}>
               <span className="save-main">
                 <strong>
-                  {m.ironman && <span title="Ironman">⚔️ </span>}
+                  {m.ironman && <span title="Ironman"><Icon name="assault" /> </span>}
                   {m.name}
                 </strong>
                 <span className="muted small">
@@ -54,7 +55,7 @@ export function SaveList({ onLoad }: { onLoad?: () => void }) {
                 title="Delete this save"
                 onClick={() => confirm(`Delete “${m.name}” (${slotLabel(m)})?`) && void deleteSlot(m.slot)}
               >
-                ✕
+                <Icon name="close" />
               </button>
             </li>
           );

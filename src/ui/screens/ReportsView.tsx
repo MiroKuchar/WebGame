@@ -10,6 +10,8 @@ import { useGame, useGameState } from '../../store/gameStore';
 import { Pager } from '../components/Pager';
 import { UnitTable } from '../components/Units';
 import { useFit, usePaged } from '../hooks/useFit';
+import { Help } from '../components/Help';
+import { Icon } from '../icons/Icon';
 
 const RESULT_TEXT: Record<BattleResult, string> = {
   undefended: 'No one stood in the way.',
@@ -63,7 +65,7 @@ export function ReportsView() {
                 className={['clickable', r.id === openId && 'active', !r.read && 'unread'].filter(Boolean).join(' ')}
                 onClick={() => openReport(r.id)}
               >
-                <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? '🦉' : h.good ? '▲' : '▼'}</span>
+                <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? <Icon name="scout" /> : h.good ? '▲' : '▼'}</span>
                 <span className="report-title">{h.title}</span>
                 <span className="muted">{r.turn}</span>
               </li>
@@ -125,19 +127,21 @@ function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport
               <tr>
                 {UNIT_IDS.filter((u) => s.troopsMax[u] > 0).map((u) => (
                   <td key={u} title={UNITS[u].name}>
-                    {UNITS[u].icon} {s.troopsMin[u] === s.troopsMax[u] ? s.troopsMin[u] : `${s.troopsMin[u]}–${s.troopsMax[u]}`}
+                    <Icon name={UNITS[u].icon} /> {s.troopsMin[u] === s.troopsMax[u] ? s.troopsMin[u] : `${s.troopsMin[u]}–${s.troopsMax[u]}`}
                   </td>
                 ))}
                 {UNIT_IDS.every((u) => s.troopsMax[u] === 0) && <td className="muted">no troops</td>}
               </tr>
             </tbody>
           </table>
-          <p>🧱 Wall level {s.wall}</p>
+          <p>
+            <Icon name="wall" /> Wall level {s.wall}
+          </p>
           {s.resources && (
             <div className="cost loot">
               {RESOURCE_KEYS.map((k) => (
                 <span key={k}>
-                  {RESOURCE_INFO[k].icon} {s.resources![k]}
+                  <Icon name={RESOURCE_INFO[k].icon} /> {s.resources![k]}
                 </span>
               ))}
             </div>
@@ -148,8 +152,9 @@ function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport
               {s.traits.map((t) => (
                 <li key={t} className={TRAITS[t].kind}>
                   <strong>
-                    {TRAITS[t].icon} {TRAITS[t].name}
-                  </strong>{' '}
+                    <Icon name={TRAITS[t].icon} /> {TRAITS[t].name}
+                  </strong>
+                  <Help to={`trait:${t}`} />{' '}
                   <span className="muted">{TRAITS[t].description}</span> {TRAITS[t].effect}
                 </li>
               ))}
@@ -184,29 +189,55 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
         {h.good ? 'Victory. ' : 'Defeat. '}
         {RESULT_TEXT[r.result]}
       </p>
-      {r.captured && <p className="banner conquest">📜 {defender?.name} has sworn loyalty to your tribe! The surviving army now garrisons it.</p>}
+      {r.captured && <p className="banner conquest">
+          <Icon name="noble" /> {defender?.name} has sworn loyalty to your tribe! The surviving army now garrisons it.</p>}
 
       <div className="chips">
         <span title="Approach">
-          {APPROACHES[r.plan.approach].icon} {APPROACHES[r.plan.approach].name}
+          <Icon name={APPROACHES[r.plan.approach].icon} /> {APPROACHES[r.plan.approach].name}
         </span>
         <span title="Opening">
-          {OPENINGS[r.plan.opening].icon} {OPENINGS[r.plan.opening].name}
+          <Icon name={OPENINGS[r.plan.opening].icon} /> {OPENINGS[r.plan.opening].name}
         </span>
         <span>↩ retreat {r.plan.retreatAt === 1 ? 'never' : `at ${r.plan.retreatAt * 100}%`}</span>
         {playerDefends && (
           <span title="Your doctrine">
-            {DOCTRINES[r.doctrine].icon} {DOCTRINES[r.doctrine].name}
+            <Icon name={DOCTRINES[r.doctrine].icon} /> {DOCTRINES[r.doctrine].name}
           </span>
         )}
-        <span title="Attack in the opening round">⚔️ {r.attackPower}</span>
-        <span title="Defense in the opening round">🛡️ {r.defensePower}</span>
-        <span title="Wall level when the battle began">🧱 Wall {r.wallLevel}</span>
-        <span title="Random swing of the attack, between -10% and +10%">
-          🎲 {luckPct >= 0 ? '+' : ''}
-          {luckPct}%
+        <span title="Wall level when the battle began">
+          <Icon name="wall" /> Wall {r.wallLevel}
         </span>
         {r.morale < 1 && <span className="bad">Morale {Math.round(r.morale * 100)}%</span>}
+      </div>
+
+      <div className="battle-gauges">
+        <div className="gauge" title="Attack against defense in the opening round">
+          <span className="gauge-label">
+            <Icon name="attack" /> {r.attackPower.toLocaleString('en')}
+          </span>
+          <span className="power-bar" aria-label={`Attack ${r.attackPower} against defense ${r.defensePower}`}>
+            <i className="att" style={{ width: `${(100 * r.attackPower) / Math.max(1, r.attackPower + r.defensePower)}%` }} />
+            <i className="def" />
+          </span>
+          <span className="gauge-label">
+            {r.defensePower.toLocaleString('en')} <Icon name="defense" />
+          </span>
+        </div>
+        <div className="gauge" title="Luck: a random swing of the attack, between −10% and +10%">
+          <span className="gauge-label">Luck</span>
+          <span className="luck-bar" aria-label={`Luck ${luckPct >= 0 ? '+' : ''}${luckPct}% for the attacker`}>
+            <i className={luckPct >= 0 ? 'up' : 'down'} style={luckPct >= 0 ? { left: '50%', width: `${luckPct * 5}%` } : { right: '50%', width: `${-luckPct * 5}%` }} />
+            <b />
+          </span>
+          <span className="gauge-label">
+            <strong>
+              {luckPct >= 0 ? '+' : '−'}
+              {Math.abs(luckPct)}%
+            </strong>{' '}
+            {luckPct > 0 ? 'for the attacker' : luckPct < 0 ? 'against the attacker' : 'even'}
+          </span>
+        </div>
       </div>
 
       <div className="report-cols">
@@ -217,8 +248,9 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
                 <li key={t.trait} className={t.result === 'exploited' ? 'weakness' : 'strength'} title={TRAITS[t.trait].effect}>
                   {t.result === 'exploited' ? '✓ Exploited' : '✗ Ran into'}{' '}
                   <strong>
-                    {TRAITS[t.trait].icon} {TRAITS[t.trait].name}
+                    <Icon name={TRAITS[t.trait].icon} /> {TRAITS[t.trait].name}
                   </strong>
+                  <Help to={`trait:${t.trait}`} />
                   {r.discovered.includes(t.trait) && <span className="tag exploited">new</span>}
                 </li>
               ))}
@@ -247,22 +279,22 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
         <div>
           {r.loyalty && !r.captured && (
             <p className="small">
-              📜 Nobles spoke to the people: loyalty {r.loyalty.before} → <strong>{r.loyalty.after}</strong>.
+              <Icon name="noble" /> Nobles spoke to the people: loyalty {r.loyalty.before} → <strong>{r.loyalty.after}</strong>.
             </p>
           )}
           {r.siege?.wall && (
             <p className="small">
-              🪵 Rams broke the wall: level {r.siege.wall.before} → <strong>{r.siege.wall.after}</strong>.
+              <Icon name="ram" /> Rams broke the wall: level {r.siege.wall.before} → <strong>{r.siege.wall.after}</strong>.
             </p>
           )}
           {r.siege?.building && (
             <p className="small">
-              🪨 Catapults hit the {BUILDINGS[r.siege.building.id].name}: level {r.siege.building.before} → <strong>{r.siege.building.after}</strong>.
+              <Icon name="catapult" /> Catapults hit the {BUILDINGS[r.siege.building.id].name}: level {r.siege.building.before} → <strong>{r.siege.building.after}</strong>.
             </p>
           )}
           {r.warlord && (
             <p className="small warlord-note">
-              👑 {game.warlord.name} {r.warlord.side === 'attacker' ? 'led the attack' : 'stood with the defenders'}: +{r.warlord.xp} XP
+              <Icon name="hero" /> {game.warlord.name} {r.warlord.side === 'attacker' ? 'led the attack' : 'stood with the defenders'}: +{r.warlord.xp} XP
               {r.warlord.levelsGained > 0 && <strong> · level up!</strong>}
               {r.warlord.wound > 0 && ` · wounded (−${r.warlord.wound})`}
               {r.warlord.escaped && ' · escaped alone'}
@@ -273,7 +305,7 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
             <div className="cost loot">
               {RESOURCE_KEYS.map((k) => (
                 <span key={k}>
-                  {RESOURCE_INFO[k].icon} {r.loot[k]}
+                  <Icon name={RESOURCE_INFO[k].icon} /> {r.loot[k]}
                 </span>
               ))}
             </div>

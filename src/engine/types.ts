@@ -7,9 +7,10 @@ import type { TraitId } from '../data/traits';
 import type { Difficulty, Personality } from '../data/tribes';
 import type { StatId, TalentId } from '../data/warlord';
 import type { TrainingBuilding, UnitCounts, UnitId } from '../data/units';
+import type { AchievementId } from '../data/achievements';
 
 /** Bump when the save shape changes. Older saves are then refused. */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 export type VillageId = string;
 export type TribeId = `t${number}`;
@@ -286,6 +287,8 @@ export type GameEventKind =
   | 'trade'
   | 'diplomacy'
   | 'info'
+  | 'research'
+  | 'achievement'
   | 'warning';
 
 export interface GameEvent {
@@ -333,6 +336,50 @@ export interface GameState {
   outcome?: { kind: GameOutcome; turn: number; by?: Owner };
   /** The player chose to keep playing after a victory. */
   playOn?: boolean;
+  /** Smithy research of the player ('player') and of each tribe. */
+  research: Partial<Record<Owner, ResearchState>>;
+  /** The player's chronicle: history, totals and achievements. */
+  stats: Stats;
+}
+
+export interface ResearchState {
+  levels: Partial<Record<UnitId, number>>;
+  /** The one research under way. Paid from `villageId`. */
+  job?: { unit: UnitId; toLevel: number; daysLeft: number; totalDays: number; villageId: VillageId; cost: Resources };
+}
+
+/** One point of the player's history, taken every few days. */
+export interface StatPoint {
+  turn: number;
+  people: number;
+  army: number;
+  villages: number;
+  /** Resources produced per day, all villages. */
+  production: number;
+}
+
+export interface StatTotals {
+  /** Resources carried home from raids and lairs. */
+  loot: number;
+  /** Enemy soldiers and beasts killed in your battles. */
+  slain: number;
+  /** Your soldiers lost in battle. */
+  lost: number;
+  attacksWon: number;
+  attacksLost: number;
+  /** Attacks on your villages that were beaten off. */
+  defended: number;
+  captured: number;
+  lairsCleared: number;
+  scouted: number;
+  researched: number;
+}
+
+export interface Stats {
+  history: StatPoint[];
+  totals: StatTotals;
+  /** The day each achievement was earned. */
+  achievements: Partial<Record<AchievementId, number>>;
 }
 
 export type GameOutcome = 'defeat' | 'relicLoss' | 'relicWin' | 'dominion';
@@ -364,6 +411,8 @@ export type GameAction =
   | { type: 'learnTalent'; talent: TalentId }
   | { type: 'claimOasis'; villageId: VillageId; oasisId: VillageId }
   | { type: 'releaseOasis'; oasisId: VillageId }
+  | { type: 'research'; villageId: VillageId; unitId: UnitId }
+  | { type: 'cancelResearch' }
   | { type: 'claimQuest' }
   | { type: 'toggleQuests' }
   | { type: 'playOn' }

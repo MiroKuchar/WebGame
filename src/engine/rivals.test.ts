@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { RESOURCE_KEYS } from '../data/resources';
 import { BETRAYAL, DIFFICULTIES, GRIEVANCE, PACT_TURNS, PERSONALITIES } from '../data/tribes';
-import { emptyUnits, UNIT_IDS, type UnitCounts } from '../data/units';
+import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
 import { aiMilitary } from './ai';
 import { ownedTroops } from './army';
 import { attitude, COALITION_START, diplomacyTurn, hasPact, pactAnswer, tributeGain, villagesOf } from './diplomacy';
 import { checkSend } from './movement';
 import { newGame } from './newGame';
+import { RIVAL_MIN_HOME_DISTANCE } from './worldgen';
 import type { BattleReport, GameAction, GameEvent, GameState, TribeId, Village } from './types';
 import { population } from './village';
-import { distance, isExplored, reveal } from './world';
+import { distance, isExplored, reveal, travelTurns } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -23,8 +24,11 @@ const endTurns = (s: GameState, n: number) => {
   return s;
 };
 const capitalOf = (s: GameState, t: TribeId): Village => villagesOf(s, t)[0];
+/** The clan of a nature whose capital is nearest the player. */
 const tribeWith = (s: GameState, personality: keyof typeof PERSONALITIES): TribeId =>
-  s.tribeOrder.find((t) => s.tribes[t].personality === personality)!;
+  s.tribeOrder
+    .filter((t) => s.tribes[t].personality === personality)
+    .sort((a, b) => distance(capitalOf(s, a), s.villages.v1) - distance(capitalOf(s, b), s.villages.v1))[0];
 
 describe('rival tribes: setup', () => {
   it('each difficulty brings its number of tribes, each with a capital at a fair distance', () => {
@@ -35,12 +39,12 @@ describe('rival tribes: setup', () => {
       expect(names.size).toBe(s.tribeOrder.length);
       const capitals = s.tribeOrder.map((t) => capitalOf(s, t));
       for (const c of capitals) {
-        expect(distance(c, s.villages.v1)).toBeGreaterThanOrEqual(12);
-        expect(distance(c, s.villages.v1)).toBeLessThanOrEqual(20);
+        expect(distance(c, s.villages.v1)).toBeGreaterThanOrEqual(RIVAL_MIN_HOME_DISTANCE);
         for (const o of capitals) if (o !== c) expect(distance(c, o)).toBeGreaterThanOrEqual(6);
       }
-      // The player cannot see them at the start.
-      expect(capitals.some((c) => isExplored(s.world, c.x, c.y))).toBe(false);
+      // Neighbours are near enough to matter, and the whole map is in view.
+      expect(Math.min(...capitals.map((c) => distance(c, s.villages.v1)))).toBeLessThanOrEqual(25);
+      expect(capitals.every((c) => isExplored(s.world, c.x, c.y))).toBe(true);
     }
   });
 
@@ -161,13 +165,12 @@ describe('diplomacy', () => {
 
   it('a raid on a tribe leaves a grievance', () => {
     let s = newGame(4);
-    const t = s.tribeOrder[0];
+    const t = [...s.tribeOrder].sort((a, b) => distance(capitalOf(s, a), s.villages.v1) - distance(capitalOf(s, b), s.villages.v1))[0];
     const cap = capitalOf(s, t);
     s.villages.v1.troops = units({ axe: 200 });
-    reveal(s.world, cap.x, cap.y, 1);
     const before = attitude(s.tribes[t], 'player');
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: cap.id, troops: units({ axe: 200 }), mission: 'raid' });
-    s = endTurns(s, 10);
+    s = endTurns(s, travelTurns(distance(s.villages.v1, cap), UNITS.axe.speed) + 1);
     // At least the grievance (attitude drifts back by at most 1 a turn).
     expect(attitude(s.tribes[t], 'player')).toBeLessThanOrEqual(before - GRIEVANCE.raid + 10);
     expect(attitude(s.tribes[t], 'player')).toBeLessThan(before);

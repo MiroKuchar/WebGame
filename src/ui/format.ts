@@ -1,21 +1,27 @@
 import type { Movement } from '../engine/types';
 
-/** Short label for a movement, e.g. "⚔️ Raiding". The target name follows it in the UI. */
+/** Short label for a movement, e.g. "Raiding". The target name follows it in the UI. */
 export function movementLabel(m: Movement): string {
   switch (m.kind) {
     case 'return':
-      return m.merchants ? '🐪 Merchants returning from' : '↩ Returning from';
+      return m.merchants ? 'Merchants returning from' : 'Returning from';
     case 'scout':
-      return '🦉 Scouting';
+      return 'Scouting';
     case 'raid':
-      return '⚔️ Raiding';
+      return 'Raiding';
     case 'assault':
-      return '🔥 Assaulting';
+      return 'Assaulting';
     case 'reinforce':
-      return '🛡️ Reinforcing';
+      return 'Reinforcing';
     case 'trade':
-      return '🐪 Merchants to';
+      return 'Merchants to';
   }
+}
+
+/** The icon for a movement. */
+export function movementIcon(m: Movement): string {
+  if (m.merchants) return 'trade';
+  return m.kind === 'return' ? 'back' : m.kind === 'reinforce' ? 'reinforce' : m.kind;
 }
 
 /** "Dec 15, 14:02" */

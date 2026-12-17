@@ -13,78 +13,108 @@ import {
   tributeGain,
   villagesOf,
 } from '../../engine/diplomacy';
-import type { GameState, Tribe, Village } from '../../engine/types';
-import { isExplored } from '../../engine/world';
+import type { GameState, Owner, Tribe, TribeId, Village } from '../../engine/types';
+import { distance, isExplored } from '../../engine/world';
 import { CULTURES } from '../../data/cultures';
 import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_TURNS, RELIC_IDS, RELICS, RELICS_TO_WIN } from '../../data/relics';
 import { peopleShare, relicCountdown, relicHolder, relicsOf } from '../../engine/realm';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Modal } from '../components/Modal';
+import { Help } from '../components/Help';
+import { Icon } from '../icons/Icon';
+import { Pager } from '../components/Pager';
+import { useFit, usePaged } from '../hooks/useFit';
+
+type SortKey = 'rank' | 'near';
 
 export function TribesView({ village }: { village: Village }) {
   const game = useGameState();
   const leader = dominantOwner(game);
   const peaceUntil = DIFFICULTIES[game.difficulty].peaceTurns;
-  const otherPacts = game.pacts.filter((p) => p.a !== 'player' && p.b !== 'player');
+  const [sort, setSort] = useState<SortKey>('rank');
+  const [selected, setSelected] = useState<TribeId | null>(null);
+  const ranks = rankings(game);
+  const rankOf = new Map(ranks.map((r, i) => [r.owner, i + 1]));
+  const dist = (o: Owner) => (o === 'player' ? 0 : Math.round(Math.min(...villagesOf(game, o).map((v) => distance(v, village)))));
+  const rows = sort === 'rank' ? ranks : [...ranks].sort((a, b) => dist(a.owner) - dist(b.owner));
+  const [ref, fit] = useFit<HTMLDivElement>(31, 4);
+  const paged = usePaged(rows, Math.max(1, fit - 1));
+  const shown = selected && game.tribes[selected] ? game.tribes[selected] : game.tribes[rows.find((r) => r.owner !== 'player')?.owner as TribeId];
+  const fallen = game.tribeOrder.filter((id) => game.tribes[id].fallen !== undefined).length;
+
   return (
     <main className="tribes-view">
-      <div className="tribes-col">
       <section className="panel standing">
-        <h2>Standing</h2>
-        <table className="rank-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Tribe</th>
-              <th title="Villages held">Villages</th>
-              <th title="People in all villages">Population</th>
-              <th title="Fighting value of all troops">Might</th>
-              <th title="Population + might / 25">Score</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rankings(game).map((r, i) => (
-              <tr key={r.owner} className={r.owner === 'player' ? 'me' : ''}>
-                <td>{i + 1}</td>
-                <td>
-                  <span className="dot" style={{ background: ownerColor(game, r.owner) }} /> {r.owner === 'player' ? 'Your tribe' : ownerName(game, r.owner)}
-                  {leader === r.owner && <span className="rel warn" title="Far ahead of everyone else: the others band together against them">feared</span>}
-                </td>
-                <td>{r.villages}</td>
-                <td>{r.population}</td>
-                <td>{r.might}</td>
-                <td>{r.score}</td>
+        <div className="row-between">
+          <h2>
+            The clans <span className="muted small">{ranks.length - 1} alive{fallen ? ` · ${fallen} fallen` : ''}</span>
+            <Help to="topic:diplomacy" label="About diplomacy" />
+          </h2>
+          <div className="segmented">
+            <button className={sort === 'rank' ? 'active' : ''} onClick={() => setSort('rank')}>
+              By rank
+            </button>
+            <button className={sort === 'near' ? 'active' : ''} onClick={() => setSort('near')}>
+              Nearest
+            </button>
+          </div>
+        </div>
+        <div className="rank-fit" ref={ref}>
+          <table className="rank-table clans">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Clan</th>
+                <th>Culture</th>
+                <th title="Distance from your selected village, in tiles">Dist.</th>
+                <th title="Villages held">Vill.</th>
+                <th title="People in all villages">People</th>
+                <th title="Fighting value of all troops">Might</th>
+                <th title="How the clan feels about you">Mood</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {paged.items.map((r) => {
+                const t = r.owner === 'player' ? null : game.tribes[r.owner as TribeId];
+                const pact = t && findPact(game, 'player', t.id);
+                const mood = t ? Math.round(attitude(t, 'player')) : 0;
+                return (
+                  <tr
+                    key={r.owner}
+                    className={[r.owner === 'player' ? 'me' : 'clickable', t && t.id === shown?.id ? 'sel' : ''].join(' ')}
+                    onClick={() => t && setSelected(t.id)}
+                  >
+                    <td>{rankOf.get(r.owner)}</td>
+                    <td>
+                      <span className="dot" style={{ background: ownerColor(game, r.owner) }} /> {t ? t.name : 'Your tribe'}
+                      {leader === r.owner && (
+                        <span className="rel warn" title="Far ahead of everyone else: the others band together against them">
+                          feared
+                        </span>
+                      )}
+                      {pact && <span className="rel ok">pact</span>}
+                    </td>
+                    <td>{t ? <Icon name={CULTURES[t.culture].icon} title={CULTURES[t.culture].name} /> : ''}</td>
+                    <td>{r.owner === 'player' ? '–' : dist(r.owner)}</td>
+                    <td>{r.villages}</td>
+                    <td>{r.population}</td>
+                    <td>{r.might}</td>
+                    <td className={mood <= -15 ? 'bad' : mood >= 15 ? 'good' : 'muted'}>{t ? attitudeLabel(mood) : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <Pager {...paged} />
         <p className="muted small">
-          {game.turn < peaceUntil
-            ? `The tribes are busy settling in: they will leave you alone until day ${peaceUntil}.`
-            : 'The tribes now raid whoever they dislike and can beat.'}{' '}
-          A tribe far ahead of the rest makes the others band together against it.
+          {game.turn < peaceUntil ? `The clans are busy settling in: they leave you alone until day ${peaceUntil}.` : 'The clans now raid whoever they dislike and can beat.'} A
+          clan far ahead of the rest makes the others band together against it.
         </p>
-        <h3>Pacts between tribes</h3>
-        {otherPacts.length === 0 ? (
-          <p className="muted small">None known.</p>
-        ) : (
-          <ul className="pact-list">
-            {otherPacts.slice(0, 4).map((p) => (
-              <li key={`${p.a}-${p.b}`}>
-                <span className="dot" style={{ background: ownerColor(game, p.a) }} /> {ownerName(game, p.a)} ⇄{' '}
-                <span className="dot" style={{ background: ownerColor(game, p.b) }} /> {ownerName(game, p.b)}{' '}
-                <span className="muted">until day {p.until}</span>
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
-      <VictoryPanel game={game} />
-      </div>
-      <div className={`tribe-cards n${game.tribeOrder.length}`}>
-        {game.tribeOrder.map((id) => (
-          <TribeCard key={id} game={game} tribe={game.tribes[id]} village={village} />
-        ))}
+      <div className="tribes-col">
+        {shown && <TribeCard key={shown.id} game={game} tribe={shown} village={village} />}
+        <VictoryPanel game={game} />
       </div>
     </main>
   );
@@ -123,7 +153,9 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
         <span className="dot" style={{ background: tribe.color }} /> {tribe.name}
       </h2>
       <p className="muted small">
-        {CULTURES[tribe.culture].icon} {CULTURES[tribe.culture].name} · {nature.icon} {nature.name} · led by {tribe.chieftain}
+        <Icon name={CULTURES[tribe.culture].icon} /> {CULTURES[tribe.culture].name}
+        <Help to={`culture:${tribe.culture}`} /> · <Icon name={nature.icon} /> {nature.name}
+        <Help to={`nature:${tribe.personality}`} /> · led by {tribe.chieftain}
       </p>
       <p className="small muted clamp2" title={nature.description}>
         {nature.description}
@@ -131,7 +163,7 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
 
       <div className="relation">
         {pact ? (
-          <span className="rel ok">🤝 Pact until day {pact.until}</span>
+          <span className="rel ok"><Icon name="loyalty" /> Pact until day {pact.until}</span>
         ) : (
           <span className={feeling < -15 ? 'rel warn' : 'rel'}>{attitudeLabel(feeling)}</span>
         )}
@@ -202,7 +234,7 @@ function TributeDialog({ game, tribe, village, onClose }: { game: GameState; tri
       <div className="tribute">
         {RESOURCE_KEYS.map((k) => (
           <label key={k} title={RESOURCE_INFO[k].name}>
-            <span>{RESOURCE_INFO[k].icon}</span>
+            <span><Icon name={RESOURCE_INFO[k].icon} /></span>
             <input
               type="number"
               min={0}
@@ -244,7 +276,9 @@ function VictoryPanel({ game }: { game: GameState }) {
   const held = relicsOf(game, 'player').length;
   return (
     <section className="panel victory-panel">
-      <h2>Relics &amp; victory</h2>
+      <h2>
+        Relics &amp; victory <Help to="topic:victory" label="About victory" />
+      </h2>
       {racer ? (
         <p className={racer === 'player' ? 'banner win' : 'banner loss'}>
           {racer === 'player'
@@ -264,9 +298,10 @@ function VictoryPanel({ game }: { game: GameState }) {
           const holder = shrine && shrine.owner !== 'barbarian' ? shrine.owner : null;
           return (
             <li key={r} className={holder === 'player' ? 'mine' : ''}>
-              <span className="relic-icon">{RELICS[r].icon}</span>
+              <span className="relic-icon"><Icon name={RELICS[r].icon} /></span>
               <span>
                 <strong>{RELICS[r].name}</strong>
+                <Help to={`relic:${r}`} />
                 <span className="muted small"> · {RELICS[r].effect}</span>
                 <br />
                 <span className="small">

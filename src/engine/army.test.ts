@@ -52,10 +52,11 @@ describe('world generation', () => {
     }
   });
 
-  it('reveals the area around home only', () => {
+  it('shows the whole map from the start', () => {
     const s = newGame(11);
-    expect(isExplored(s.world, 25, 25)).toBe(true);
-    expect(isExplored(s.world, 0, 0)).toBe(false);
+    expect(isExplored(s.world, 50, 50)).toBe(true);
+    expect(isExplored(s.world, 0, 0)).toBe(true);
+    expect(isExplored(s.world, s.world.width - 1, s.world.height - 1)).toBe(true);
   });
 
   it('puts weak (tier 1) barbarians closest to home', () => {
@@ -162,12 +163,11 @@ describe('armies on the map', () => {
     expect(s.villages.v1.resources.timber).toBeGreaterThan(resBefore);
   });
 
-  it('cannot send troops you do not have, or to unexplored villages', () => {
+  it('cannot send troops you do not have', () => {
     const s = armedGame({ axe: 5 });
     const target = nearestBarbarian(s);
     expect(applyAction(s, { type: 'sendArmy', fromId: 'v1', toId: target.id, troops: units({ axe: 6 }), mission: 'raid' }).ok).toBe(false);
-    const hidden = s.villageOrder.map((id) => s.villages[id]).find((v) => !isExplored(s.world, v.x, v.y))!;
-    expect(applyAction(s, { type: 'sendArmy', fromId: 'v1', toId: hidden.id, troops: units({ axe: 1 }), mission: 'raid' }).ok).toBe(false);
+    expect(applyAction(s, { type: 'sendArmy', fromId: 'v1', toId: target.id, troops: units({ axe: 5 }), mission: 'raid' }).ok).toBe(true);
   });
 
   it('barbarian garrisons recover after a beating', () => {

@@ -6,6 +6,8 @@ import { approachBlocker, openingBlocker, planEffects } from '../../engine/comba
 import type { Prediction } from '../../engine/combat/predict';
 import { describeQuality, type DefenderEstimate } from '../../engine/intel';
 import type { BattleMission, BattleResult } from '../../engine/types';
+import { Help } from './Help';
+import { Icon } from '../icons/Icon';
 
 /** Traits (known to the player) that a plan variant triggers, minus those the baseline already triggers. */
 function tagsFor(variant: BattlePlan, baseline: BattlePlan, known: TraitId[]) {
@@ -38,7 +40,9 @@ export function BattlePlanner(props: {
 
   return (
     <div className="planner">
-      <h3>Approach</h3>
+      <h3>
+        Approach <Help to="topic:plan" label="About battle plans" />
+      </h3>
       <div className="options two">
         {APPROACH_IDS.map((id) => {
           const blocker = approachBlocker(id, troops);
@@ -52,7 +56,8 @@ export function BattlePlanner(props: {
               onClick={() => setPlan({ ...plan, approach: id })}
             >
               <span className="option-name">
-                {APPROACHES[id].icon} {APPROACHES[id].name}
+                <Icon name={APPROACHES[id].icon} /> {APPROACHES[id].name}
+                <Help to={`approach:${id}`} />
               </span>
               <span className="option-desc">{blocker ?? APPROACHES[id].description}</span>
               <TraitTags tags={tags} />
@@ -61,7 +66,9 @@ export function BattlePlanner(props: {
         })}
       </div>
 
-      <h3>Opening</h3>
+      <h3>
+        Opening <Help to="topic:plan" label="About battle plans" />
+      </h3>
       <div className="options two">
         {OPENING_IDS.map((id) => {
           const blocker = openingBlocker(id, troops);
@@ -75,7 +82,8 @@ export function BattlePlanner(props: {
               onClick={() => setPlan({ ...plan, opening: id })}
             >
               <span className="option-name">
-                {OPENINGS[id].icon} {OPENINGS[id].name}
+                <Icon name={OPENINGS[id].icon} /> {OPENINGS[id].name}
+                <Help to={`opening:${id}`} />
               </span>
               <span className="option-desc">{blocker ?? OPENINGS[id].description}</span>
               <TraitTags tags={tags} />
@@ -86,7 +94,9 @@ export function BattlePlanner(props: {
 
       <div className="planner-row">
         <div>
-          <h3>Retreat when lost</h3>
+          <h3>
+            Retreat when lost <Help to="topic:plan" label="About retreating" />
+          </h3>
           <div className="segmented">
             {RETREAT_OPTIONS.map((r) => (
               <button key={r} className={plan.retreatAt === r ? 'active' : ''} onClick={() => setPlan({ ...plan, retreatAt: r })}>
@@ -97,7 +107,9 @@ export function BattlePlanner(props: {
         </div>
         {troops.catapult > 0 && mission === 'assault' && (
           <div>
-            <h3>Catapults aim at</h3>
+            <h3>
+              Catapults aim at <Help to="unit:catapult" />
+            </h3>
             <select
               value={plan.catapultTarget ?? 'random'}
               onChange={(e) => setPlan({ ...plan, catapultTarget: e.target.value as BattlePlan['catapultTarget'] })}
@@ -127,6 +139,44 @@ const RESULT_LABEL: Record<BattleResult, string> = {
   stalemate: 'Stalemate',
 };
 
+/** A half-circle gauge for the chance to win, with a word for it so colour is never the only cue. */
+function WinDial({ value }: { value: number }) {
+  const pct = Math.round(value * 100);
+  const cls = pct >= 70 ? 'good' : pct >= 40 ? 'mid' : 'bad';
+  const word = pct >= 90 ? 'Near certain' : pct >= 70 ? 'Likely victory' : pct >= 40 ? 'Could go either way' : pct >= 10 ? 'Likely defeat' : 'Hopeless';
+  const r = 44;
+  const len = Math.PI * r;
+  const angle = Math.PI * (1 - value);
+  return (
+    <div className={`win-dial ${cls}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`Chance to win: ${pct}%, ${word.toLowerCase()}`}>
+      <svg viewBox="0 0 108 62" aria-hidden>
+        <path d={`M8,56 A${r},${r} 0 0 1 100,56`} className="dial-track" />
+        <path d={`M8,56 A${r},${r} 0 0 1 100,56`} className="dial-fill" strokeDasharray={len} strokeDashoffset={len * (1 - value)} />
+        <line x1={54} y1={56} x2={54 + Math.cos(angle) * (r - 10)} y2={56 - Math.sin(angle) * (r - 10)} className="dial-needle" />
+        <circle cx={54} cy={56} r={4} className="dial-hub" />
+      </svg>
+      <div className="dial-text">
+        <strong>{pct}%</strong>
+        <p className="dial-word">
+          <Icon name={cls === 'good' ? 'check' : cls === 'mid' ? 'info' : 'warning'} /> {word}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function PredTile({ icon, label, main, range }: { icon: string; label: string; main: string; range?: string }) {
+  return (
+    <div className="pred-tile">
+      <span className="pred-label">
+        <Icon name={icon} /> {label}
+      </span>
+      <strong>{main}</strong>
+      {range && <span className="pred-range">{range}</span>}
+    </div>
+  );
+}
+
 export function PredictionPanel({
   prediction: p,
   estimate,
@@ -141,8 +191,6 @@ export function PredictionPanel({
   loyalty?: number;
 }) {
   if (!p) return <p className="muted">Choose troops to see the forecast.</p>;
-  const win = Math.round(p.winChance * 100);
-  const cls = win >= 70 ? 'good' : win >= 40 ? 'mid' : 'bad';
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const results = Object.entries(p.results)
     .filter(([, v]) => (v ?? 0) >= 0.01)
@@ -150,50 +198,32 @@ export function PredictionPanel({
 
   return (
     <div className="prediction">
-      <div className="win-row">
-        <span className="win-label">Win chance</span>
-        <div className="win-bar">
-          <div className={`win-fill ${cls}`} style={{ width: `${win}%` }} />
-        </div>
-        <span className={`win-value ${cls}`}>{win}%</span>
-      </div>
-      <div className="pred-grid">
-        <span className="muted">Your losses</span>
-        <span>
-          ~{p.attackerLossUnits.p50} of {totalTroops} ({pct(p.attackerLoss.p50)})
-          <span className="muted"> · likely {p.attackerLossUnits.p10}–{p.attackerLossUnits.p90}</span>
-        </span>
-        <span className="muted">Their losses</span>
-        <span>
-          ~{pct(p.defenderLoss.p50)}
-          <span className="muted"> · {pct(p.defenderLoss.p10)}–{pct(p.defenderLoss.p90)}</span>
-        </span>
-        <span className="muted">Loot</span>
-        <span>
-          ~{p.loot.p50}
-          <span className="muted"> · {p.loot.p10}–{p.loot.p90}</span>
-        </span>
+      <WinDial value={p.winChance} />
+      <div className="pred-tiles">
+        <PredTile
+          icon="spears"
+          label="Your losses"
+          main={`${p.attackerLossUnits.p50} of ${totalTroops}`}
+          range={`likely ${p.attackerLossUnits.p10}–${p.attackerLossUnits.p90} · ${pct(p.attackerLoss.p50)}`}
+        />
+        <PredTile icon="target" label="Their losses" main={pct(p.defenderLoss.p50)} range={`likely ${pct(p.defenderLoss.p10)}–${pct(p.defenderLoss.p90)}`} />
+        <PredTile icon="crate" label="Loot" main={String(p.loot.p50)} range={`likely ${p.loot.p10}–${p.loot.p90}`} />
         {nobles > 0 && (
-          <>
-            <span className="muted">Capture</span>
-            <span>
-              <strong>{pct(p.captureChance)}</strong>
-              <span className="muted">
-                {' '}
-                · loyalty ~{loyalty} on arrival, {nobles} Noble{nobles > 1 ? 's' : ''} lower it 20–35 each
-              </span>
-            </span>
-          </>
+          <PredTile icon="loyalty" label="Capture" main={pct(p.captureChance)} range={`loyalty ~${loyalty} on arrival; ${nobles} Noble${nobles > 1 ? 's' : ''}, 20–35 each`} />
         )}
-        {p.morale < 1 && (
-          <>
-            <span className="muted">Morale</span>
-            <span className="bad">Your troops fight at {pct(p.morale)}: the target is much smaller than your realm.</span>
-          </>
-        )}
-        <span className="muted">Outcomes</span>
-        <span className="small">{results.map(([k, v]) => `${RESULT_LABEL[k as BattleResult]} ${pct(v ?? 0)}`).join(' · ')}</span>
       </div>
+      {p.morale < 1 && <p className="bad small">Your troops fight at {pct(p.morale)}: the target is much smaller than your realm.</p>}
+      <ul className="outcomes" aria-label="How the simulated battles ended">
+        {results.map(([k, v]) => (
+          <li key={k}>
+            <span>{RESULT_LABEL[k as BattleResult]}</span>
+            <span className="outcome-bar">
+              <i style={{ width: pct(v ?? 0) }} />
+            </span>
+            <b>{pct(v ?? 0)}</b>
+          </li>
+        ))}
+      </ul>
       {p.effects.notes.length > 0 && (
         <ul className="effect-notes">
           {p.effects.notes.map((n) => (
@@ -205,7 +235,7 @@ export function PredictionPanel({
       )}
       <p className="muted small">
         {describeQuality(estimate)} {p.samples} simulated battles.
-        {estimate.traitsHidden && ' ⚠ Unknown traits are not in this forecast.'}
+        {estimate.traitsHidden && ' Unknown traits are not in this forecast.'}
       </p>
     </div>
   );

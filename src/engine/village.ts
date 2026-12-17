@@ -1,3 +1,4 @@
+import { seasonOf } from '../data/seasons';
 import { BUILDINGS, BUILDING_IDS, storageCapacity } from '../data/buildings';
 import { fieldOutput, FIELD_POP_PER_LEVEL } from '../data/fields';
 import { mapResources, RESOURCE_KEYS, zeroResources, type Resources } from '../data/resources';
@@ -39,10 +40,15 @@ export const productionBonus = (state: GameState, v: Village): number =>
   v.owner === 'player' || v.owner === 'barbarian' ? 1 : DIFFICULTIES[state.difficulty].production;
 
 /** Net change per turn (grain already has upkeep subtracted). */
-export function netProduction(state: GameState, v: Village): Resources {
+/**
+ * What a village makes per day after grain upkeep. With `season` false the season is left out:
+ * the year's average, used for long-term checks such as whether upkeep can grow.
+ */
+export function netProduction(state: GameState, v: Village, season = true): Resources {
   const bonus = productionBonus(state, v) * relicProduction(state, v.owner);
   const oases = oasisBonus(state, v);
-  const gross = mapResources(grossProduction(v), (x, k) => Math.round(x * bonus * (1 + oases[k])));
+  const s = season ? seasonOf(state.turn).production : null;
+  const gross = mapResources(grossProduction(v), (x, k) => Math.round(x * bonus * (1 + oases[k]) * (s ? s[k] : 1)));
   return { ...gross, grain: gross.grain - grainUpkeep(state, v) };
 }
 

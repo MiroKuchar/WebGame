@@ -1,14 +1,16 @@
 import { UNIT_IDS, UNITS, type UnitCounts } from '../../data/units';
 import { totalUnits } from '../../engine/army';
+import { Help } from './Help';
+import { Icon } from '../icons/Icon';
 
-/** Compact inline list: "🛡️ 12  🪓 5". Empty groups show a dash. */
+/** Compact inline list of unit icons and counts. Empty groups show a dash. */
 export function UnitList({ units }: { units: UnitCounts }) {
   if (totalUnits(units) === 0) return <span className="muted">—</span>;
   return (
     <span className="unit-list">
       {UNIT_IDS.filter((id) => units[id] > 0).map((id) => (
         <span key={id} title={UNITS[id].name}>
-          {UNITS[id].icon} {units[id]}
+          <Icon name={UNITS[id].icon} /> {units[id]}
         </span>
       ))}
     </span>
@@ -25,8 +27,10 @@ export function UnitTable({ rows }: { rows: { label: string; units: UnitCounts |
         <tr>
           <th />
           {ids.map((id) => (
-            <th key={id} title={UNITS[id].name}>
-              {UNITS[id].icon}
+            <th key={id}>
+              <Help to={`unit:${id}`} label={`${UNITS[id].name}: open in the wiki`}>
+                <Icon name={UNITS[id].icon} />
+              </Help>
             </th>
           ))}
         </tr>

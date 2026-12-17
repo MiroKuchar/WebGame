@@ -2,6 +2,8 @@ import { MIN_HEALTH_TO_LEAD, STAT_IDS, STATS, TALENT_IDS, TALENT_LEVELS, TALENTS
 import { CULTURES } from '../../data/cultures';
 import { canLead, healPerTurn, talentsPending, totalStats } from '../../engine/warlord';
 import { useGame, useGameState } from '../../store/gameStore';
+import { Help } from '../components/Help';
+import { Icon } from '../icons/Icon';
 
 export function WarlordView() {
   const game = useGameState();
@@ -18,11 +20,12 @@ export function WarlordView() {
     <main className="hero-view">
       <section className="panel hero-card">
         <div className="hero-portrait" aria-hidden="true">
-          <span>👑</span>
+          <Icon name="hero" size="2.4rem" />
           <span className="hero-level">{w.level}</span>
         </div>
         <h2>
           {w.name} <span className="muted">Hero of the {CULTURES[game.culture].name}</span>
+          <Help to="topic:hero" label="About the Hero" />
         </h2>
         <div className="bar-row" title={`${w.xp} / ${xpToNext(w.level)} experience`}>
           <span>XP</span>
@@ -33,7 +36,7 @@ export function WarlordView() {
             {w.xp} / {xpToNext(w.level)}
           </span>
         </div>
-        <div className="bar-row" title={`Heals ${healPerTurn(w)} a turn at home`}>
+        <div className="bar-row" title={`Heals ${healPerTurn(w)} a day at home`}>
           <span>Health</span>
           <div className="meter">
             <div className={w.health < MIN_HEALTH_TO_LEAD ? 'meter-fill hurt' : 'meter-fill health'} style={{ width: `${w.health}%` }} />
@@ -55,7 +58,7 @@ export function WarlordView() {
         {STAT_IDS.map((s) => (
           <div key={s} className="stat-row">
             <span className="stat-name">
-              {STATS[s].icon} {STATS[s].name}
+              <Icon name={STATS[s].icon} /> {STATS[s].name}
             </span>
             <strong>{stats[s]}</strong>
             <span className="muted small stat-desc">{STATS[s].description}</span>
@@ -67,7 +70,9 @@ export function WarlordView() {
       </section>
 
       <section className="panel talents">
-        <h2>Talents</h2>
+        <h2>
+          Talents <Help to="topic:hero" label="About talents" />
+        </h2>
         <p className="muted small">
           {pending > 0
             ? `Choose ${pending === 1 ? 'a talent' : `${pending} talents`}.`
@@ -87,8 +92,11 @@ export function WarlordView() {
                 disabled={learned || pending <= 0}
                 onClick={() => dispatch({ type: 'learnTalent', talent: t })}
               >
-                <span className="talent-icon">{def.icon}</span>
-                <strong>{def.name}</strong>
+                <span className="talent-icon"><Icon name={def.icon} /></span>
+                <strong>
+                  {def.name}
+                  <Help to={`talent:${t}`} />
+                </strong>
                 <span className="muted small">{def.description}</span>
                 {learned && <span className="good small">Learned</span>}
               </button>

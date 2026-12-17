@@ -1,18 +1,19 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { cellarCapacity } from '../../data/buildings';
+import { realmMods } from '../../engine/realm';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { APPROACHES, defaultPlan, OPENINGS, type BattlePlan } from '../../data/tactics';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts, type UnitId } from '../../data/units';
 import { attackStrength, carryCapacity, totalUnits } from '../../engine/army';
 import { advise } from '../../engine/combat/advisor';
 import { estimateDefenders, estimateLoyalty } from '../../engine/intel';
-import { attitude, findPact, ownerColor, ownerName } from '../../engine/diplomacy';
+import { attitude, findPact, ownerName } from '../../engine/diplomacy';
 import { checkSend } from '../../engine/movement';
 import { attitudeLabel, PERSONALITIES } from '../../data/tribes';
-import { CULTURES } from '../../data/cultures';
-import { RESOURCE_INFO, type ResourceKey } from '../../data/resources';
+import { RESOURCE_INFO } from '../../data/resources';
 import { RELICS } from '../../data/relics';
 import { checkClaim, checkRelease, OASIS_QUIET_TURNS, OASIS_RANGE, oasesHeldBy, oasisSlots } from '../../engine/oasis';
 import { canLead, leaderBonus } from '../../engine/warlord';
-import type { ArmyMission, GameState, Terrain, Village } from '../../engine/types';
+import type { ArmyMission, GameState, Village } from '../../engine/types';
 import { distance, isExplored, terrainAt, villageAt } from '../../engine/world';
 import { useGame, useGameState } from '../../store/gameStore';
 import { BattlePlanner, PredictionPanel } from '../components/BattlePlanner';
@@ -21,213 +22,18 @@ import { useFit, usePaged } from '../hooks/useFit';
 import { IntelPanel } from '../components/IntelPanel';
 import { Pager } from '../components/Pager';
 import { UnitList } from '../components/Units';
-import { movementLabel } from '../format';
-
-const TILE = 15;
-
-const TERRAIN_COLOR: Record<Terrain, string> = {
-  plains: '#5f6d3b',
-  forest: '#34502c',
-  hills: '#7b6b49',
-  lake: '#2e4f66',
-  mountain: '#5c5753',
-};
-const TERRAIN_NAME: Record<Terrain, string> = {
-  plains: 'Plains',
-  forest: 'Forest',
-  hills: 'Hills',
-  lake: 'Lake',
-  mountain: 'Mountains',
-};
-const TIER_COLOR = ['', '#d8c7a0', '#c99a52', '#b25b3c', '#7a2c2c'];
-const TIER_NAME = ['', 'Barbarian hamlet', 'Barbarian village', 'Barbarian stronghold', 'Barbarian fortress'];
-const OASIS_COLOR: Record<ResourceKey, string> = { timber: '#7fc06a', clay: '#d0885a', ore: '#a9b4c2', grain: '#e8d36a' };
-const OASIS_NAME = ['', 'Quiet oasis', 'Oasis', 'Wild oasis', 'Ancient oasis'];
-
-/** Small terrain marks so the land reads at a glance: trees, hill bumps, peaks, ripples. */
-function drawGlyph(ctx: CanvasRenderingContext2D, t: Terrain, x: number, y: number) {
-  const h = ((x * 928371 + y * 123457) >>> 0) % 5;
-  const px = x * TILE;
-  const py = y * TILE;
-  if (t === 'forest') {
-    if (h === 0) return;
-    const tx = px + 4 + (h % 3) * 3;
-    const ty = py + 3 + (h % 2) * 3;
-    ctx.fillStyle = 'rgba(16,36,16,0.75)';
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(tx + 4, ty + 7);
-    ctx.lineTo(tx - 4, ty + 7);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillRect(tx - 0.5, ty + 7, 1.2, 2);
-  } else if (t === 'hills') {
-    if (h > 2) return;
-    ctx.strokeStyle = 'rgba(40,30,15,0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(px + 7.5, py + 11, 4.5, Math.PI * 1.1, Math.PI * 1.9);
-    ctx.stroke();
-  } else if (t === 'mountain') {
-    ctx.fillStyle = 'rgba(30,26,24,0.6)';
-    ctx.beginPath();
-    ctx.moveTo(px + 7.5, py + 2.5);
-    ctx.lineTo(px + 13, py + 12.5);
-    ctx.lineTo(px + 2, py + 12.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = 'rgba(235,235,240,0.75)';
-    ctx.beginPath();
-    ctx.moveTo(px + 7.5, py + 2.5);
-    ctx.lineTo(px + 9.3, py + 5.8);
-    ctx.lineTo(px + 5.7, py + 5.8);
-    ctx.closePath();
-    ctx.fill();
-  } else if (t === 'lake') {
-    if (h % 2) return;
-    ctx.strokeStyle = 'rgba(180,215,235,0.35)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(px + 3, py + 8);
-    ctx.quadraticCurveTo(px + 5.5, py + 6, px + 8, py + 8);
-    ctx.quadraticCurveTo(px + 10.5, py + 10, px + 13, py + 8);
-    ctx.stroke();
-  }
-}
-
-/** A five-pointed star (relic shrines). */
-function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const rr = i % 2 ? r * 0.45 : r;
-    ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
-  }
-  ctx.closePath();
-}
-
-/** A diamond for oases. */
-function diamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - r);
-  ctx.lineTo(cx + r, cy);
-  ctx.lineTo(cx, cy + r);
-  ctx.lineTo(cx - r, cy);
-  ctx.closePath();
-}
-
-/** Small deterministic per-tile shade, so terrain does not look flat. */
-const shade = (x: number, y: number) => (((x * 73856093) ^ (y * 19349663)) >>> 0) % 7 / 100 - 0.03;
-
-function drawMap(ctx: CanvasRenderingContext2D, game: GameState, sel: { x: number; y: number } | null, activeId: string) {
-  const w = game.world;
-  ctx.clearRect(0, 0, w.width * TILE, w.height * TILE);
-  for (let y = 0; y < w.height; y++) {
-    for (let x = 0; x < w.width; x++) {
-      if (!isExplored(w, x, y)) {
-        ctx.fillStyle = (x + y) % 2 ? '#0f0c0a' : '#120f0c';
-        ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
-        continue;
-      }
-      ctx.fillStyle = TERRAIN_COLOR[terrainAt(w, x, y)];
-      ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
-      const s = shade(x, y);
-      ctx.fillStyle = s > 0 ? `rgba(255,255,255,${s})` : `rgba(0,0,0,${-s})`;
-      ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
-      drawGlyph(ctx, terrainAt(w, x, y), x, y);
-    }
-  }
-
-  // Armies on the move: a dashed route and a dot at the current position.
-  for (const m of game.movements) {
-    const mine = game.villages[m.homeId]?.owner === 'player';
-    if ((!mine && !m.spotted) || m.fromId === m.toId) continue;
-    const from = game.villages[m.fromId];
-    const to = game.villages[m.toId];
-    if (!from || !to) continue;
-    const t = Math.min(1, Math.max(0, (game.turn - m.departTurn) / Math.max(1, m.arriveTurn - m.departTurn)));
-    const [ax, ay, bx, by] = [from.x, from.y, to.x, to.y].map((c) => c * TILE + TILE / 2);
-    ctx.strokeStyle = !mine ? 'rgba(255,60,60,1)' : m.merchants ? 'rgba(242,180,107,0.9)' : m.kind === 'reinforce' ? 'rgba(255,255,255,0.8)' : m.kind === 'return' ? 'rgba(143,196,106,0.8)' : m.kind === 'scout' ? 'rgba(160,200,255,0.9)' : 'rgba(224,101,79,0.9)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.beginPath();
-    ctx.arc(ax + (bx - ax) * t, ay + (by - ay) * t, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  for (const id of game.villageOrder) {
-    const v = game.villages[id];
-    if (!isExplored(w, v.x, v.y)) continue;
-    const cx = v.x * TILE + TILE / 2;
-    const cy = v.y * TILE + TILE / 2;
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = '#1a140f';
-    if (v.relic) {
-      // A relic shrine: a golden star with a glow, ringed in the holder's colour.
-      const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, TILE);
-      glow.addColorStop(0, 'rgba(255,210,110,0.55)');
-      glow.addColorStop(1, 'rgba(255,210,110,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(cx - TILE, cy - TILE, TILE * 2, TILE * 2);
-      if (v.owner !== 'barbarian') {
-        ctx.fillStyle = v.owner === 'player' ? '#e0893a' : ownerColor(game, v.owner);
-        ctx.beginPath();
-        ctx.arc(cx, cy, TILE * 0.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      star(ctx, cx, cy, TILE * 0.5);
-      ctx.fillStyle = '#ffd35c';
-      ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = '#5a3a0a';
-      ctx.stroke();
-    } else if (v.oasis) {
-      const held = v.oasis.holder ? game.villages[v.oasis.holder] : undefined;
-      diamond(ctx, cx, cy, TILE * 0.45);
-      ctx.fillStyle = OASIS_COLOR[v.oasis.kind];
-      ctx.globalAlpha = held ? 1 : 0.85;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = held ? (held.owner === 'player' ? '#e0893a' : ownerColor(game, held.owner)) : '#1a140f';
-      ctx.lineWidth = held ? 2.5 : 1.2;
-      ctx.stroke();
-    } else if (v.owner === 'player') {
-      ctx.fillStyle = '#e0893a';
-      ctx.beginPath();
-      ctx.arc(cx, cy, TILE * 0.48, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fff3e0';
-      ctx.lineWidth = v.id === activeId ? 3 : 1.5;
-      ctx.stroke();
-    } else if (v.owner !== 'barbarian') {
-      // A rival tribe's village: a disc in the tribe's colour.
-      ctx.fillStyle = ownerColor(game, v.owner);
-      ctx.beginPath();
-      ctx.arc(cx, cy, TILE * 0.44, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = TIER_COLOR[v.barbarian?.tier ?? 1];
-      ctx.fillRect(cx - TILE * 0.36, cy - TILE * 0.36, TILE * 0.72, TILE * 0.72);
-      ctx.strokeRect(cx - TILE * 0.36, cy - TILE * 0.36, TILE * 0.72, TILE * 0.72);
-    }
-  }
-
-  if (sel) {
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(sel.x * TILE + 1, sel.y * TILE + 1, TILE - 2, TILE - 2);
-  }
-}
+import { movementIcon, movementLabel } from '../format';
+import { Icon } from '../icons/Icon';
+import { Eta } from '../components/Eta';
+import { useHoldClock } from '../hooks/useClockTicker';
+import { useClock } from '../../store/clock';
+import { useWiki } from '../../wiki/store';
+import { drawMap, drawMinimap, OASIS_COLOR, OASIS_NAME, TERRAIN_NAME, TIER_COLOR, TIER_NAME, TILE } from '../map/mapDraw';
 
 const MAP_PX = (w: { width: number }) => w.width * TILE;
+const MAX_ZOOM = 8;
+/** Minimap size in CSS pixels. */
+const MINI = 132;
 
 export function MapView({ village }: { village: Village }) {
   const game = useGameState();
@@ -236,39 +42,123 @@ export function MapView({ village }: { village: Village }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
-  const [size, setSize] = useState(600);
+  const [box, setBox] = useState({ w: 600, h: 600 });
+  // The view: zoom (1 = whole map) and the tile at the centre.
+  const [view, setView] = useState(() => ({ zoom: 3, cx: village.x + 0.5, cy: village.y + 0.5 }));
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const miniRef = useRef<HTMLCanvasElement>(null);
   const [warRoom, setWarRoom] = useState<{ targetId: string; mission: ArmyMission } | null>(null);
   const w = game.world;
 
-  // The map is square: as big as the free space allows.
+  // The canvas fills the free space.
   useLayoutEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    const measure = () => setSize(Math.max(200, Math.floor(Math.min(box.clientWidth, box.clientHeight))));
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setBox({ w: Math.max(200, el.clientWidth), h: Math.max(200, el.clientHeight) });
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(box);
+    ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  useLayoutEffect(() => {
+  // Screen pixels per map pixel; at zoom 1 the whole map fits.
+  const pxPerUnit = (Math.min(box.w, box.h) / MAP_PX(w)) * view.zoom;
+  const clampView = (v: { zoom: number; cx: number; cy: number }) => {
+    const zoom = Math.min(MAX_ZOOM, Math.max(1, v.zoom));
+    const k = (Math.min(box.w, box.h) / MAP_PX(w)) * zoom * TILE;
+    const hw = Math.min(w.width / 2, box.w / k / 2);
+    const hh = Math.min(w.height / 2, box.h / k / 2);
+    return { zoom, cx: Math.min(w.width - hw, Math.max(hw, v.cx)), cy: Math.min(w.height - hh, Math.max(hh, v.cy)) };
+  };
+  const shown = clampView(view);
+
+  // Draw now, and again every frame while the day runs, so armies glide between days.
+  const drawRef = useRef<() => void>(() => {});
+  const draw = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
-    const scale = (size / MAP_PX(w)) * dpr;
-    canvas.width = Math.round(w.width * TILE * scale);
-    canvas.height = Math.round(w.height * TILE * scale);
+    if (canvas.width !== Math.round(box.w * dpr) || canvas.height !== Math.round(box.h * dpr)) {
+      canvas.width = Math.round(box.w * dpr);
+      canvas.height = Math.round(box.h * dpr);
+    }
     const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    drawMap(ctx, game, selection, village.id);
-  }, [game, selection, w, village.id, size]);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#1d140b';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const k = pxPerUnit * dpr;
+    ctx.setTransform(k, 0, 0, k, canvas.width / 2 - shown.cx * TILE * k, canvas.height / 2 - shown.cy * TILE * k);
+    const span = { w: box.w / (pxPerUnit * TILE), h: box.h / (pxPerUnit * TILE) };
+    const view = {
+      scale: pxPerUnit,
+      x0: Math.floor(shown.cx - span.w / 2) - 1,
+      y0: Math.floor(shown.cy - span.h / 2) - 1,
+      x1: Math.ceil(shown.cx + span.w / 2) + 1,
+      y1: Math.ceil(shown.cy + span.h / 2) + 1,
+    };
+    drawMap(ctx, game, view, selection, village.id, useClock.getState().progress);
+    const mini = miniRef.current;
+    if (mini) {
+      const size = MINI * dpr;
+      if (mini.width !== size) mini.width = mini.height = size;
+      drawMinimap(mini.getContext('2d')!, game, size, { x: shown.cx - span.w / 2, y: shown.cy - span.h / 2, w: span.w, h: span.h });
+    }
+  };
+  useLayoutEffect(() => {
+    drawRef.current = draw;
+    draw();
+  });
+  useEffect(
+    () =>
+      useClock.subscribe((c, prev) => {
+        if (c.progress !== prev.progress && game.movements.length) drawRef.current();
+      }),
+    [game.movements.length],
+  );
 
   const tileFromEvent = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - rect.left) / rect.width) * w.width);
-    const y = Math.floor(((e.clientY - rect.top) / rect.height) * w.height);
+    const k = pxPerUnit * TILE;
+    const x = Math.floor(shown.cx + (e.clientX - rect.left - rect.width / 2) / k);
+    const y = Math.floor(shown.cy + (e.clientY - rect.top - rect.height / 2) / k);
     return x >= 0 && y >= 0 && x < w.width && y < w.height ? { x, y } : null;
   };
+
+  // Zoom with the wheel around the cursor; a native listener, because React's wheel handler is passive.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      setView((v0) => {
+        const v = clampView(v0);
+        const zoom = Math.min(MAX_ZOOM, Math.max(1, v.zoom * Math.exp(-e.deltaY * 0.0015)));
+        const k0 = (Math.min(box.w, box.h) / MAP_PX(w)) * v.zoom * TILE;
+        const k1 = (Math.min(box.w, box.h) / MAP_PX(w)) * zoom * TILE;
+        const dx = e.clientX - rect.left - rect.width / 2;
+        const dy = e.clientY - rect.top - rect.height / 2;
+        return clampView({ zoom, cx: v.cx + dx / k0 - dx / k1, cy: v.cy + dy / k0 - dy / k1 });
+      });
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  });
+
+  // When something elsewhere selects a far tile (an army's target, say), bring it into view.
+  const [seenSelection, setSeenSelection] = useState(selection);
+  if (selection !== seenSelection) {
+    setSeenSelection(selection);
+    if (selection) {
+      const k = pxPerUnit * TILE;
+      const inX = Math.abs(selection.x + 0.5 - shown.cx) < box.w / k / 2 - 1;
+      const inY = Math.abs(selection.y + 0.5 - shown.cy) < box.h / k / 2 - 1;
+      if (!inX || !inY) setView(clampView({ ...shown, cx: selection.x + 0.5, cy: selection.y + 0.5 }));
+    }
+  }
+
+  const zoomBy = (f: number) => setView((v) => clampView({ ...clampView(v), zoom: clampView(v).zoom * f }));
+  const centreOn = (x: number, y: number) => setView((v) => clampView({ ...v, cx: x + 0.5, cy: y + 0.5 }));
 
   const hoverVillage = hover && isExplored(w, hover.x, hover.y) ? villageAt(game, hover.x, hover.y) : undefined;
   const target = warRoom ? game.villages[warRoom.targetId] : undefined;
@@ -286,36 +176,88 @@ export function MapView({ village }: { village: Village }) {
                   · {hoverVillage.name}
                   {hoverVillage.owner !== 'barbarian' && hoverVillage.owner !== 'player' && ` (${ownerName(game, hoverVillage.owner)})`}
                   {hoverVillage.oasis && ` (+${hoverVillage.oasis.bonus * 100}% ${RESOURCE_INFO[hoverVillage.oasis.kind].name.toLowerCase()})`}
-                  {hoverVillage.relic && ` · ${RELICS[hoverVillage.relic].icon} ${RELICS[hoverVillage.relic].name}`}
+                  {hoverVillage.relic && (
+                    <>
+                      {' · '}
+                      <Icon name={RELICS[hoverVillage.relic].icon} /> {RELICS[hoverVillage.relic].name}
+                    </>
+                  )}
                 </strong>
               )}
             </>
           ) : (
-            <span className="muted">Click a village to scout or attack it. Dark land is unexplored; red routes are enemy armies.</span>
+            <span className="muted">Click a village to scout or attack it. Drag to move, scroll to zoom. Red routes are enemy armies.</span>
           )}
         </div>
         <div className="map-box" ref={boxRef}>
           <canvas
             ref={canvasRef}
             className="map-canvas"
-            style={{ width: size, height: size }}
-            onMouseMove={(e) => setHover(tileFromEvent(e))}
-            onMouseLeave={() => setHover(null)}
-            onClick={(e) => selectTile(tileFromEvent(e))}
+            style={{ width: box.w, height: box.h }}
+            onMouseDown={(e) => {
+              if (e.button === 0) drag.current = { x: e.clientX, y: e.clientY, cx: shown.cx, cy: shown.cy, moved: false };
+            }}
+            onMouseMove={(e) => {
+              const d = drag.current;
+              if (d && e.buttons & 1) {
+                const k = pxPerUnit * TILE;
+                if (d.moved || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) {
+                  d.moved = true;
+                  setView(clampView({ zoom: shown.zoom, cx: d.cx - (e.clientX - d.x) / k, cy: d.cy - (e.clientY - d.y) / k }));
+                }
+              }
+              setHover(tileFromEvent(e));
+            }}
+            onMouseLeave={() => {
+              setHover(null);
+              drag.current = null;
+            }}
+            onClick={(e) => {
+              const moved = drag.current?.moved;
+              drag.current = null;
+              if (!moved) selectTile(tileFromEvent(e));
+            }}
           />
+          <canvas
+            ref={miniRef}
+            className="map-mini"
+            style={{ width: MINI, height: MINI }}
+            aria-label="Minimap: click to look there"
+            onMouseDown={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              centreOn(Math.floor(((e.clientX - r.left) / r.width) * w.width), Math.floor(((e.clientY - r.top) / r.height) * w.height));
+            }}
+            onMouseMove={(e) => {
+              if (!(e.buttons & 1)) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              centreOn(Math.floor(((e.clientX - r.left) / r.width) * w.width), Math.floor(((e.clientY - r.top) / r.height) * w.height));
+            }}
+          />
+          <div className="map-zoom">
+            <button onClick={() => zoomBy(1.5)} title="Zoom in (mouse wheel)" aria-label="Zoom in">
+              +
+            </button>
+            <button onClick={() => zoomBy(1 / 1.5)} title="Zoom out (mouse wheel)" aria-label="Zoom out">
+              −
+            </button>
+            <button onClick={() => centreOn(village.x, village.y)} title="Centre on this village" aria-label="Centre on this village">
+              <Icon name="village" />
+            </button>
+            <button onClick={() => setView({ zoom: 1, cx: w.width / 2, cy: w.height / 2 })} title="Whole map" aria-label="Whole map">
+              <Icon name="globe" />
+            </button>
+          </div>
         </div>
         <div className="legend">
           <span>
             <i style={{ background: '#e0893a', borderRadius: '50%' }} /> You
           </span>
-          {game.tribeOrder
-            .map((id) => game.tribes[id])
-            .filter((t) => t.fallen === undefined)
-            .map((t) => (
-              <span key={t.id} title={t.name}>
-                <i style={{ background: t.color, borderRadius: '50%' }} /> {CULTURES[t.culture].name}
-              </span>
-            ))}
+          <span title="Each clan has its own colour: hover a village to see whose it is">
+            {game.tribeOrder.slice(0, 5).map((id) => (
+              <i key={id} style={{ background: game.tribes[id].color, borderRadius: '50%', marginRight: 1 }} />
+            ))}{' '}
+            Clans
+          </span>
           <span title="Barbarian villages: lighter is weaker">
             {[1, 2, 3, 4].map((t) => (
               <i key={t} style={{ background: TIER_COLOR[t] }} />
@@ -348,7 +290,7 @@ function ActionButtons({ target, missions, onAct }: { target: Village; missions:
     <div className="send-actions">
       {missions.map((m) => (
         <button key={m} className={m === 'raid' || m === 'reinforce' ? 'primary' : ''} onClick={() => onAct(target.id, m)}>
-          {MISSIONS[m].label}
+          <Icon name={MISSIONS[m].icon} /> {MISSIONS[m].label}
         </button>
       ))}
     </div>
@@ -362,7 +304,7 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
     return (
       <section className="panel">
         <h2>Map</h2>
-        <p className="muted small">Select a tile on the map. Your armies reveal the land around their targets.</p>
+        <p className="muted small">Select a village on the map. Scouts tell you what its walls hide.</p>
       </section>
     );
   }
@@ -409,7 +351,7 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
           </button>
           {v.id !== home.id && (
             <button className="primary" onClick={() => onAct(v.id, 'reinforce')}>
-              {MISSIONS.reinforce.label} from {home.name}
+              <Icon name="reinforce" /> {MISSIONS.reinforce.label} from {home.name}
             </button>
           )}
         </div>
@@ -435,19 +377,23 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
         )}
       </h2>
       <p className="muted small">
-        {tribe ? `${PERSONALITIES[tribe.personality].icon} ${PERSONALITIES[tribe.personality].name} · ` : ''}({x}, {y}) ·{' '}
+        {tribe && (
+          <>
+            <Icon name={PERSONALITIES[tribe.personality].icon} /> {PERSONALITIES[tribe.personality].name} ·{' '}
+          </>
+        )}({x}, {y}) ·{' '}
         {TERRAIN_NAME[terrainAt(w, x, y)]} · {dist.toFixed(1)} tiles from {home.name}
       </p>
       {v.relic && (
         <p className="relic-note small">
-          {RELICS[v.relic].icon} Keeps the <strong>{RELICS[v.relic].name}</strong>: {RELICS[v.relic].effect}. Its guardians never leave and grow
+          <Icon name={RELICS[v.relic].icon} /> Keeps the <strong>{RELICS[v.relic].name}</strong>: {RELICS[v.relic].effect}. Its guardians never leave and grow
           stronger with time.
         </p>
       )}
       {tribe && (
         <p className="small">
           {pact ? (
-            <span className="rel ok">🤝 Pact until day {pact.until}</span>
+            <span className="rel ok"><Icon name="loyalty" /> Pact until day {pact.until}</span>
           ) : (
             <span className={attitude(tribe, 'player') < -15 ? 'rel warn' : 'rel'}>{attitudeLabel(attitude(tribe, 'player'))}</span>
           )}{' '}
@@ -470,21 +416,24 @@ const unitFits = (mission: ArmyMission, id: UnitId): boolean => {
   return id !== 'scout';
 };
 
-const MISSIONS: Record<ArmyMission, { label: string; help: string }> = {
+const MISSIONS: Record<ArmyMission, { label: string; icon: string; help: string }> = {
   scout: {
-    label: '🦉 Scout',
+    label: 'Scout',
+    icon: 'scout',
     help: 'Scouts sneak in and report back. More survivors see more: 1 → rough troop count, 3 → exact troops and stores, 6 → hidden traits.',
   },
-  raid: { label: '⚔️ Raid', help: 'Grab loot and pull back once the fight turns. Fewer losses on both sides.' },
+  raid: { label: 'Raid', icon: 'raid', help: 'Grab loot and pull back once the fight turns. Fewer losses on both sides.' },
   assault: {
-    label: '🔥 Assault',
+    label: 'Assault',
+    icon: 'assault',
     help: 'Fight to break the garrison. Defenders who lose are wiped out. Rams lower the wall, catapults damage a building, Nobles win the village over.',
   },
-  reinforce: { label: '🛡️ Reinforce', help: 'Move troops into this village for good. It will feed and command them.' },
+  reinforce: { label: 'Reinforce', icon: 'reinforce', help: 'Move troops into this village for good. It will feed and command them.' },
 };
 
 /** Choosing troops, the plan and seeing the forecast, side by side over the map. */
 function WarRoom({ game, home, target, initial, onClose }: { game: GameState; home: Village; target: Village; initial: ArmyMission; onClose: () => void }) {
+  useHoldClock();
   const dispatch = useGame((s) => s.dispatch);
   const own = target.owner === 'player';
   const missions: ArmyMission[] = own ? ['reinforce'] : target.oasis ? ['raid', 'assault'] : ['scout', 'raid', 'assault'];
@@ -496,6 +445,17 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
   const [plan, setPlan] = useState<BattlePlan>(defaultPlan(initial === 'assault' ? 'assault' : 'raid'));
   const [advice, setAdvice] = useState<string | null>(null);
   const available = home.troops;
+
+  // Esc closes the war room (the wiki or a menu above it closes first).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat || useWiki.getState().open || useGame.getState().menuOpen || document.querySelector('.modal-backdrop')) return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   // Only units that fit the mission, and never more than are at home.
   const clamped = useMemo(() => {
@@ -510,7 +470,10 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
   const leader = useMemo(() => (hero && battleMission ? leaderBonus(game.warlord, target) : undefined), [hero, battleMission, game.warlord, target]);
   // Loyalty when the army gets there: it recovers every turn on the way.
   const loyalty = estimateLoyalty(game, target.id, check.travel);
-  const prediction = usePrediction(battleMission ?? 'raid', battleMission ? clamped : emptyUnits(), plan, estimate, loyalty, leader);
+  // Cultures, relics and research of both sides; the Hiding Place as far as scouts have seen it.
+  const realm = useMemo(() => realmMods(game, 'player', target), [game, target]);
+  const hidden = cellarCapacity(game.intel[target.id]?.buildings?.levels.cellar ?? 0);
+  const prediction = usePrediction(battleMission ?? 'raid', battleMission ? clamped : emptyUnits(), plan, estimate, loyalty, leader, realm, hidden);
   const count = totalUnits(clamped);
 
   const chooseMission = (m: ArmyMission) => {
@@ -521,7 +484,7 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
 
   const askAdvisor = () => {
     if (!battleMission) return null;
-    const a = advise({ mission: battleMission, attacker: clamped, defenders: estimate, traits: estimate.knownTraits, loyalty, leader }, plan.retreatAt);
+    const a = advise({ mission: battleMission, attacker: clamped, defenders: estimate, traits: estimate.knownTraits, loyalty, leader, realm, hidden }, plan.retreatAt);
     const chosen = { ...a.plan, catapultTarget: plan.catapultTarget };
     setPlan(chosen);
     setAdvice(`${APPROACHES[a.plan.approach].name} + ${OPENINGS[a.plan.opening].name}: ${Math.round(a.prediction.winChance * 100)}% to win.`);
@@ -552,12 +515,12 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
         <div className="segmented">
           {missions.map((m) => (
             <button key={m} className={mission === m ? 'active' : ''} onClick={() => chooseMission(m)}>
-              {MISSIONS[m].label}
+              <Icon name={MISSIONS[m].icon} /> {MISSIONS[m].label}
             </button>
           ))}
         </div>
         <button className="ghost" onClick={onClose} aria-label="Close">
-          ✕
+          <Icon name="close" />
         </button>
       </div>
       <div className={battleMission ? 'war-cols three' : 'war-cols two'}>
@@ -572,7 +535,7 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
                 {unitsForMission.map((id) => (
                   <label key={id} className="send-row">
                     <span className="send-name" title={UNITS[id].name}>
-                      {UNITS[id].icon} {UNITS[id].name}
+                      <Icon name={UNITS[id].icon} /> {UNITS[id].name}
                     </span>
                     <input
                       type="number"
@@ -601,7 +564,7 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
             <label className="hero-toggle" title={lead.ok ? 'Might adds attack, Cunning adds loot' : lead.reason}>
               <input type="checkbox" checked={hero} disabled={!lead.ok} onChange={(e) => setWithHero(e.target.checked)} />
               <span>
-                👑 {game.warlord.name} leads{' '}
+                <Icon name="hero" /> {game.warlord.name} leads{' '}
                 {lead.ok ? (
                   battleMission ? (
                     <span className="muted small">
@@ -617,9 +580,9 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
             </label>
           )}
           <div className="send-summary">
-            {battleMission && <span title="Total attack">⚔️ {attackStrength(clamped)}</span>}
-            {battleMission && <span title="Carry capacity">🎒 {carryCapacity(clamped)}</span>}
-            <span title="Travel time">⏱ {count > 0 || hero ? `${check.travel} turn${check.travel > 1 ? 's' : ''} · day ${game.turn + check.travel}` : '—'}</span>
+            {battleMission && <span title="Total attack"><Icon name="attack" /> {attackStrength(clamped)}</span>}
+            {battleMission && <span title="Carry capacity"><Icon name="carry" /> {carryCapacity(clamped)}</span>}
+            <span title="Travel time">⏱ {count > 0 || hero ? `${check.travel} day${check.travel > 1 ? 's' : ''} · day ${game.turn + check.travel}` : '—'}</span>
           </div>
           {!battleMission && (
             <>
@@ -644,7 +607,7 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
             <section className="panel war-forecast">
               <h3>Forecast</h3>
               <PredictionPanel prediction={prediction} estimate={estimate} totalTroops={count} nobles={mission === 'assault' ? clamped.noble : 0} loyalty={loyalty} />
-              {advice && <p className="advice">🧙 Advisor: {advice}</p>}
+              {advice && <p className="advice"><Icon name="info" /> Advisor: {advice}</p>}
               <div className="send-actions bottom">
                 <button onClick={askAdvisor} disabled={count === 0} title="Fill in the plan the Advisor thinks best, with what you know">
                   Ask Advisor
@@ -695,11 +658,11 @@ function ArmiesPanel({ game }: { game: GameState }) {
           return (
             <li key={m.id} onClick={() => target && selectTile({ x: target.x, y: target.y })} className="clickable">
               <span className="mv-what">
-                {movementLabel(m)} {target?.name}
-                {m.warlord && <span title={game.warlord.name}> 👑</span>}
+                <Icon name={movementIcon(m)} /> {movementLabel(m)} {target?.name}
+                {m.warlord && <span title={game.warlord.name}> <Icon name="hero" /></span>}
               </span>
-              {m.merchants ? <span className="muted">{m.merchants} 🐪</span> : <UnitList units={m.troops} />}
-              <span className="muted">day {m.arriveTurn}</span>
+              {m.merchants ? <span className="muted">{m.merchants} <Icon name="trade" /></span> : <UnitList units={m.troops} />}
+              <Eta days={m.arriveTurn - game.turn} total={m.arriveTurn - m.departTurn} />
             </li>
           );
         })}
@@ -731,7 +694,7 @@ function OasisPanel({ game, home, oasis, onAct }: { game: GameState; home: Villa
       <p className="small">
         Holding it gives a village within {OASIS_RANGE} tiles{' '}
         <strong>
-          +{o.bonus * 100}% {res.icon} {res.name}
+          +{o.bonus * 100}% <Icon name={res.icon} /> {res.name}
         </strong>
         .
       </p>

@@ -14,7 +14,8 @@ import { resolveArrivals } from './movement';
 import { createRng } from './rng';
 import type { GameEvent, GameState, Village } from './types';
 import { netProduction, storageCaps } from './village';
-import { reveal, VILLAGE_SIGHT } from './world';
+import { advanceResearch } from './research';
+import { updateChronicle } from './chronicle';
 
 export const MAX_LOG = 200;
 export const MAX_REPORTS = 100;
@@ -44,6 +45,7 @@ export function resolveTurn(state: GameState): void {
     advanceTraining(v, turn, log, (b) => trainingSpeed(state, v.owner, b));
   }
 
+  advanceResearch(state, events);
   resolveArrivals(state, rng, events);
   checkFallen(state, events);
   if (state.outcome) {
@@ -69,8 +71,8 @@ export function resolveTurn(state: GameState): void {
     v.exchangeUsed = 0;
   }
 
-  for (const v of villages) if (v.owner === 'player') reveal(state.world, v.x, v.y, VILLAGE_SIGHT);
   checkVictory(state, events);
+  updateChronicle(state, turn, events);
 
   state.rngState = rng.state;
   state.turn = turn + 1;

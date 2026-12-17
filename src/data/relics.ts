@@ -16,11 +16,11 @@ export interface RelicDef {
 }
 
 export const RELICS: Record<RelicId, RelicDef> = {
-  crown: { id: 'crown', name: 'Iron Crown', icon: '👑', shrine: 'Crown Abbey', effect: '+10% production in all your villages' },
-  horn: { id: 'horn', name: 'War Horn', icon: '📯', shrine: 'Hunters’ Chapel', effect: '+10% attack for all your armies' },
-  seal: { id: 'seal', name: 'Royal Seal', icon: '🗿', shrine: 'Stone Chapel', effect: '+15% defense in all your villages' },
-  loom: { id: 'loom', name: 'Golden Loom', icon: '🧶', shrine: 'Weavers’ Abbey', effect: 'All your troops train 20% faster' },
-  antlers: { id: 'antlers', name: 'Oak Throne', icon: '🪑', shrine: 'Old Oak Grove', effect: 'Your Nobles sway loyalty 30% more' },
+  crown: { id: 'crown', name: 'Iron Crown', icon: 'crown', shrine: 'Crown Abbey', effect: '+10% production in all your villages' },
+  horn: { id: 'horn', name: 'War Horn', icon: 'horn', shrine: 'Hunters’ Chapel', effect: '+10% attack for all your armies' },
+  seal: { id: 'seal', name: 'Royal Seal', icon: 'seal', shrine: 'Stone Chapel', effect: '+15% defense in all your villages' },
+  loom: { id: 'loom', name: 'Golden Loom', icon: 'loom', shrine: 'Weavers’ Abbey', effect: 'All your troops train 20% faster' },
+  antlers: { id: 'antlers', name: 'Oak Throne', icon: 'throne', shrine: 'Old Oak Grove', effect: 'Your Nobles sway loyalty 30% more' },
 };
 
 /** Relics needed for a relic victory. */
@@ -28,7 +28,7 @@ export const RELICS_TO_WIN = 3;
 /** Turns the relics must be held without a break. */
 export const RELIC_HOLD_TURNS = 20;
 /** A tribe whose villages hold this share of all people in the land wins by dominion. */
-export const DOMINION_SHARE = 0.5;
+export const DOMINION_SHARE = 0.25;
 /** No dominion victory before this many people live in your villages (it would be too early to mean much). */
 export const DOMINION_MIN_POP = 600;
 
@@ -39,7 +39,7 @@ export const SHRINE_GROWTH = 1.03;
 export const SHRINE_GROWTH_EVERY = 10;
 export const SHRINE_WALL = 5;
 /** Shrines are this far from home (and at least SHRINE_RIVAL_GAP from every rival capital). */
-export const SHRINE_DISTANCE: [min: number, max: number] = [9, 15];
+export const SHRINE_DISTANCE: [min: number, max: number] = [12, 22];
 export const SHRINE_RIVAL_GAP = 7;
 /** Guardians come back slower than camp garrisons. */
 export const SHRINE_REGEN = 0.04;

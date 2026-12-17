@@ -1,3 +1,4 @@
+import { seasonTravel } from '../data/seasons';
 import { watchtowerWarning } from '../data/buildings';
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, UNIT_IDS } from '../data/units';
@@ -58,7 +59,7 @@ export function barbarianTurn(state: GameState, rng: Rng): void {
       troops,
       loot: zeroResources(),
       departTurn: state.turn + 1,
-      arriveTurn: state.turn + 1 + travelTurns(distance(camp, target), armySpeed(troops)),
+      arriveTurn: state.turn + 1 + travelTurns(distance(camp, target), armySpeed(troops)) + seasonTravel(state.turn + 1),
     });
     camp.barbarian.grudge *= 0.5;
     return;

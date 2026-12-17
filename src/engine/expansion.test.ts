@@ -37,7 +37,7 @@ function richGame(troops: Partial<UnitCounts> = {}): GameState {
 const nearestCamp = (s: GameState): Village =>
   s.villageOrder
     .map((id) => s.villages[id])
-    .filter((v) => v.owner === 'barbarian' && isExplored(s.world, v.x, v.y))
+    .filter((v) => v.owner === 'barbarian' && !v.oasis && !v.relic && isExplored(s.world, v.x, v.y))
     .sort((a, b) => distance(a, s.villages.v1) - distance(b, s.villages.v1))[0];
 const travelOf = (s: GameState, to: Village, speed: number) => travelTurns(distance(s.villages.v1, to), speed);
 
@@ -160,6 +160,7 @@ describe('several villages', () => {
 
   it('goods that do not fit come back with the merchants', () => {
     let s = richGame();
+    s.turn = 31; // summer: no seasonal change to wood
     const second = withSecondVillage(s);
     const cap = storageCaps(second).timber;
     second.resources = { timber: cap - 100, clay: 0, ore: 0, grain: 0 };

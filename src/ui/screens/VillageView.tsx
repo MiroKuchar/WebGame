@@ -1,19 +1,7 @@
-import { useState } from 'react';
-import {
-  BUILDINGS,
-  EXCHANGE_PER_LEVEL,
-  EXCHANGE_RATE,
-  expansionSlots,
-  hallSpeedFactor,
-  MERCHANT_CAPACITY,
-  merchantsFor,
-  storageCapacity,
-  wallBonus,
-  watchtowerWarning,
-} from '../../data/buildings';
-import { fieldOutput } from '../../data/fields';
+import { useEffect, useState } from 'react';
+import { BUILDING_IDS, BUILDINGS, EXCHANGE_RATE, MERCHANT_CAPACITY, merchantsFor, wallBonus } from '../../data/buildings';
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type ResourceKey, type Resources } from '../../data/resources';
-import { TRAINING_BUILDINGS, trainingPointsPerTurn, UNIT_IDS, UNITS, type TrainingBuilding, type UnitId } from '../../data/units';
+import { TRAINING_BUILDINGS, UNIT_IDS, UNITS, type TrainingBuilding, type UnitId } from '../../data/units';
 import { DOCTRINE_IDS, DOCTRINES } from '../../data/tactics';
 import { checkTrain, totalExpansionSlots, totalUnits, trainingTurnsLeft, unitsUpkeep, usedExpansionSlots } from '../../engine/army';
 import { checkExchange, checkSendResources, exchangeLeft, exchangeReturn, merchantsAvailable, merchantsNeeded } from '../../engine/market';
@@ -22,23 +10,41 @@ import { trainingSpeed, unitCost } from '../../engine/realm';
 import { guardBonus, warlordAt } from '../../engine/warlord';
 import { describeStrength } from '../../engine/barbarians';
 import { ownerName } from '../../engine/diplomacy';
-import { builders, checkUpgrade, currentLevel, isBuilding, targetName } from '../../engine/construction';
+import { builders, checkUpgrade, currentLevel, isBuilding, pendingLevel, targetName } from '../../engine/construction';
 import type { ConstructionTarget, GameState, Village } from '../../engine/types';
+import type { BuildingId } from '../../data/buildings';
 import { netProduction, playerVillages, popPerLevel, population, storageCaps } from '../../engine/village';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Cost } from '../components/Cost';
 import { GuideBanner } from '../components/GuidePanel';
+import { effectAt } from '../effects';
+import { Help } from '../components/Help';
 import { Pager } from '../components/Pager';
 import { UnitList } from '../components/Units';
-import { VillageScene } from '../components/VillageScene';
+import { VillageScene } from '../village/VillageScene';
 import { useFit, usePaged } from '../hooks/useFit';
-import { movementLabel } from '../format';
+import { movementIcon, movementLabel } from '../format';
+import { Medallion, UnitStats } from '../kit/Kit';
+import { Icon } from '../icons/Icon';
+import { Eta } from '../components/Eta';
+import { checkResearch, RESEARCHABLE, researchLevel, researchOf, smithyLevel } from '../../engine/research';
+import { RESEARCH_MAX, RESEARCH_STEP, researchCap, researchFactor } from '../../data/research';
 
 type SideTab = 'selected' | 'troops' | 'queue' | 'log';
 
 export function VillageView({ village }: { village: Village }) {
   const [selected, setSelected] = useState<ConstructionTarget>({ type: 'building', id: 'hall' });
   const [tab, setTab] = useState<SideTab>('selected');
+  const [names, setNames] = useState(false);
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'l') return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+      setNames((n) => !n);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const game = useGameState();
   const incoming = game.movements.filter((m) => m.toId === village.id && m.spotted && m.homeId !== village.id && m.kind !== 'return').length;
   const queued = village.queue.length + TRAINING_BUILDINGS.reduce((s, b) => s + village.training[b].length, 0);
@@ -52,7 +58,7 @@ export function VillageView({ village }: { village: Village }) {
     { id: 'selected', label: targetName(village, selected) },
     { id: 'troops', label: 'Troops', badge: incoming || undefined, warn: incoming > 0 },
     { id: 'queue', label: 'Queue', badge: queued || undefined },
-    { id: 'log', label: 'Chronicle' },
+    { id: 'log', label: 'Log' },
   ];
 
   return (
@@ -60,7 +66,10 @@ export function VillageView({ village }: { village: Village }) {
       <div className="scene-col">
         <GuideBanner />
         <div className="scene-wrap">
-          <VillageScene game={game} village={village} selected={selected} onSelect={select} />
+          <VillageScene game={game} village={village} selected={selected} onSelect={select} showNames={names} />
+          <button className={names ? 'scene-toggle on' : 'scene-toggle'} onClick={() => setNames(!names)} title="Show every name (L)">
+            Names
+          </button>
         </div>
       </div>
       <aside className="panel side-tabs">
@@ -73,7 +82,7 @@ export function VillageView({ village }: { village: Village }) {
           ))}
         </nav>
         <div className="side-body">
-          {tab === 'selected' && <SelectedPanel game={game} village={village} target={selected} />}
+          {tab === 'selected' && <SelectedPanel game={game} village={village} target={selected} onSelect={select} />}
           {tab === 'troops' && <TroopsPanel game={game} village={village} />}
           {tab === 'queue' && <QueuePanel game={game} village={village} />}
           {tab === 'log' && <EventLog villageId={village.id} />}
@@ -83,44 +92,64 @@ export function VillageView({ village }: { village: Village }) {
   );
 }
 
-/** What a field or building does at a given level. */
-function effectAt(target: ConstructionTarget, level: number): string {
-  if (target.type === 'field') {
-    return `${fieldOutput(target.kind, level)} ${RESOURCE_INFO[target.kind].name.toLowerCase()} per turn`;
-  }
-  switch (target.id) {
-    case 'hall':
-      return `Building ${Math.round((1 - hallSpeedFactor(level)) * 100)}% faster · ${level >= 10 ? 3 : 2} builders · ${oasisSlots(level)} oasis slot${oasisSlots(level) === 1 ? '' : 's'}`;
-    case 'warehouse':
-      return `Stores ${storageCapacity(level)} wood, clay and iron`;
-    case 'granary':
-      return `Stores ${storageCapacity(level)} grain`;
-    case 'wall':
-      return level === 0 ? 'No wall' : `Defenders +${Math.round((wallBonus(level) - 1) * 100)}%`;
-    case 'watchtower':
-      return level === 0 ? 'No warning: attacks arrive unseen' : `Spots attacks ${watchtowerWarning(level)} turn${watchtowerWarning(level) > 1 ? 's' : ''} ahead`;
-    case 'barracks':
-    case 'stable':
-    case 'workshop':
-      return level === 0 ? 'Not built' : `${trainingPointsPerTurn(level)} training points per turn`;
-    case 'market':
-      return level === 0 ? 'No merchants' : `${merchantsFor(level)} merchants · trade up to ${level * EXCHANGE_PER_LEVEL} a turn`;
-    case 'lodge':
-      return level === 0 ? 'Not built' : `${expansionSlots(level)} Noble slot${expansionSlots(level) > 1 ? 's' : ''} · ${trainingPointsPerTurn(level)} training points per turn`;
-  }
-}
-
 const TRAINS: Partial<Record<string, TrainingBuilding>> = { barracks: 'barracks', stable: 'stable', workshop: 'workshop', lodge: 'lodge' };
 
-function SelectedPanel({ game, village, target }: { game: GameState; village: Village; target: ConstructionTarget }) {
+function SelectedPanel({ game, village, target, onSelect }: { game: GameState; village: Village; target: ConstructionTarget; onSelect: (t: ConstructionTarget) => void }) {
   const trains = target.type === 'building' ? TRAINS[target.id] : undefined;
+  const isHall = target.type === 'building' && target.id === 'hall';
+  const isMarket = target.type === 'building' && target.id === 'market';
+  const isSmithy = target.type === 'building' && target.id === 'smithy';
   return (
     <div className="selected-panel">
       <Details game={game} village={village} target={target} />
       {trains && <TrainPanel game={game} village={village} building={trains} />}
-      {target.type === 'building' && target.id === 'market' && <MarketPanel game={game} village={village} />}
-      {!trains && !(target.type === 'building' && target.id === 'market') && <Overview game={game} village={village} />}
+      {isMarket && <MarketPanel game={game} village={village} />}
+      {isHall && <BuildList game={game} village={village} onSelect={onSelect} />}
+      {isSmithy && <ResearchPanel game={game} village={village} />}
+      {!trains && !isMarket && !isHall && !isSmithy && <Overview game={game} village={village} />}
     </div>
+  );
+}
+
+/** Every building of the village: its level, or what it still needs. New buildings start here. */
+function BuildList({ game, village, onSelect }: { game: GameState; village: Village; onSelect: (t: ConstructionTarget) => void }) {
+  const [ref, rows] = useFit<HTMLUListElement>(34, 3);
+  const ids = BUILDING_IDS.filter((id) => id !== 'hall');
+  const paged = usePaged(ids, rows);
+  return (
+    <section className="build-list">
+      <h3>Buildings</h3>
+      <ul ref={ref}>
+        {paged.items.map((id) => {
+          const target: ConstructionTarget = { type: 'building', id };
+          const level = village.buildings[id];
+          const check = checkUpgrade(game, village, target);
+          const req = BUILDINGS[id].requires ?? {};
+          const missing = (Object.keys(req) as BuildingId[]).filter((b) => village.buildings[b] < (req[b] ?? 0));
+          const busy = pendingLevel(village, target) > level;
+          return (
+            <li key={id} className={level === 0 && missing.length ? 'locked' : ''}>
+              <button className="build-row" onClick={() => onSelect(target)}>
+                <Icon name={id} size="1.4rem" />
+                <span className="build-name">{BUILDINGS[id].name}</span>
+                <span className="build-state">
+                  {busy ? (
+                    <span className="good">building…</span>
+                  ) : level > 0 ? (
+                    <span className="level-pill">Lv {level}</span>
+                  ) : missing.length ? (
+                    <span className="muted small">needs {missing.map((b) => `${BUILDINGS[b].name} ${req[b]}`).join(', ')}</span>
+                  ) : (
+                    <span className={check.ok ? 'good small' : 'muted small'}>can be built</span>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <Pager {...paged} />
+    </section>
   );
 }
 
@@ -132,11 +161,11 @@ function Overview({ game, village }: { game: GameState; village: Village }) {
     <section className="overview">
       <h3>{village.name} at a glance</h3>
       <div className="kv">
-        <span className="muted">Each turn</span>
+        <span className="muted">Each day</span>
         <span className="cost">
           {RESOURCE_KEYS.map((k) => (
             <span key={k} className={net[k] < 0 ? 'cost-item short' : 'cost-item'} title={RESOURCE_INFO[k].name}>
-              {RESOURCE_INFO[k].icon} {net[k] >= 0 ? '+' : ''}
+              <Icon name={RESOURCE_INFO[k].icon} /> {net[k] >= 0 ? '+' : ''}
               {net[k]}
             </span>
           ))}
@@ -172,18 +201,29 @@ function Details({ game, village, target }: { game: GameState; village: Village;
 
   return (
     <section className="details">
-      <h3>
-        {target.type === 'field' && `${RESOURCE_INFO[target.kind].icon} `}
-        {targetName(village, target)} <span className="muted">level {level}</span>
-      </h3>
-      {def && <p className="muted small">{def.description}</p>}
-      <div className="effect-grid">
-        <span className="muted">Now</span>
-        <span>{effectAt(target, level)}</span>
+      <div className="details-head">
+        <Medallion icon={target.type === 'field' ? RESOURCE_INFO[target.kind].icon : target.id} size="lg" />
+        <div className="details-title">
+          <h2>
+            {targetName(village, target)}
+            <Help to={target.type === 'field' ? `field:${target.kind}` : `building:${target.id}`} />
+          </h2>
+          <span className={level > 0 ? 'level-pill' : 'level-pill none'}>{level > 0 ? `Level ${level}` : 'Not built'}</span>
+          {def && <p className="muted small clamp2">{def.description}</p>}
+        </div>
+      </div>
+      <div className="effect-compare">
+        <div>
+          <span className="effect-label">Now</span>
+          <span className="effect-value">{effectAt(target, level)}</span>
+        </div>
         {!isMax && (
           <>
-            <span className="muted">Level {check.toLevel}</span>
-            <span>{effectAt(target, check.toLevel)}</span>
+            <Icon name="forward" className="effect-arrow" />
+            <div className="next">
+              <span className="effect-label">Level {check.toLevel}</span>
+              <span className="effect-value">{effectAt(target, check.toLevel)}</span>
+            </div>
           </>
         )}
       </div>
@@ -193,7 +233,7 @@ function Details({ game, village, target }: { game: GameState; village: Village;
         <div className="upgrade-box">
           <Cost cost={check.cost} have={village.resources} />
           <span className="muted small">
-            ⏱ {check.turns} turn{check.turns > 1 ? 's' : ''} · 👥 +{popPerLevel(target)}
+            <Icon name="hourglass" /> <Eta days={check.turns} /> · <Icon name="population" /> +{popPerLevel(target)}
           </span>
           <button className="primary" disabled={!check.ok} onClick={upgrade}>
             {level === 0 && check.toLevel === 1 ? 'Build' : `Upgrade to ${check.toLevel}`}
@@ -224,7 +264,7 @@ function TrainPanel({ game, village, building }: { game: GameState; village: Vil
         )}
         {queue.length > 0 && (
           <span className="muted small">
-            {queue.reduce((s, t) => s + t.remaining, 0)} in training · {turnsLeft} turn{turnsLeft === 1 ? '' : 's'}
+            {queue.reduce((s, t) => s + t.remaining, 0)} in training · <Eta days={turnsLeft} />
           </span>
         )}
       </div>
@@ -237,13 +277,13 @@ function TrainPanel({ game, village, building }: { game: GameState; village: Vil
           const locked = village.buildings[building] < def.buildingLevel;
           return (
             <div key={id} className={locked ? 'train-row locked' : 'train-row'} title={def.description}>
+              <Medallion icon={def.icon} size="sm" />
               <span className="train-name">
-                {def.icon} {def.name}
-                {village.troops[id] > 0 && <span className="muted"> ×{village.troops[id]}</span>}
+                {def.name}
+                <Help to={`unit:${id}`} />
+                {village.troops[id] > 0 && <span className="owned"> ×{village.troops[id]}</span>}
               </span>
-              <span className="muted small stats" title="Attack · defense vs infantry / cavalry / archers · speed · carry · grain upkeep">
-                ⚔️{def.attack} 🛡️{def.defInf}/{def.defCav}/{def.defArch} 👣{def.speed} 🎒{def.carry} 🌾{def.upkeep}
-              </span>
+              <UnitStats id={id} compact />
               {locked ? (
                 <span className="reason small train-ctrl">Needs {BUILDINGS[building].name} level {def.buildingLevel}</span>
               ) : (
@@ -277,6 +317,76 @@ function TrainPanel({ game, village, building }: { game: GameState; village: Vil
   );
 }
 
+/** The Smithy: research one soldier at a time, for the whole tribe. */
+function ResearchPanel({ game, village }: { game: GameState; village: Village }) {
+  const dispatch = useGame((s) => s.dispatch);
+  const job = researchOf(game, 'player').job;
+  const smithy = smithyLevel(game, 'player');
+  const [ref, rows] = useFit<HTMLDivElement>(58, 2);
+  const paged = usePaged(RESEARCHABLE as UnitId[], rows);
+  return (
+    <section className="train">
+      <div className="row-between">
+        <h3>
+          Research <Help to="topic:research" />
+        </h3>
+        <span className="muted small">
+          Up to level {researchCap(smithy)} · +{RESEARCH_STEP * 100}% per level
+        </span>
+      </div>
+      {job && (
+        <div className="research-job">
+          <Medallion icon={UNITS[job.unit].icon} size="sm" />
+          <span>
+            <b>{UNITS[job.unit].plural}</b> → level {job.toLevel}
+          </span>
+          <Eta days={job.daysLeft} total={job.totalDays} />
+          <button className="ghost small-btn" onClick={() => dispatch({ type: 'cancelResearch' })} title="Cancel and get everything back">
+            Cancel
+          </button>
+        </div>
+      )}
+      {smithy === 0 && <p className="muted small">Build the {BUILDINGS.smithy.name} first.</p>}
+      <div className="train-list" ref={ref}>
+        {paged.items.map((id) => {
+          const def = UNITS[id];
+          const level = researchLevel(game, 'player', id);
+          const check = checkResearch(game, village.id, id);
+          const maxed = level >= RESEARCH_MAX;
+          return (
+            <div key={id} className="train-row research-row" title={def.description}>
+              <Medallion icon={def.icon} size="sm" />
+              <span className="train-name">
+                {def.name}
+                <span className="research-pips" aria-label={`Research level ${level} of ${RESEARCH_MAX}`}>
+                  {Array.from({ length: RESEARCH_MAX }, (_, i) => (
+                    <i key={i} className={i < level ? 'on' : job?.unit === id && i === level ? 'busy' : ''} />
+                  ))}
+                </span>
+              </span>
+              <span className="muted small">{maxed ? 'Fully researched' : `+${Math.round((researchFactor(level + 1) - 1) * 100)}% · ${check.days} days`}</span>
+              {!maxed && (
+                <span className="train-ctrl">
+                  <Cost cost={check.cost} have={village.resources} />
+                  <button
+                    className="primary small-btn"
+                    disabled={!check.ok}
+                    title={check.ok ? '' : check.reason}
+                    onClick={() => dispatch({ type: 'research', villageId: village.id, unitId: id })}
+                  >
+                    Research
+                  </button>
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <Pager {...paged} />
+    </section>
+  );
+}
+
 function MarketPanel({ game, village }: { game: GameState; village: Village }) {
   const dispatch = useGame((s) => s.dispatch);
   const others = playerVillages(game).filter((v) => v.id !== village.id);
@@ -294,7 +404,7 @@ function MarketPanel({ game, village }: { game: GameState; village: Village }) {
     <select value={value} aria-label={label} onChange={(e) => set(e.target.value as ResourceKey)}>
       {RESOURCE_KEYS.map((k) => (
         <option key={k} value={k}>
-          {RESOURCE_INFO[k].icon} {RESOURCE_INFO[k].name}
+          {RESOURCE_INFO[k].name}
         </option>
       ))}
     </select>
@@ -303,7 +413,7 @@ function MarketPanel({ game, village }: { game: GameState; village: Village }) {
   return (
     <section className="market">
       <h3>
-        Trade <span className="muted small">{Math.round(EXCHANGE_RATE * 100)}% back · {exchangeLeft(village)} left this turn</span>
+        Trade <span className="muted small">{Math.round(EXCHANGE_RATE * 100)}% back · {exchangeLeft(village)} left today</span>
       </h3>
       <div className="exchange-row">
         <input type="number" min={1} value={amount} aria-label="Amount to trade" onChange={(e) => setAmount(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
@@ -342,7 +452,7 @@ function MarketPanel({ game, village }: { game: GameState; village: Village }) {
             </select>
             {RESOURCE_KEYS.map((k) => (
               <label key={k} title={`${RESOURCE_INFO[k].name}: room for ${target ? storageCaps(target)[k] - target.resources[k] : 0} there`}>
-                {RESOURCE_INFO[k].icon}
+                <Icon name={RESOURCE_INFO[k].icon} />
                 <input
                   type="number"
                   min={0}
@@ -354,7 +464,7 @@ function MarketPanel({ game, village }: { game: GameState; village: Village }) {
           </div>
           <div className="row-between">
             <span className="muted small">
-              {merchantsNeeded(goods)} merchant{merchantsNeeded(goods) === 1 ? '' : 's'} · {sendCheck?.travel ?? '?'} turn(s) · what does not fit comes back
+              {merchantsNeeded(goods)} merchant{merchantsNeeded(goods) === 1 ? '' : 's'} · {sendCheck?.travel ?? '?'} day(s) · what does not fit comes back
             </span>
             <button
               className="primary small-btn"
@@ -389,8 +499,8 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
         <div className="incoming">
           {incoming.slice(0, 3).map((m) => (
             <p key={m.id}>
-              ⚠ {attackerLabel(game, m.homeId)} <strong>{game.villages[m.homeId]?.name}</strong>:{' '}
-              {describeStrength(totalUnits(m.troops), village.buildings.watchtower)}, strikes when day {m.arriveTurn - 1} ends.
+              <Icon name="warning" /> {attackerLabel(game, m.homeId)} <strong>{game.villages[m.homeId]?.name}</strong>:{' '}
+              {describeStrength(totalUnits(m.troops), village.buildings.watchtower)}, strikes in <Eta days={m.arriveTurn - game.turn} />.
             </p>
           ))}
           {incoming.length > 3 && <p className="small">…and {incoming.length - 3} more.</p>}
@@ -400,12 +510,12 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
         <span className="muted">At home</span>
         <UnitList units={village.troops} />
         <span className="muted">Upkeep</span>
-        <span>🌾 {upkeep} a turn</span>
+        <span><Icon name="grain" /> {upkeep} a day</span>
         {warlordAt(game, village.id) && (
           <>
             <span className="muted">Hero</span>
             <span>
-              👑{' '}
+              <Icon name="hero" />{' '}
               <button className="link" onClick={() => setView('warlord')}>
                 {game.warlord.name}
               </button>{' '}
@@ -417,7 +527,9 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
         <OasesLine game={game} village={village} />
       </div>
 
-      <h3>Defensive doctrine</h3>
+      <h3>
+        Defensive doctrine <Help to={`doctrine:${village.doctrine}`} />
+      </h3>
       <div className="doctrine-grid">
         {DOCTRINE_IDS.map((d) => (
           <button
@@ -427,7 +539,8 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
             onClick={() => dispatch({ type: 'setDoctrine', villageId: village.id, doctrine: d })}
           >
             <span className="option-name">
-              {DOCTRINES[d].icon} {DOCTRINES[d].name}
+              <Icon name={DOCTRINES[d].icon} /> {DOCTRINES[d].name}
+              <Help to={`doctrine:${d}`} />
             </span>
             <span className="option-desc">{DOCTRINES[d].description}</span>
           </button>
@@ -446,10 +559,10 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
         {paged.items.map((m) => (
           <li key={m.id}>
             <span className="mv-what">
-              {movementLabel(m)} {game.villages[m.kind === 'return' ? m.fromId : m.toId]?.name}
+              <Icon name={movementIcon(m)} /> {movementLabel(m)} {game.villages[m.kind === 'return' ? m.fromId : m.toId]?.name}
             </span>
-            {m.merchants ? <span className="muted">{m.merchants} 🐪</span> : <UnitList units={m.troops} />}
-            <span className="muted">day {m.arriveTurn}</span>
+            {m.merchants ? <span className="muted">{m.merchants} <Icon name="trade" /></span> : <UnitList units={m.troops} />}
+            <Eta days={m.arriveTurn - game.turn} total={m.arriveTurn - m.departTurn} />
           </li>
         ))}
       </ul>
@@ -473,13 +586,13 @@ function QueuePanel({ game, village }: { game: GameState; village: Village }) {
             <span>
               {targetName(village, q.target)} → {q.toLevel}
             </span>
-            <span className="muted">{isBuilding(village, i) ? `${q.turnsLeft} turn${q.turnsLeft > 1 ? 's' : ''}` : 'waiting'}</span>
+            {isBuilding(village, i) ? <Eta days={q.turnsLeft} total={q.totalTurns} /> : <span className="muted">waiting</span>}
             <button
               className="ghost danger"
               title={isBuilding(village, i) ? 'Cancel (75% back)' : 'Cancel (all back)'}
               onClick={() => dispatch({ type: 'cancelQueueItem', villageId: village.id, index: i })}
             >
-              ✕
+              <Icon name="close" />
             </button>
           </li>
         ))}
@@ -490,15 +603,15 @@ function QueuePanel({ game, village }: { game: GameState; village: Village }) {
         {training.map(({ b, t, i }) => (
           <li key={`${b}-${i}`}>
             <span>
-              {UNITS[t.unitId].icon} {t.remaining} {UNITS[t.unitId].name}
+              <Icon name={UNITS[t.unitId].icon} /> {t.remaining} {UNITS[t.unitId].name}
             </span>
-            <span className="muted">{i === 0 ? `${trainingTurnsLeft(village, b, trainingSpeed(game, 'player', b))} turn(s)` : 'waiting'}</span>
+            {i === 0 ? <Eta days={trainingTurnsLeft(village, b, trainingSpeed(game, 'player', b))} /> : <span className="muted">waiting</span>}
             <button
               className="ghost danger"
               title="Cancel (untrained units are refunded)"
               onClick={() => dispatch({ type: 'cancelTraining', villageId: village.id, building: b, index: i })}
             >
-              ✕
+              <Icon name="close" />
             </button>
           </li>
         ))}
@@ -565,7 +678,7 @@ function OasesLine({ game, village }: { game: GameState; village: Village }) {
             >
               {o.name}
             </button>{' '}
-            +{o.oasis!.bonus * 100}% {RESOURCE_INFO[o.oasis!.kind].icon}
+            +{o.oasis!.bonus * 100}% <Icon name={RESOURCE_INFO[o.oasis!.kind].icon} />
           </span>
         ))}
       </span>

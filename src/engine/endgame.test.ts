@@ -83,8 +83,12 @@ describe('cultures', () => {
       expect(t.name.startsWith(CULTURES[t.culture].name + ' of ')).toBe(true);
       expect(CULTURES[t.culture].people).toContain(t.chieftain);
     }
-    // Rival tribes never share a culture.
-    expect(new Set(s.tribeOrder.map((id) => s.tribes[id].culture)).size).toBe(s.tribeOrder.length);
+    // Cultures are spread evenly: no culture leads another by more than one clan.
+    const counts = CULTURE_IDS.map((c) => s.tribeOrder.filter((id) => s.tribes[id].culture === c).length);
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+    // Every clan has its own colour and capital name.
+    expect(new Set(s.tribeOrder.map((id) => s.tribes[id].color)).size).toBe(s.tribeOrder.length);
+    expect(new Set(s.tribeOrder.map((id) => s.tribes[id].name)).size).toBe(s.tribeOrder.length);
   });
 
   it('every rival tribe has a culture', () => {
@@ -161,7 +165,7 @@ describe('victory and defeat', () => {
     expect(s.outcome).toMatchObject({ kind: 'relicLoss', by: t });
   });
 
-  it('dominion: half of all people in the land, once the realm is big enough', () => {
+  it('dominion: a large share of all people in the land, once the realm is big enough', () => {
     const s = newGame(7);
     const events: GameEvent[] = [];
     checkVictory(s, events);

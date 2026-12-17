@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CULTURE_IDS, CULTURES, type CultureId } from '../../data/cultures';
 import { DIFFICULTIES, DIFFICULTY_IDS, type Difficulty } from '../../data/tribes';
 import { isCompatible } from '../../store/persistence';
 import { useGame } from '../../store/gameStore';
 import { Emblem } from '../components/Emblem';
+import { Help } from '../components/Help';
+import { useWiki } from '../../wiki/store';
 import { ImportButton, SaveList } from '../components/SaveList';
+import { Icon } from '../icons/Icon';
 
 export function MainMenu() {
   const saves = useGame((s) => s.saves);
@@ -14,6 +17,15 @@ export function MainMenu() {
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [culture, setCulture] = useState<CultureId>('norse');
   const [ironman, setIronman] = useState(false);
+  const openWiki = useWiki((s) => s.openWiki);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
+      if (e.key.toLowerCase() === 'h' && !useWiki.getState().open) openWiki('topic:start');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openWiki]);
   const latest = saves.find(isCompatible);
 
   const start = () => {
@@ -29,6 +41,9 @@ export function MainMenu() {
           <h1>Emberwild</h1>
           <p className="tagline">Raise a village. Read your enemy. Strike where they are weak.</p>
         </div>
+        <button className="wiki-menu-button" onClick={() => openWiki('topic:start')} title="How everything works (H)">
+          <Icon name="wiki" /> Wiki
+        </button>
       </header>
 
       <div className="menu-body">
@@ -39,8 +54,11 @@ export function MainMenu() {
               const def = CULTURES[c];
               return (
                 <button key={c} className={culture === c ? 'culture-card selected' : 'culture-card'} onClick={() => setCulture(c)}>
-                  <span className="culture-icon">{def.icon}</span>
-                  <strong>{def.name}</strong>
+                  <span className="culture-icon"><Icon name={def.icon} /></span>
+                  <strong>
+                    {def.name}
+                    <Help to={`culture:${c}`} label={`About the ${def.name}`} />
+                  </strong>
                   <span className="muted small">{def.tagline}</span>
                   <ul>
                     {def.perks.map((p) => (
@@ -60,7 +78,7 @@ export function MainMenu() {
               ))}
             </div>
             <label className="check" title="One save, written after every action. No loading back; a lost game is gone.">
-              <input type="checkbox" checked={ironman} onChange={(e) => setIronman(e.target.checked)} /> ⚔️ Ironman
+              <input type="checkbox" checked={ironman} onChange={(e) => setIronman(e.target.checked)} /> <Icon name="assault" /> Ironman
             </label>
             <input
               className="seed"
@@ -78,7 +96,7 @@ export function MainMenu() {
             {ironman ? 'Ironman: the game saves itself after every move, and a lost game is erased.' : ''}
           </p>
           <p className="muted small goal-line">
-            Win by holding 3 of the 5 relics for 20 days, or by gathering half of all people in the land under your banner.
+            Win by holding 3 of the 5 relics for 20 days, or by gathering a quarter of all people in the land under your banner.
           </p>
         </section>
 

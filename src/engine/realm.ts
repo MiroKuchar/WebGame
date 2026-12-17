@@ -2,10 +2,11 @@ import type { BuildingId } from '../data/buildings';
 import { CULTURES, type CultureDef } from '../data/cultures';
 import type { Resources } from '../data/resources';
 import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_TURNS, RELIC_IDS, RELICS_TO_WIN, type RelicId } from '../data/relics';
-import { UNITS, type TrainingBuilding, type UnitClass, type UnitId } from '../data/units';
+import { UNIT_IDS, UNITS, type TrainingBuilding, type UnitClass, type UnitId } from '../data/units';
 import type { BattleEffects } from './combat/modifiers';
 import { aliveTribes, ownerName, villagesOf } from './diplomacy';
 import type { GameEvent, GameState, Owner, Village } from './types';
+import { researchMods } from './research';
 import { population } from './village';
 
 // ---------- cultures ----------
@@ -76,6 +77,9 @@ export interface RealmMods {
   envoy: number;
   /** Multiplies what the attackers carry home. */
   carry: number;
+  /** Smithy research: attack per attacking unit, defense per defending unit. */
+  attUnit: Partial<Record<UnitId, number>>;
+  defUnit: Partial<Record<UnitId, number>>;
 }
 
 /** What the two sides' cultures alone add to a battle (no relics). Also used by the balance backtest. */
@@ -89,6 +93,8 @@ export function cultureMods(a: CultureDef | null, d: CultureDef | null): RealmMo
     wallFactor: d?.wallStrength ?? 1,
     envoy: a?.noblePower ?? 1,
     carry: a?.carry ?? 1,
+    attUnit: {},
+    defUnit: {},
   };
 }
 
@@ -98,6 +104,8 @@ export function realmMods(state: GameState, attacker: Owner, defender: Village):
     att: holdsRelic(state, attacker, 'horn') ? 1.1 : 1,
     def: holdsRelic(state, defender.owner, 'seal') ? 1.15 : 1,
     envoy: envoyPower(state, attacker),
+    attUnit: researchMods(state, attacker),
+    defUnit: researchMods(state, defender.owner),
   };
 }
 
@@ -111,6 +119,10 @@ export function applyRealm(e: BattleEffects, r: RealmMods | undefined): void {
   e.all.attMounted *= r.attMounted;
   for (const [cls, f] of Object.entries(r.attClass)) e.all.attClass[cls as UnitClass] *= f ?? 1;
   for (const [cls, f] of Object.entries(r.defClass)) e.all.defClass[cls as UnitClass] *= f ?? 1;
+  for (const id of UNIT_IDS) {
+    e.all.attUnit[id] *= r.attUnit[id] ?? 1;
+    e.all.defUnit[id] *= r.defUnit[id] ?? 1;
+  }
 }
 
 // ---------- victory ----------
@@ -168,7 +180,7 @@ export function checkVictory(state: GameState, events: GameEvent[]): void {
   const { mine, total } = peopleShare(state, 'player');
   if (mine >= DOMINION_MIN_POP && total > 0 && mine / total >= DOMINION_SHARE) {
     state.outcome = { kind: 'dominion', turn: state.turn, by: 'player' };
-    events.push({ turn: state.turn, kind: 'conquest', text: `Half of all people in the land now live under your banner. Dominion is yours!` });
+    events.push({ turn: state.turn, kind: 'conquest', text: `${Math.round(DOMINION_SHARE * 100)}% of all people in the land now live under your banner. Dominion is yours!` });
   }
 }
 

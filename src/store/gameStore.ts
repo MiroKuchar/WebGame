@@ -7,7 +7,7 @@ import type { GameAction, GameState, VillageId } from '../engine/types';
 import { playerVillages } from '../engine/village';
 import { createSaveService, exportGame, importGame, type SaveMeta, type SlotId } from './persistence';
 
-export type View = 'village' | 'map' | 'reports' | 'tribes' | 'warlord';
+export type View = 'village' | 'map' | 'reports' | 'tribes' | 'warlord' | 'chronicle';
 
 export interface NewGameSettings {
   seed?: number;
@@ -206,4 +206,4 @@ export const useGameState = (): GameState => {
 };
 
 // Dev only: expose the store for debugging and browser tests (window.__emberwild.getState()).
-if (import.meta.env.DEV) (window as unknown as { __emberwild: typeof useGame }).__emberwild = useGame;
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as { __emberwild: typeof useGame }).__emberwild = useGame;

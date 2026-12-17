@@ -31,7 +31,7 @@ export interface CultureDef {
   wallCost: number;
   /** Multiplies what troops carry home. */
   carry: number;
-  /** Extra tiles per turn for mounted units. */
+  /** Extra tiles per day for mounted units. */
   mountedSpeed: number;
   /** Multiplies construction time. */
   buildTime: number;
@@ -68,7 +68,7 @@ export const CULTURES: Record<CultureId, CultureDef> = {
     id: 'norse',
     name: 'Norse',
     adjective: 'Norse',
-    icon: '⛵',
+    icon: 'ship',
     roof: '#7a4a2c',
     tagline: 'Raiders from the fjords. They strike hard and sail home heavy.',
     perks: ['Infantry +8% attack', 'Troops carry 20% more loot'],
@@ -84,7 +84,7 @@ export const CULTURES: Record<CultureId, CultureDef> = {
     id: 'slavs',
     name: 'Slavs',
     adjective: 'Slavic',
-    icon: '🌲',
+    icon: 'tree',
     roof: '#5d6b3a',
     tagline: 'Fortified gords in the deep forests. Slow to fall, quick to rebuild.',
     perks: ['Wall counts 30% higher', 'Wall costs 20% less'],
@@ -100,7 +100,7 @@ export const CULTURES: Record<CultureId, CultureDef> = {
     id: 'magyars',
     name: 'Magyars',
     adjective: 'Magyar',
-    icon: '🏹',
+    icon: 'mountedArcher',
     roof: '#8a6a2a',
     tagline: 'Horse archers of the great plain. Here today, gone tomorrow.',
     perks: ['Cavalry and mounted archers +6% attack', 'Mounted units ride 1 tile a day faster'],
@@ -116,7 +116,7 @@ export const CULTURES: Record<CultureId, CultureDef> = {
     id: 'franks',
     name: 'Franks',
     adjective: 'Frankish',
-    icon: '⚜️',
+    icon: 'fleur',
     roof: '#3d5a80',
     tagline: 'Builders and lawgivers. Their towns grow fast and their word carries weight.',
     perks: ['Construction 10% faster', 'Nobles sway loyalty 15% more'],
@@ -132,7 +132,7 @@ export const CULTURES: Record<CultureId, CultureDef> = {
     id: 'celts',
     name: 'Celts',
     adjective: 'Celtic',
-    icon: '🍀',
+    icon: 'knot',
     roof: '#2f6b5a',
     tagline: 'Hill clans who know every path. Nothing moves in their woods unseen.',
     perks: ['Scouts are twice as strong', 'Archers +10% defense'],

@@ -57,6 +57,8 @@ export interface PredictParams {
   leader?: LeaderBonus;
   /** Cultures and relics of both sides. */
   realm?: RealmMods;
+  /** Of each resource, what the target's Hiding Place keeps from raiders. */
+  hidden?: number;
 }
 
 function quantiles(values: number[]): Quantiles {
@@ -104,7 +106,7 @@ export function predictBattle(p: PredictParams, samples = DEFAULT_SAMPLES, seed 
     if (captured) captures++;
     let taken = 0;
     if (o.attackerWon && !captured) {
-      const l = takeLoot(d.resources, survivors, effects.lootFactor, effects.carryFactor);
+      const l = takeLoot(d.resources, survivors, effects.lootFactor, effects.carryFactor, p.hidden ?? 0);
       taken = RESOURCE_KEYS.reduce((s, k) => s + l[k], 0);
     }
     // Slain beasts leave hides and meat, as much as the survivors can still carry (as in the real battle).

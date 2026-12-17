@@ -4,7 +4,7 @@ import { attackKind, emptyUnits, UNIT_IDS, UNITS, type AttackKind, type UnitClas
 import { carryCapacity, totalUnits } from '../army';
 import type { Rng } from '../rng';
 import type { BattleMission, BattleResult, BattleRound } from '../types';
-import { neutralEffects, type BattleEffects, type Mods } from './modifiers';
+import { NEUTRAL_MODS, neutralEffects, type BattleEffects, type Mods } from './modifiers';
 
 /** Every village defends a little on its own (militia, terrain). Multiplied by the wall. */
 export const BASE_VILLAGE_DEFENSE = 10;
@@ -58,6 +58,8 @@ const combine = (a: Mods, b: Mods): Mods => ({
   attLoss: a.attLoss * b.attLoss,
   attClass: Object.fromEntries(Object.keys(a.attClass).map((k) => [k, a.attClass[k as UnitClass] * b.attClass[k as UnitClass]])) as Mods['attClass'],
   defClass: Object.fromEntries(Object.keys(a.defClass).map((k) => [k, a.defClass[k as UnitClass] * b.defClass[k as UnitClass]])) as Mods['defClass'],
+  attUnit: Object.fromEntries(UNIT_IDS.map((k) => [k, a.attUnit[k] * b.attUnit[k]])) as Mods['attUnit'],
+  defUnit: Object.fromEntries(UNIT_IDS.map((k) => [k, a.defUnit[k] * b.defUnit[k]])) as Mods['defUnit'],
 });
 
 type Parts = Record<AttackKind, number>;
@@ -68,7 +70,7 @@ export function attackParts(u: UnitCounts, mods: Mods): Parts {
   const out: Parts = { inf: 0, cav: 0, arch: 0 };
   for (const id of UNIT_IDS) {
     const def = UNITS[id];
-    out[attackKind(def.class)] += u[id] * def.attack * mods.attClass[def.class] * (def.mounted ? mods.attMounted : 1);
+    out[attackKind(def.class)] += u[id] * def.attack * mods.attClass[def.class] * mods.attUnit[id] * (def.mounted ? mods.attMounted : 1);
   }
   return { inf: out.inf * mods.att, cav: out.cav * mods.att, arch: out.arch * mods.att };
 }
@@ -78,13 +80,13 @@ export function attackParts(u: UnitCounts, mods: Mods): Parts {
  * weighted by how the attack is made up: against pure cavalry only defense against cavalry counts.
  */
 function unitDefense(defender: UnitCounts, attacker: UnitCounts, mods: Mods): number {
-  const p = attackParts(attacker, neutralEffects().all);
+  const p = attackParts(attacker, NEUTRAL_MODS);
   const total = sumParts(p);
   const w = total > 0 ? { inf: p.inf / total, cav: p.cav / total, arch: p.arch / total } : { inf: 1, cav: 0, arch: 0 };
   let d = 0;
   for (const id of UNIT_IDS) {
     const def = UNITS[id];
-    d += defender[id] * (def.defInf * w.inf + def.defCav * w.cav + def.defArch * w.arch) * mods.defClass[def.class];
+    d += defender[id] * (def.defInf * w.inf + def.defCav * w.cav + def.defArch * w.arch) * mods.defClass[def.class] * mods.defUnit[id];
   }
   return d * mods.def;
 }
@@ -100,7 +102,7 @@ export const catapultDamage = (catapults: number, level: number): number =>
 /** Defense power of a village (units + base, times the wall). Used for display, the AI and tests. */
 export function defensePower(defender: UnitCounts, attacker: UnitCounts, wallLevel: number): number {
   const wall = Math.max(0, wallLevel - ramDamage(attacker.ram, wallLevel));
-  return (BASE_VILLAGE_DEFENSE + unitDefense(defender, attacker, neutralEffects().all)) * wallBonus(wall);
+  return (BASE_VILLAGE_DEFENSE + unitDefense(defender, attacker, NEUTRAL_MODS)) * wallBonus(wall);
 }
 
 const mountedCount = (u: UnitCounts) => UNIT_IDS.reduce((s, id) => s + (UNITS[id].mounted ? u[id] : 0), 0);
@@ -204,9 +206,9 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
 }
 
 /** Takes as much as the survivors can carry, spread evenly over the four resources. */
-export function takeLoot(stock: Resources, survivors: UnitCounts, lootFactor = 1, carryFactor = 1): Resources {
+export function takeLoot(stock: Resources, survivors: UnitCounts, lootFactor = 1, carryFactor = 1, hidden = 0): Resources {
   const available = { ...stock };
-  for (const k of RESOURCE_KEYS) available[k] = Math.floor(stock[k] * lootFactor);
+  for (const k of RESOURCE_KEYS) available[k] = Math.floor(Math.max(0, stock[k] - hidden) * lootFactor);
   const loot = zeroResources();
   let capacity = Math.floor(carryCapacity(survivors) * carryFactor);
   for (let pass = 0; pass < 4 && capacity > 0; pass++) {

@@ -1,3 +1,4 @@
+import { seasonTravel } from '../data/seasons';
 import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, merchantsFor } from '../data/buildings';
 import { hasResources, mapResources, RESOURCE_KEYS, type ResourceKey, type Resources } from '../data/resources';
 import { emptyUnits } from '../data/units';
@@ -20,7 +21,7 @@ export function checkSendResources(state: GameState, fromId: VillageId, toId: Vi
   const from = state.villages[fromId];
   const to = state.villages[toId];
   const merchants = merchantsNeeded(r);
-  const travel = from && to ? travelTurns(distance(from, to), MERCHANT_SPEED) : 0;
+  const travel = from && to ? travelTurns(distance(from, to), MERCHANT_SPEED) + seasonTravel(state.turn) : 0;
   const fail = (reason: string) => ({ ok: false as const, reason, travel, merchants });
   if (!from || from.owner !== 'player') return fail('Unknown village');
   if (!to || to.owner !== 'player' || to.id === from.id) return fail('Merchants only travel between your own villages');
@@ -80,7 +81,7 @@ export function deliverGoods(state: GameState, m: Movement): [number, number] {
       troops: emptyUnits(),
       loot: leftover,
       departTurn: state.turn + 1,
-      arriveTurn: state.turn + 1 + travelTurns(distance(to, home), MERCHANT_SPEED),
+      arriveTurn: state.turn + 1 + travelTurns(distance(to, home), MERCHANT_SPEED) + seasonTravel(state.turn + 1),
     });
   }
   return [delivered, RESOURCE_KEYS.reduce((s, k) => s + leftover[k], 0)];
@@ -97,7 +98,7 @@ export function checkExchange(v: Village, give: ResourceKey, get: ResourceKey, a
   if (give === get) return { ok: false, reason: 'Choose two different resources' };
   if (!Number.isInteger(amount) || amount <= 0) return { ok: false, reason: 'Choose an amount' };
   if (amount > v.resources[give]) return { ok: false, reason: 'Not enough to trade' };
-  if (amount > exchangeLeft(v)) return { ok: false, reason: `Traders take at most ${exchangeLeft(v)} more this turn` };
+  if (amount > exchangeLeft(v)) return { ok: false, reason: `Traders take at most ${exchangeLeft(v)} more today` };
   return { ok: true };
 }
 

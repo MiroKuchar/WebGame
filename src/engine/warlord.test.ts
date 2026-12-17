@@ -266,7 +266,7 @@ describe('oases', () => {
 });
 
 describe('a Hero campaign (rivals present)', () => {
-  it('80 days of clearing oases: levels, talents, a claimed oasis, and the state stays consistent', () => {
+  it('120 days (through a winter) of clearing oases: levels, talents, a claimed oasis, and the state stays consistent', () => {
     let s = newGame(5);
     const home = s.villages[s.warlord.homeId];
     Object.assign(home.buildings, { hall: 5, barracks: 5, warehouse: 12, granary: 12, wall: 5 });
@@ -278,7 +278,7 @@ describe('a Hero campaign (rivals present)', () => {
         .sort((a, b) => distance(st.villages[st.warlord.homeId], a) - distance(st.villages[st.warlord.homeId], b));
     let sent = 0;
     let claimed = 0;
-    for (let day = 0; day < 80 && !s.outcome; day++) {
+    for (let day = 0; day < 120 && !s.outcome; day++) {
       const w = s.warlord;
       const at = s.villages[w.homeId];
       while (s.warlord.points > 0) s = run(s, { type: 'spendPoint', stat: 'might' });

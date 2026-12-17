@@ -3,10 +3,12 @@ import { TRAITS } from '../../data/traits';
 import { UNIT_IDS, UNITS } from '../../data/units';
 import { estimateLoyalty, intelFor } from '../../engine/intel';
 import type { GameState, Village } from '../../engine/types';
+import { Help } from './Help';
+import { Icon } from '../icons/Icon';
 
 const ago = (game: GameState, turn: number) => {
   const a = game.turn - turn;
-  return a === 0 ? 'this turn' : `${a} turn${a > 1 ? 's' : ''} ago`;
+  return a === 0 ? 'today' : `${a} day${a > 1 ? 's' : ''} ago`;
 };
 
 /** Everything the player knows about a village. */
@@ -18,7 +20,9 @@ export function IntelPanel({ game, village }: { game: GameState; village: Villag
 
   return (
     <div className="intel">
-      <h3>Intel</h3>
+      <h3>
+        Intel <Help to="topic:scouting" label="About scouting" />
+      </h3>
       {!t ? (
         <p className="muted">No scout has been here. Send Scouts to learn about the garrison.</p>
       ) : (
@@ -33,7 +37,7 @@ export function IntelPanel({ game, village }: { game: GameState; village: Villag
               <tr>
                 {UNIT_IDS.filter((u) => t.max[u] > 0).map((u) => (
                   <td key={u} title={UNITS[u].name}>
-                    {UNITS[u].icon} {t.min[u] === t.max[u] ? t.min[u] : `${t.min[u]}–${t.max[u]}`}
+                    <Icon name={UNITS[u].icon} /> {t.min[u] === t.max[u] ? t.min[u] : `${t.min[u]}–${t.max[u]}`}
                   </td>
                 ))}
                 {UNIT_IDS.every((u) => t.max[u] === 0) && <td className="muted">no troops</td>}
@@ -48,7 +52,7 @@ export function IntelPanel({ game, village }: { game: GameState; village: Villag
           <span className="cost">
             {RESOURCE_KEYS.map((k) => (
               <span key={k}>
-                {RESOURCE_INFO[k].icon} {Math.round(intel.resources!.amount[k])}
+                <Icon name={RESOURCE_INFO[k].icon} /> {Math.round(intel.resources!.amount[k])}
               </span>
             ))}
           </span>
@@ -58,12 +62,13 @@ export function IntelPanel({ game, village }: { game: GameState; village: Villag
       <div className="traits">
         {intel.traits.map((id) => (
           <span key={id} className={`trait ${TRAITS[id].kind}`} title={`${TRAITS[id].description} ${TRAITS[id].effect}`}>
-            {TRAITS[id].icon} {TRAITS[id].name}
+            <Icon name={TRAITS[id].icon} /> {TRAITS[id].name}
+            <Help to={`trait:${id}`} />
           </span>
         ))}
         {Array.from({ length: traitSlots }, (_, i) => (
           <span key={`u${i}`} className="trait unknown" title="6 surviving Scouts reveal every trait">
-            ❔ unknown
+            ? unknown
           </span>
         ))}
       </div>

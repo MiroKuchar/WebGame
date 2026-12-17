@@ -55,7 +55,8 @@ export function maxLevel(target: ConstructionTarget): number {
   return target.type === 'field' ? MAX_FIELD_LEVEL : BUILDINGS[target.id].maxLevel;
 }
 
-export function upgradeCost(_v: Village, target: ConstructionTarget, toLevel: number, factor = 1): Resources {
+/** Cost of a level, before culture discounts. Used by the game and by the wiki's level tables. */
+export function levelCost(target: ConstructionTarget, toLevel: number, factor = 1): Resources {
   const [base, growth] =
     target.type === 'field'
       ? [FIELD_BASE_COST[target.kind], FIELD_COST_GROWTH]
@@ -64,13 +65,19 @@ export function upgradeCost(_v: Village, target: ConstructionTarget, toLevel: nu
   return mapResources(base, (x) => roundTo5(x * mult));
 }
 
-export function upgradeTurns(v: Village, target: ConstructionTarget, toLevel: number, factor = 1): number {
+/** Turns a level takes with a given Main Building level, before culture bonuses. */
+export function levelTurns(target: ConstructionTarget, toLevel: number, hallLevel: number, factor = 1): number {
   const [base, growth] =
     target.type === 'field'
       ? [FIELD_BASE_TURNS, FIELD_TURN_GROWTH]
       : [BUILDINGS[target.id].baseTurns, BUILDINGS[target.id].turnGrowth];
-  return Math.max(1, Math.round(base * Math.pow(growth, toLevel - 1) * hallSpeedFactor(v.buildings.hall) * factor));
+  return Math.max(1, Math.round(base * Math.pow(growth, toLevel - 1) * hallSpeedFactor(hallLevel) * factor));
 }
+
+export const upgradeCost = (_v: Village, target: ConstructionTarget, toLevel: number, factor = 1): Resources => levelCost(target, toLevel, factor);
+
+export const upgradeTurns = (v: Village, target: ConstructionTarget, toLevel: number, factor = 1): number =>
+  levelTurns(target, toLevel, v.buildings.hall, factor);
 
 export type UpgradeCheck = {
   toLevel: number;
@@ -102,7 +109,7 @@ export function checkUpgrade(state: GameState, v: Village, target: ConstructionT
   if (!hasResources(v.resources, cost)) return fail('Not enough resources');
 
   const isGrainField = target.type === 'field' && target.kind === 'grain';
-  if (!isGrainField && netProduction(state, v).grain - popPerLevel(target) < 0) {
+  if (!isGrainField && netProduction(state, v, false).grain - popPerLevel(target) < 0) {
     return fail('Not enough grain to feed more people. Upgrade the Farm first');
   }
   return { ok: true, toLevel, cost, turns };

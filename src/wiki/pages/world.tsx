@@ -1,0 +1,316 @@
+import { CULTURE_IDS, CULTURES, type CultureId } from '../../data/cultures';
+import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_TURNS, RELIC_IDS, RELICS, RELICS_TO_WIN, SHRINE_GARRISON, SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_WALL, type RelicId } from '../../data/relics';
+import { DIFFICULTIES, DIFFICULTY_IDS, PERSONALITIES, PERSONALITY_IDS, type Difficulty, type Personality } from '../../data/tribes';
+import { describeUnits } from '../../engine/army';
+import {
+  HEAL_PER_TURN,
+  MIN_HEALTH_TO_LEAD,
+  POINTS_PER_LEVEL,
+  START_POINTS,
+  STAT_IDS,
+  STATS,
+  TALENT_IDS,
+  TALENT_LEVELS,
+  TALENTS,
+  WARLORD_SPEED,
+  xpToNext,
+  type TalentId,
+} from '../../data/warlord';
+import { relicHolder } from '../../engine/realm';
+import { ownerName } from '../../engine/diplomacy';
+import { pct } from '../format';
+import { Facts, InYourGame, L, Prose, Table, Tip } from '../parts';
+import type { WikiPage } from '../types';
+import { Icon } from '../../ui/icons/Icon';
+
+// ---------------------------------------------------------------- cultures
+
+const CULTURE_PLAY: Record<CultureId, string> = {
+  norse: 'Raid often with Axemen: the bonus works in every attack, and bigger hauls feed a faster economy.',
+  slavs: 'Build the Wall early and high. Rivals need far more Rams and men to break you, so you can grow in peace.',
+  magyars: 'Strike far and fast with Light Cavalry and Mounted Archers, and be home before anyone answers.',
+  franks: 'Out-build everyone and take villages with fewer Noble trips.',
+  celts: 'Know every target before you fight it: your Scouts win the scout clash, and archers hold your walls.',
+};
+
+function culturePage(id: CultureId): WikiPage {
+  const c = CULTURES[id];
+  return {
+    id: `culture:${id}`,
+    title: c.name,
+    icon: c.icon,
+    category: 'cultures',
+    summary: c.tagline,
+    keywords: ['culture', 'people', 'tribe', 'bonus', c.adjective],
+    sections: [
+      {
+        heading: 'Overview',
+        body: () => (
+          <>
+            <Facts items={[['Bonuses', <ul key="perks" className="plain">{c.perks.map((p) => <li key={p}>{p}</li>)}</ul>], ['Play', CULTURE_PLAY[id]], ['Villages', `${c.placeStart[0]}${c.placeEnd[0]}, ${c.placeStart[1]}${c.placeEnd[1]}, …`]]} />
+            <Prose>
+              <p>
+                All cultures train the same <L to="topic:units">units</L>. A culture's two bonuses are small by design: the{' '}
+                <L to="topic:balance">balance backtest</L> keeps each one worth about 3–6% of an army. Rival tribes have cultures too.
+              </p>
+            </Prose>
+            <InYourGame render={(g) => (g.culture === id ? `you play the ${c.name}.` : null)} />
+          </>
+        ),
+      },
+    ],
+  };
+}
+
+// ---------------------------------------------------------------- relics
+
+function relicPage(id: RelicId): WikiPage {
+  const r = RELICS[id];
+  return {
+    id: `relic:${id}`,
+    title: r.name,
+    icon: r.icon,
+    category: 'world',
+    summary: `${r.effect}. Kept at ${r.shrine}.`,
+    keywords: ['relic', 'shrine', 'victory', r.shrine],
+    sections: [
+      {
+        heading: 'Overview',
+        body: () => (
+          <>
+            <Facts items={[['Effect', `${r.effect}, while you hold it`], ['Shrine', r.shrine], ['Guarded by', describeUnits(SHRINE_GARRISON)], ['Wall', SHRINE_WALL]]} />
+            <Prose>
+              <p>
+                Take the shrine with an <L to="topic:plan">assault</L> and <L to="unit:noble">Nobles</L>: the relic belongs to whoever holds the village. Unclaimed guardians grow {Math.round((SHRINE_GROWTH - 1) * 100)}% every {SHRINE_GROWTH_EVERY} days.
+                Hold {RELICS_TO_WIN} relics for {RELIC_HOLD_TURNS} days to <L to="topic:victory">win</L>.
+              </p>
+            </Prose>
+            <InYourGame
+              render={(g) => {
+                const v = relicHolder(g, id);
+                return v ? `held by ${v.owner === 'player' ? 'you' : ownerName(g, v.owner)} (${v.name}).` : 'its shrine is still unclaimed, if you have found it.';
+              }}
+            />
+          </>
+        ),
+      },
+    ],
+  };
+}
+
+export const RELICS_TOPIC: WikiPage = {
+  id: 'topic:relics',
+  title: 'Relics and shrines',
+  icon: 'relic',
+  category: 'world',
+  summary: `Five relics in guarded shrines. Hold ${RELICS_TO_WIN} for ${RELIC_HOLD_TURNS} days to win.`,
+  keywords: ['relic', 'shrine', 'endgame'],
+  sections: [
+    {
+      heading: 'The relics',
+      body: () => (
+        <Prose>
+          <ul>
+            {RELIC_IDS.map((r) => (
+              <li key={r}>
+                <L to={`relic:${r}`}><Icon name={RELICS[r].icon} /> {RELICS[r].name}</L> at {RELICS[r].shrine}: {RELICS[r].effect}.
+              </li>
+            ))}
+          </ul>
+          <p>Shrines show as glowing stars on the map once you have explored them. Rival tribes march on them later in the game: see <L to="topic:rivals">Rival tribes</L>.</p>
+        </Prose>
+      ),
+    },
+  ],
+};
+
+// ---------------------------------------------------------------- hero
+
+function talentPage(id: TalentId): WikiPage {
+  const t = TALENTS[id];
+  return {
+    id: `talent:${id}`,
+    title: t.name,
+    icon: t.icon,
+    category: 'growth',
+    summary: `Hero talent: ${t.description}`,
+    keywords: ['talent', 'hero', 'skill'],
+    sections: [
+      {
+        heading: 'Overview',
+        body: () => (
+          <>
+            <Facts items={[['Effect', t.description], ['Learned', `at Hero levels ${TALENT_LEVELS.join(', ')}: pick one talent each time`]]} />
+            <Prose>
+              <p>Talents that help an army work only when the Hero leads it. See <L to="topic:hero">The Hero</L>.</p>
+            </Prose>
+            <InYourGame render={(g) => (g.warlord.talents.includes(id) ? `${g.warlord.name} has this talent.` : `${g.warlord.name} has not learned it.`)} />
+          </>
+        ),
+      },
+    ],
+  };
+}
+
+export const HERO_TOPIC: WikiPage = {
+  id: 'topic:hero',
+  title: 'The Hero',
+  icon: 'hero',
+  category: 'growth',
+  summary: 'A leader who levels up, leads one army and learns talents.',
+  keywords: ['hero', 'warlord', 'leader', 'xp', 'experience', 'level', 'stats'],
+  sections: [
+    {
+      heading: 'How it works',
+      body: () => (
+        <Prose>
+          <ul>
+            <li>Tick “leads” when sending an army. The Hero rides at {WARLORD_SPEED} tiles a day but moves with the army. At home the Hero helps defend.</li>
+            <li>Experience comes from enemies slain. Each level gives {POINTS_PER_LEVEL} stat points ({START_POINTS} to start).</li>
+            <li>Losses wound the Hero. Below {MIN_HEALTH_TO_LEAD} health the Hero can't lead; at home the Hero heals {HEAL_PER_TURN} a day. If the army falls, the Hero escapes home.</li>
+            <li>
+              A new talent at levels {TALENT_LEVELS.join(', ')}:{' '}
+              {TALENT_IDS.map((t, i) => <span key={t}>{i > 0 && ', '}<L to={`talent:${t}`}>{TALENTS[t].name}</L></span>)}.
+            </li>
+          </ul>
+        </Prose>
+      ),
+    },
+    {
+      heading: 'Stats and levels',
+      body: () => (
+        <>
+          <Facts
+            items={STAT_IDS.map((s) => [
+              <>
+                <Icon name={STATS[s].icon} /> {STATS[s].name}
+              </>,
+              STATS[s].description,
+            ])}
+          />
+          <Table head={['Level', 'XP to next']} rows={[1, 2, 3, 4, 5, 6, 8, 10, 12, 15].map((l) => [l, xpToNext(l)])} />
+        </>
+      ),
+    },
+  ],
+};
+
+// ---------------------------------------------------------------- rivals
+
+function naturePage(id: Personality): WikiPage {
+  const p = PERSONALITIES[id];
+  return {
+    id: `nature:${id}`,
+    title: p.name,
+    icon: p.icon,
+    category: 'world',
+    summary: `Rival nature: ${p.description}`,
+    keywords: ['rival', 'ai', 'nature', 'personality', 'tribe'],
+    sections: [
+      {
+        heading: 'Overview',
+        body: () => (
+          <>
+            <Facts
+              items={[
+                ['Behaviour', p.description],
+                ['Army', `${pct(p.troopShare)} of its stores go to troops`],
+                ['Attacks when', `its forecast says ${pct(p.minWin)} or better, with at most ${pct(p.maxLoss)} expected losses`],
+                ['Towards you', `starts at ${p.baseAttitude > 0 ? '+' : ''}${p.baseAttitude}; signs a pact at ${p.pactThreshold}+`],
+                ['Tribute', `+${p.tributeValue} attitude per 100 resources`],
+              ]}
+            />
+            <Prose>
+              <p>Rivals play by your rules: same units, same forecast. See <L to="topic:diplomacy">Diplomacy</L>.</p>
+            </Prose>
+          </>
+        ),
+      },
+    ],
+  };
+}
+
+function difficultyPage(id: Difficulty): WikiPage {
+  const d = DIFFICULTIES[id];
+  return {
+    id: `difficulty:${id}`,
+    title: `${d.name} difficulty`,
+    icon: 'warning',
+    category: 'world',
+    summary: d.description,
+    keywords: ['difficulty', 'easy', 'normal', 'hard', 'settings'],
+    sections: [
+      {
+        heading: 'Overview',
+        body: () => (
+          <>
+            <Facts
+              items={[
+                ['Rival tribes', d.rivals],
+                ['Their production', pct(d.production)],
+                ['Peace', `they leave you alone for the first ${d.peaceTurns} days`],
+                ['Rival capitals', `start with fields at level ${d.startFields}`],
+                ['Relic campaigns', `rivals march on shrines from day ${d.relicStart}`],
+              ]}
+            />
+            <InYourGame render={(g) => (g.difficulty === id ? 'this is your difficulty.' : null)} />
+          </>
+        ),
+      },
+    ],
+  };
+}
+
+export const RIVALS_TOPIC: WikiPage = {
+  id: 'topic:rivals',
+  title: 'Rival tribes',
+  icon: 'banner',
+  category: 'world',
+  summary: 'Computer-run tribes that build, raid, conquer and race you for relics.',
+  keywords: ['ai', 'rival', 'enemy', 'tribe', 'opponent'],
+  sections: [
+    {
+      heading: 'Who they are',
+      body: () => (
+        <Prose>
+          <ul>
+            <li>Each rival has a culture and a nature: {PERSONALITY_IDS.map((p, i) => <span key={p}>{i > 0 && ', '}<L to={`nature:${p}`}>{PERSONALITIES[p].name}</L></span>)}.</li>
+            <li>They grow their villages, train armies, raid barbarians and each other, capture villages with Nobles, and attack you only when their own forecast says they will win.</li>
+            <li>Difficulty sets how many there are and how fast they grow: {DIFFICULTY_IDS.map((d, i) => <span key={d}>{i > 0 && ', '}<L to={`difficulty:${d}`}>{DIFFICULTIES[d].name}</L></span>)}.</li>
+            <li>A well-defended village is left alone. See <L to="topic:diplomacy">Diplomacy</L> for pacts and tribute.</li>
+          </ul>
+        </Prose>
+      ),
+    },
+  ],
+};
+
+export const VICTORY_TOPIC: WikiPage = {
+  id: 'topic:victory',
+  title: 'Victory and defeat',
+  icon: 'trophy',
+  category: 'world',
+  summary: 'Win by relics or by dominion; lose your last village and the game ends.',
+  keywords: ['win', 'lose', 'victory', 'defeat', 'dominion', 'end'],
+  sections: [
+    {
+      heading: 'How a game ends',
+      body: () => (
+        <Prose>
+          <ul>
+            <li><b>Relic victory:</b> hold {RELICS_TO_WIN} <L to="topic:relics">relics</L> for {RELIC_HOLD_TURNS} days without a break. A countdown shows in the top bar.</li>
+            <li><b>Dominion:</b> {pct(DOMINION_SHARE)} of all people in the land live in your villages (at least {DOMINION_MIN_POP}).</li>
+            <li><b>Defeat:</b> you lose your last village, or a rival completes a relic victory first.</li>
+            <li>After a victory you can keep playing. In <L to="topic:saves">Ironman</L>, defeat erases the save.</li>
+          </ul>
+          <Tip>Rival tribes gang up on whoever leads the relic race, including you. Hold relics in well-walled villages.</Tip>
+        </Prose>
+      ),
+    },
+  ],
+};
+
+export const WORLD_PAGES: WikiPage[] = [...RELIC_IDS.map(relicPage), ...PERSONALITY_IDS.map(naturePage), ...DIFFICULTY_IDS.map(difficultyPage)];
+export const CULTURE_PAGES: WikiPage[] = CULTURE_IDS.map(culturePage);
+export const TALENT_PAGES: WikiPage[] = TALENT_IDS.map(talentPage);
+

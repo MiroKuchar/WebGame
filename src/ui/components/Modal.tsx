@@ -1,10 +1,15 @@
 import { useEffect, type ReactNode } from 'react';
+import { useWiki } from '../../wiki/store';
+import { Icon } from '../icons/Icon';
+import { useHoldClock } from '../hooks/useClockTicker';
 
 /** A dialog over the current screen. Esc or a click outside closes it. */
 export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useHoldClock();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // The wiki can open over a dialog: Esc closes the wiki first.
+      if (e.key === 'Escape' && !useWiki.getState().open) {
         e.stopPropagation();
         onClose();
       }
@@ -18,7 +23,7 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
         <div className="modal-head">
           <h2>{title}</h2>
           <button className="ghost" onClick={onClose} aria-label="Close">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
         <div className="modal-body">{children}</div>

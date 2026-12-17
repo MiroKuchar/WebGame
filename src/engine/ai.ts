@@ -1,4 +1,6 @@
-import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { checkResearch, RESEARCHABLE, researchOf, startResearch } from './research';
+import { seasonTravel } from '../data/seasons';
+import { cellarCapacity, BUILDINGS, type BuildingId } from '../data/buildings';
 import { fieldOutput } from '../data/fields';
 import { RESOURCE_KEYS } from '../data/resources';
 import { PERSONALITIES, DIFFICULTIES, type PersonalityDef } from '../data/tribes';
@@ -43,7 +45,7 @@ const grossGrain = (v: Village) => fieldOutput('grain', v.fields.grain);
 /** What the village would like to build next, most wanted first. */
 export function buildWishes(state: GameState, v: Village, def: PersonalityDef): Wish[] {
   const avg = avgFieldLevel(v);
-  const net = netProduction(state, v);
+  const net = netProduction(state, v, false);
   const caps = storageCaps(v);
   const wishes: Wish[] = [];
   // Fields of a scarce resource are worth more: stock plus a few turns of output, against the average.
@@ -128,7 +130,7 @@ export function aiTrain(state: GameState, v: Village, def: PersonalityDef): void
   }
 
   // Troops may use only part of the grain surplus; the rest feeds the village's growth.
-  let spareGrain = netProduction(state, v).grain - (4 + 0.2 * grossGrain(v));
+  let spareGrain = netProduction(state, v, false).grain - (4 + 0.2 * grossGrain(v));
   if (spareGrain <= 0) return;
   const budget = { ...v.resources };
   const share = relicGoal(state, v) ? Math.min(0.7, def.troopShare * 1.6) : def.troopShare;
@@ -183,6 +185,10 @@ export const AI_MIN_STRIKE = 250;
 export const AI_UNIT_VALUE = 200;
 /** Forecast samples per plan when a tribe weighs an attack. */
 export const AI_SAMPLES = 24;
+/** Battles per plan when the AI first screens its plans (the best is then forecast with AI_SAMPLES). */
+export const AI_SCREEN_SAMPLES = 6;
+/** A clan village plans an attack every this many days, staggered across villages. */
+export const AI_WAR_EVERY = 2;
 
 /** Attack needed against a shrine's defense before a campaign strikes. */
 export const RELIC_ODDS = 1.4;
@@ -264,15 +270,18 @@ export function aiMilitary(state: GameState, v: Village, def: PersonalityDef): V
   const options: Option[] = [];
   for (const id of state.villageOrder) {
     const target = state.villages[id];
+    if (target.oasis || target.owner === v.owner) continue;
+    const d = distance(v, target);
+    if (d > AI_RELIC_RANGE && d > range && d > AI_RAID_RANGE && d > AI_WAR_RANGE) continue;
     const reach = target.relic ? AI_RELIC_RANGE : conquering ? range : target.owner === 'barbarian' ? AI_RAID_RANGE : AI_WAR_RANGE;
-    if (target.oasis || target.owner === v.owner || busy.has(id) || distance(v, target) > reach) continue;
+    if (busy.has(id) || d > reach) continue;
     // While massing, the troops stay home: no camp raids, no conquest elsewhere.
     if (massing && target.owner === 'barbarian') continue;
     if (goal && conquering && target.id !== goal.id) continue;
     const moraleF = morale(attackerPop, realmPopulation(state, target.owner, target), target.owner);
     const odds = (attack * moraleF) / defensePower(target.troops, fighters, target.buildings.wall);
     if (odds < 1.3 || !mayAttack(state, v.owner, def, target, odds)) continue;
-    const travel = travelTurns(distance(v, target), conquering ? UNITS.noble.speed : 3);
+    const travel = travelTurns(distance(v, target), conquering ? UNITS.noble.speed : 3) + seasonTravel(state.turn);
     const stores = RESOURCE_KEYS.reduce((s, k) => s + target.resources[k], 0);
     const loot = Math.min(carryCapacity(fighters), stores);
     if (conquering) {
@@ -295,9 +304,10 @@ export function aiMilitary(state: GameState, v: Village, def: PersonalityDef): V
     const exact = { sample: () => ({ troops: { ...t.troops }, wall: t.buildings.wall, resources: { ...t.resources } }) };
     const moraleF = morale(attackerPop, realmPopulation(state, t.owner, t), t.owner);
     const advice = advise(
-      { mission: best.mission, attacker: best.troops, defenders: exact, traits: [], loyalty: t.loyalty, morale: moraleF, realm: realmMods(state, v.owner, t) },
+      { mission: best.mission, attacker: best.troops, defenders: exact, traits: [], loyalty: t.loyalty, morale: moraleF, realm: realmMods(state, v.owner, t), hidden: cellarCapacity(t.buildings.cellar) },
       best.mission === 'raid' ? 0.5 : 0.75,
       AI_SAMPLES,
+      AI_SCREEN_SAMPLES,
     );
     const p = advice.prediction;
     const needed = best.troops.noble > 0 ? Math.max(0.8, def.minWin) : def.minWin;
@@ -327,14 +337,37 @@ export function aiTrade(v: Village): void {
 }
 
 /** Every rival tribe builds, trades, trains and maybe strikes. Mutates state. */
+/**
+ * A clan researches the soldiers it uses most, from the village with the biggest Smithy,
+ * and only with resources to spare (half again the price), so building does not stall.
+ */
+function aiResearch(state: GameState, owner: Tribe['id'], def: PersonalityDef): void {
+  if (researchOf(state, owner).job) return;
+  const smithies = villagesOf(state, owner).filter((v) => v.buildings.smithy > 0);
+  if (smithies.length === 0) return;
+  const lab = smithies.reduce((a, b) => (b.buildings.smithy > a.buildings.smithy ? b : a));
+  const wanted = (Object.entries(def.armyMix) as [UnitId, number][]).filter(([u]) => RESEARCHABLE.includes(u)).sort((a, b) => b[1] - a[1]);
+  for (const [unit] of wanted) {
+    const c = checkResearch(state, lab.id, unit);
+    if (!c.ok) continue;
+    if (RESOURCE_KEYS.some((k) => lab.resources[k] < c.cost[k] * 1.5)) return;
+    startResearch(state, lab.id, unit);
+    return;
+  }
+}
+
 export function aiTurn(state: GameState): void {
   for (const tribe of aliveTribes(state)) {
     const def = PERSONALITIES[tribe.personality];
+    aiResearch(state, tribe.id, def);
     for (const v of villagesOf(state, tribe.id)) {
       aiTrade(v);
       aiBuild(state, v, def);
       aiTrain(state, v, def);
-      aiMilitary(state, v, def);
+      if ((state.turn + stagger(v.id)) % AI_WAR_EVERY === 0) aiMilitary(state, v, def);
     }
   }
 }
+
+/** A stable small number per village, so clans don't all plan on the same day. */
+const stagger = (id: string): number => [...id].reduce((s, c) => s + c.charCodeAt(0), 0);

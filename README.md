@@ -1,7 +1,9 @@
 # Emberwild
 
-A single-player, turn-based tribal strategy game. You build an economy, conquer villages,
-and win battles by scouting the enemy's weaknesses and choosing a battle plan.
+A single-player tribal strategy game played in live days: the calendar runs by itself (pause any time,
+or play at 1×, 2× or 4×), while the rules underneath stay turn-based, one day at a time. You build an
+economy, conquer villages among 20+ rival clans, and win battles by scouting the enemy's weaknesses and
+choosing a battle plan.
 
 ## Run
 
@@ -14,10 +16,10 @@ npm run dev      # http://localhost:5173
 npm test         # engine tests (Vitest)
 npm run build
 npm run sim -- --turns 300 --seed 1 --difficulty hard --bot   # headless game for balancing
-npm run balance -- --seeds 60 --turns 300 --samples 2000      # culture backtest (about 2 minutes)
+npm run balance -- --seeds 60 --turns 300 --samples 2000      # culture backtest (about 7 minutes)
 ```
 
-`npm run sim` plays a game without the UI. It prints each tribe's standing every `--every` turns (25 by default), counts attacks and captures, and fails on broken invariants. With `--bot` a simple AI also plays your side; without it you stay idle.
+`npm run sim` plays a game without the UI. It prints each tribe's standing every `--every` turns (25 by default), counts attacks and captures, times every day (the median, 95th percentile and slowest day), and fails on broken invariants. With `--bot` a simple AI also plays your side; without it you stay idle.
 
 `npm run balance` checks that no culture is overpowered (see [Balance](#balance)). It exits non-zero when a check fails. `src/engine/siege.test.ts` runs a small version of it with every `npm test`.
 
@@ -33,7 +35,9 @@ npm run balance -- --seeds 60 --turns 300 --samples 2000      # culture backtest
 - `src/engine/`: pure, deterministic game engine. `applyAction(state, action)` is the only way to change state
 - `src/store/`: Zustand store; `persistence.ts` holds save slots, ironman, export and import
 - `src/engine/ai.ts`, `src/engine/diplomacy.ts`: rival tribes (building, training, choosing targets) and pacts, attitude, tribute, coalitions
-- `src/ui/`: React screens and components
+- `src/ui/`: React screens and components; `src/ui/village/` draws the isometric village, `src/ui/map/mapDraw.ts` the world map and minimap
+- `src/store/clock.ts`: the live clock (speed, day progress, auto-pause); the engine itself only knows whole days
+- `src/wiki/`: the in-game wiki. Pages are generated from `src/data/*` and engine constants, so numbers stay in step with balance changes; `src/ui/wiki/WikiOverlay.tsx` shows it
 - `src/engine/balance.ts`, `scripts/balance.ts`: culture backtest
 - `scripts/sim.ts`: headless simulation
 
@@ -45,7 +49,7 @@ All cultures share one roster. Each has two small bonuses:
 |---|---|
 | Norse | infantry attack +8%, troops carry 20% more |
 | Slavs | Wall counts 30% higher, Wall costs 20% less |
-| Magyars | cavalry and mounted archer attack +6%, mounted units 1 tile/turn faster |
+| Magyars | cavalry and mounted archer attack +6%, mounted units 1 tile/day faster |
 | Franks | construction 10% faster, Nobles take 15% more loyalty |
 | Celts | archer defense +10%, Scouts count double in the scout clash |
 
@@ -63,21 +67,28 @@ All cultures share one roster. Each has two small bonuses:
 
 Targets: each speciality is worth +3% to +10%, and no culture is more than 3% ahead in both attack and defense.
 
-**Tournament.** 60 games of 300 days with only AI tribes. Cultures and natures rotate over the start positions.
+**Tournament.** 60 games of 300 days on Normal with only AI clans (22 per game). Cultures and natures rotate over the start positions. The figures are per clan.
 
 | Culture | Pop. day 100 | Pop. day 200 | Pop. day 300 | Villages | Relics | Wins |
 |---|---|---|---|---|---|---|
-| Norse | 153 | 265 | 427 | 2.36 | 1.17 | 0 |
-| Slavs | 144 | 245 | 373 | 2.06 | 0.86 | 1 |
-| Magyars | 144 | 252 | 468 | 2.56 | 1.31 | 1 |
-| Franks | 134 | 243 | 412 | 2.25 | 1.03 | 2 |
-| Celts | 147 | 261 | 370 | 1.94 | 0.83 | 0 |
+| Norse | 145 | 243 | 341 | 1.84 | 0.11 | 0 |
+| Slavs | 141 | 238 | 334 | 1.81 | 0.12 | 0 |
+| Magyars | 140 | 239 | 346 | 1.89 | 0.13 | 0 |
+| Franks | 146 | 247 | 342 | 1.83 | 0.08 | 0 |
+| Celts | 141 | 236 | 323 | 1.73 | 0.08 | 0 |
 
-Targets: the largest culture is at most 12% larger than the smallest at day 200 (it is 9%), and no culture wins more than 1.5× its fair share.
+Targets: the largest culture is at most 12% larger than the smallest at day 200 (it is 4.5%), and no culture wins more than 1.5× its fair share. With 22 clans sharing the land, no clan wins within 300 days; on Hard the first clan holds two relics by about day 400.
+
+**Other checks** (`src/engine/growth.test.ts` and the sims):
+
+- **Smithy research** is +3% attack and defense per level. In an even mirror battle, level 1 wins about 62%, level 2 76% and level 3 87%.
+- **Seasons** change the yearly grain by less than 3%: autumn's +25% and winter's −25% cancel out.
+- **Dominion** needs a quarter of all people. By day 300 the largest AI clan holds about 7%, so it takes roughly 14 villages on Normal, a late-game goal next to the relic race.
+- **Speed:** on Hard (24 clans, about 270 villages) a day resolves in 34 ms on average, 47 ms at the 95th percentile and 60 ms at worst, which keeps 4× smooth.
 
 ## Debugging
 
-In dev builds the store is on `window.__emberwild` (e.g. `__emberwild.getState().game`), which is handy for setting up test scenarios in the browser.
+In dev builds the store is on `window.__emberwild` (the wiki's on `window.__emberwild_wiki`) (e.g. `__emberwild.getState().game`), which is handy for setting up test scenarios in the browser.
 
 ## Status
 
@@ -90,3 +101,5 @@ In dev builds the store is on `window.__emberwild` (e.g. `__emberwild.getState()
 - [x] M6 Warlord & wilds: a Warlord who leads one army (Might, Guard, Cunning), gains XP from kills, takes wounds and escapes when the army falls; talents every 3 levels (three unlock new plan cards: Ambush, Rally Horn, Smoke Pots); 12 items in 4 slots found in lairs and strongholds; 18 beast lairs (oases) of wolves, boars and bears that refill when left alone, give hides and meat, and, once claimed (Longhall 5/10/15), +25–50% to one resource
 - [x] M7 Endgame & polish: 3 playable cultures (Ashen Riders, Stonewardens, Thornkin) with their own unit and strengths, also given to rival tribes; 5 relic shrines with guardians that grow stronger, relic effects, relic victory (hold 3 for 20 days) and dominion victory (half of all people), rivals that campaign for relics and gang up on a relic racer, victory and defeat screens with "keep playing"; economy pass (faster fields, two builders at once, third at Longhall 10, cheaper Elders' Lodge and Envoys); a 13-step guide with rewards; art pass (crest, map terrain marks, shrine stars, warmer panels)
 - [x] M8 Plain names & lean rules: plain historical names (Wood, Clay, Iron, Grain; Main Building, Barracks, Stable, Academy, Wall, Hero, Oasis…); one field per resource (level 1–20) instead of 16; a shared 11-unit roster with infantry, cavalry and archer attacks and three defense values per unit, Rams that lower the Wall and Catapults that damage a building, trained at the new Workshop; 5 European cultures (Norse, Slavs, Magyars, Franks, Celts) with two small, backtested bonuses each and no units of their own; save slots, export and import, and an ironman mode; the village drawn as one picture; every screen fits the window without scrolling; scavenging, plan cards (and the War Council) and Hero items removed
+- [x] M9 Wiki: an in-game wiki (📖 in the top bar or on the main menu, key H) with about 90 pages across 8 categories: every unit, building, field, culture, trait, plan choice, doctrine, relic, talent, rival nature and difficulty, plus guides to the economy, combat, scouting, the forecast, conquest, oases, diplomacy, victory and saves. Numbers and level tables come from the game data; search, back and forward, cross-links, and “In your game” notes; ⓘ links across the game open the matching page; fits the window without scrolling
+- [x] M10 Look, live days & growth: a parchment, wood and brass theme with drawn icons instead of emoji; live days with pause, 1×/2×/4× and auto-pause on danger; the whole map visible from the start, 100×100 with 20/22/24 clans, about 120 barbarian villages and 70 oases, zoom, drag, a minimap and armies moving along their roads; an isometric village where buildings grow with their level; Smithy research (3 levels per unit), Hiding Place, seasons (spring, summer, autumn, winter), a Chronicle screen with charts and 22 achievements; a win-chance dial in the war room and power and luck bars in reports; dominion lowered to a quarter of all people

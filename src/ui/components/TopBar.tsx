@@ -6,6 +6,9 @@ import { relicCountdown, relicsOf } from '../../engine/realm';
 import { ownerName } from '../../engine/diplomacy';
 import { netProduction, playerVillages, storageCaps } from '../../engine/village';
 import { useGame, useGameState, type View } from '../../store/gameStore';
+import { useWiki } from '../../wiki/store';
+import { ClockControls } from './ClockControls';
+import { Icon } from '../icons/Icon';
 
 const TABS: { id: View; label: string; key: string }[] = [
   { id: 'village', label: 'Village', key: '1' },
@@ -13,6 +16,7 @@ const TABS: { id: View; label: string; key: string }[] = [
   { id: 'reports', label: 'Reports', key: '3' },
   { id: 'tribes', label: 'Tribes', key: '4' },
   { id: 'warlord', label: 'Hero', key: '5' },
+  { id: 'chronicle', label: 'Chronicle', key: '6' },
 ];
 
 function VillageSwitcher({ village }: { village: Village }) {
@@ -41,8 +45,8 @@ function VillageSwitcher({ village }: { village: Village }) {
         ✎
       </button>
       {village.loyalty < 100 && (
-        <span className="loyalty" title="Loyalty recovers each turn. At 0 the village would change hands.">
-          🤝 {village.loyalty}
+        <span className="loyalty" title="Loyalty recovers each day. At 0 the village would change hands.">
+          <Icon name="loyalty" /> {village.loyalty}
         </span>
       )}
     </div>
@@ -50,9 +54,9 @@ function VillageSwitcher({ village }: { village: Village }) {
 }
 
 export function TopBar({ village }: { village: Village }) {
-  const turn = useGame((s) => s.game?.turn ?? 0);
   const dispatch = useGame((s) => s.dispatch);
   const setMenuOpen = useGame((s) => s.setMenuOpen);
+  const openWiki = useWiki((s) => s.openWiki);
   const menuOpen = useGame((s) => s.menuOpen);
   const game = useGameState();
   const view = useGame((s) => s.view);
@@ -63,28 +67,29 @@ export function TopBar({ village }: { village: Village }) {
   const net = netProduction(game, village);
   const caps = storageCaps(village);
 
-  // Shortcuts: E ends the turn, 1–5 switch screens, Esc opens the menu (ignored while typing in a field).
+  // Shortcuts: 1–5 switch screens, H opens the wiki, Esc opens the menu (ignored while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'Escape' && !menuOpen && !document.querySelector('.modal-backdrop')) return setMenuOpen(true);
+      if (useWiki.getState().open) return;
+      if (e.key === 'Escape' && !menuOpen && !document.querySelector('.modal-backdrop, .war-room')) return setMenuOpen(true);
       if (menuOpen || document.querySelector('.modal-backdrop')) return;
-      if (e.key.toLowerCase() === 'e') dispatch({ type: 'endTurn' });
+      if (e.key.toLowerCase() === 'h') openWiki();
       const tab = TABS.find((t) => t.key === e.key);
       if (tab) setView(tab.id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dispatch, setView, setMenuOpen, menuOpen]);
+  }, [dispatch, setView, setMenuOpen, menuOpen, openWiki]);
 
   return (
-    <header className="topbar">
+    <header className="topbar on-wood">
       <button className="brand" onClick={() => setMenuOpen(true)} title="Menu: save, load, quit (Esc)">
-        ☰ <span>Emberwild</span>
+        <Icon name="menu" /> <span>Emberwild</span>
         {game.ironman && (
           <span className="iron-badge" title="Ironman game">
-            ⚔️
+            <Icon name="assault" />
           </span>
         )}
       </button>
@@ -109,9 +114,9 @@ export function TopBar({ village }: { village: Village }) {
             <div
               key={k}
               className="res"
-              title={`${RESOURCE_INFO[k].name}: ${village.resources[k]} of ${caps[k]} stored, ${net[k] >= 0 ? '+' : ''}${net[k]} per turn`}
+              title={`${RESOURCE_INFO[k].name}: ${village.resources[k]} of ${caps[k]} stored, ${net[k] >= 0 ? '+' : ''}${net[k]} per day`}
             >
-              <span className="res-icon">{RESOURCE_INFO[k].icon}</span>
+              <span className="res-icon"><Icon name={RESOURCE_INFO[k].icon} /></span>
               <span className="res-text">
                 <span className={full ? 'res-amount full' : 'res-amount'}>{village.resources[k]}</span>
                 <span className={net[k] < 0 ? 'res-net neg' : 'res-net'}>
@@ -127,15 +132,15 @@ export function TopBar({ village }: { village: Village }) {
         })}
       </div>
       <RelicBadge />
+      <button className="ghost wiki-button" onClick={() => openWiki()} title="Wiki: how everything works (H)" aria-label="Open the wiki">
+        <Icon name="wiki" size="1.35rem" />
+      </button>
       {threats > 0 && (
         <button className="threat" onClick={() => setView('village')} title="Armies marching on your villages">
-          ⚠ {threats}
+          <Icon name="warning" /> {threats}
         </button>
       )}
-      <div className="turn">Day {turn}</div>
-      <button className="end-turn" onClick={() => dispatch({ type: 'endTurn' })} title="Shortcut: E">
-        End turn ▸
-      </button>
+      <ClockControls />
     </header>
   );
 }
@@ -155,7 +160,7 @@ function RelicBadge() {
       onClick={() => setView('tribes')}
       title={racer ? `${me ? 'You hold' : `${ownerName(game, racer)} holds`} 3 relics: ${left} days until ${me ? 'your' : 'their'} victory` : `You hold ${mine} relic${mine > 1 ? 's' : ''}`}
     >
-      🏺 {mine}/5{racer && <span> · {me ? 'victory' : ownerName(game, racer)} in {left}d</span>}
+      <Icon name="relic" /> {mine}/5{racer && <span> · {me ? 'victory' : ownerName(game, racer)} in {left}d</span>}
     </button>
   );
 }

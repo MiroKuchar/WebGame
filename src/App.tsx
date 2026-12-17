@@ -8,7 +8,10 @@ import { EndScreen } from './ui/screens/EndScreen';
 import { ReportsView } from './ui/screens/ReportsView';
 import { TribesView } from './ui/screens/TribesView';
 import { WarlordView } from './ui/screens/WarlordView';
+import { ChronicleView } from './ui/screens/ChronicleView';
 import { VillageView } from './ui/screens/VillageView';
+import { WikiOverlay } from './ui/wiki/WikiOverlay';
+import { useClockTicker } from './ui/hooks/useClockTicker';
 
 function Toast() {
   const error = useGame((s) => s.error);
@@ -39,13 +42,21 @@ export default function App() {
   useEffect(() => {
     void init();
   }, [init]);
+  useClockTicker(!!village && !(outcome && !playOn));
 
   if (!ready) return null;
-  if (outcome && !playOn) return <EndScreen />;
+  if (outcome && !playOn)
+    return (
+      <>
+        <EndScreen />
+        <WikiOverlay />
+      </>
+    );
   if (!village)
     return (
       <>
         <MainMenu />
+        <WikiOverlay />
         <Toast />
       </>
     );
@@ -58,7 +69,9 @@ export default function App() {
       {view === 'reports' && <ReportsView />}
       {view === 'tribes' && <TribesView village={village} />}
       {view === 'warlord' && <WarlordView />}
+      {view === 'chronicle' && <ChronicleView />}
       {menuOpen && <GameMenu />}
+      <WikiOverlay />
       <Toast />
     </div>
   );

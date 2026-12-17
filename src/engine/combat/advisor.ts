@@ -19,7 +19,13 @@ export function scorePrediction(p: Prediction): number {
  * Tries every approach and opening the troops allow
  * and returns the plan with the best expected result. It only knows what the player knows.
  */
-export function advise(params: Omit<PredictParams, 'plan'>, retreatAt = defaultPlan(params.mission).retreatAt, samples = ADVISOR_SAMPLES): Advice {
+export function advise(params: Omit<PredictParams, 'plan'>, retreatAt = defaultPlan(params.mission).retreatAt, samples = ADVISOR_SAMPLES, screenSamples?: number): Advice {
+  // A quick screen: every plan with a few battles, then only the best one with the full count.
+  if (screenSamples && screenSamples < samples) {
+    const { plan } = advise(params, retreatAt, screenSamples);
+    const prediction = predictBattle({ ...params, plan }, samples, 7);
+    return { plan, prediction, score: scorePrediction(prediction) };
+  }
   let best: Advice | null = null;
   for (const approach of APPROACH_IDS) {
     if (approachBlocker(approach, params.attacker)) continue;

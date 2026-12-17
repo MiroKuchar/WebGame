@@ -4,9 +4,9 @@ import { totalUnits } from './army';
 import type { Rng } from './rng';
 import type { GameState, Village, VillageId } from './types';
 import { distance, isExplored } from './world';
-import { makeVillage } from './worldgen';
+import { makeVillage, nearest } from './worldgen';
 
-export const OASIS_COUNT = 18;
+export const OASIS_COUNT = 70;
 /** Oases placed near the player's home, so there is one to try early. */
 const NEAR_OASES = 2;
 /** A village can hold oases this far away. */
@@ -38,6 +38,7 @@ const PLACES: Record<ResourceKey, string[]> = {
 export function generateOases(rng: Rng, state: Pick<GameState, 'world' | 'villages'>, home: { x: number; y: number }): Village[] {
   const { world } = state;
   const taken = Object.values(state.villages).map((v) => ({ x: v.x, y: v.y }));
+  const capitals = Object.values(state.villages).filter((v) => v.owner !== 'barbarian');
   const names = new Set<string>();
   const out: Village[] = [];
   for (let attempt = 0; out.length < OASIS_COUNT && attempt < 6000; attempt++) {
@@ -51,7 +52,8 @@ export function generateOases(rng: Rng, state: Pick<GameState, 'world' | 'villag
     if (d < 3 || (near && d > OASIS_RANGE)) continue;
     if (taken.some((p) => distance(p, { x, y }) < 2)) continue;
 
-    const tier = near ? 1 : d < 9 ? 1 : d < 15 ? 2 : d < 21 ? 3 : 4;
+    const wild = nearest(capitals, { x, y });
+    const tier = near ? 1 : wild < 7 ? 1 : wild < 11 ? 2 : wild < 15 ? 3 : 4;
     const kind: ResourceKey = t === 'f' ? 'timber' : t === 'h' ? 'ore' : rng.next() < 0.5 ? 'grain' : 'clay';
     const beasts = emptyUnits();
     for (const [id, n] of Object.entries(OASIS_TIERS[tier]) as [keyof UnitCounts, number][]) {

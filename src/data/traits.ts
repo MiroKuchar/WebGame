@@ -27,7 +27,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   rottenPalisade: {
     id: 'rottenPalisade',
     name: 'Rotten Wall',
-    icon: '🪵',
+    icon: 'rot',
     kind: 'weakness',
     description: 'The wall timbers are rotting.',
     effect: 'Under Siege the Rams bring the rotten wall down: it is ignored and the panicked defenders fight at −15%.',
@@ -35,7 +35,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   weakFlankGate: {
     id: 'weakFlankGate',
     name: 'Weak Flank Gate',
-    icon: '🚪',
+    icon: 'gate',
     kind: 'weakness',
     description: 'A side gate is poorly guarded.',
     effect: 'A Flank attack gains +25% attack.',
@@ -43,7 +43,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   revellingGarrison: {
     id: 'revellingGarrison',
     name: 'Revelling Garrison',
-    icon: '🍺',
+    icon: 'mug',
     kind: 'weakness',
     description: 'The defenders drink late into the night.',
     effect: 'In a Night Raid, defenders fight at −35%.',
@@ -51,7 +51,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   lowStores: {
     id: 'lowStores',
     name: 'Low Stores',
-    icon: '🥖',
+    icon: 'grain',
     kind: 'weakness',
     description: 'Food is running short.',
     effect: 'Under Siege, defenders fight at −30%.',
@@ -59,7 +59,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   exposedArchers: {
     id: 'exposedArchers',
     name: 'Exposed Archers',
-    icon: '🎯',
+    icon: 'target',
     kind: 'weakness',
     description: 'The archers stand in the open.',
     effect: 'A Charge opening halves the defense of defending archers in the opening, and −15% after.',
@@ -67,7 +67,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   rashCommander: {
     id: 'rashCommander',
     name: 'Rash Commander',
-    icon: '😤',
+    icon: 'rage',
     kind: 'weakness',
     description: 'The chief is quick to anger.',
     effect: 'A Feint & Lure draws the defenders out: the wall is ignored and they fight at −15%.',
@@ -75,7 +75,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   moat: {
     id: 'moat',
     name: 'Moat',
-    icon: '🌊',
+    icon: 'water',
     kind: 'strength',
     description: 'A water-filled ditch circles the walls.',
     effect: 'Frontal attacks and Night Raids face +30% defense.',
@@ -83,7 +83,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   veterans: {
     id: 'veterans',
     name: 'Veterans',
-    icon: '🎖️',
+    icon: 'medal',
     kind: 'strength',
     description: 'The garrison has seen many battles.',
     effect: '+15% defense, and a Feint & Lure fails (−15% attack in the opening).',
@@ -91,7 +91,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   watchful: {
     id: 'watchful',
     name: 'Watchful',
-    icon: '👁️',
+    icon: 'eye',
     kind: 'strength',
     description: 'Sentries never sleep.',
     effect: 'Flank attacks and Night Raids are spotted: −20% attack (−25% at night).',
@@ -99,7 +99,7 @@ export const TRAITS: Record<TraitId, TraitDef> = {
   bristlingSpears: {
     id: 'bristlingSpears',
     name: 'Bristling Spears',
-    icon: '🔱',
+    icon: 'spears',
     kind: 'strength',
     description: 'A hedge of spears guards the approach.',
     effect: 'A Charge opening backfires: cavalry attacks at −40% in the opening.',

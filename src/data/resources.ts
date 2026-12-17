@@ -3,10 +3,10 @@ export type ResourceKey = (typeof RESOURCE_KEYS)[number];
 export type Resources = Record<ResourceKey, number>;
 
 export const RESOURCE_INFO: Record<ResourceKey, { name: string; icon: string }> = {
-  timber: { name: 'Wood', icon: '🪵' },
-  clay: { name: 'Clay', icon: '🧱' },
-  ore: { name: 'Iron', icon: '⛏️' },
-  grain: { name: 'Grain', icon: '🌾' },
+  timber: { name: 'Wood', icon: 'wood' },
+  clay: { name: 'Clay', icon: 'clay' },
+  ore: { name: 'Iron', icon: 'iron' },
+  grain: { name: 'Grain', icon: 'grain' },
 };
 
 export const zeroResources = (): Resources => ({ timber: 0, clay: 0, ore: 0, grain: 0 });

@@ -4,6 +4,7 @@ import { peopleShare, relicsOf } from '../../engine/realm';
 import { RELICS } from '../../data/relics';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Emblem } from '../components/Emblem';
+import { Icon } from '../icons/Icon';
 
 /** Shown when the game ends: a victory (relics or dominion) or a defeat (fallen, or a rival's relic victory). */
 export function EndScreen() {
@@ -34,42 +35,48 @@ export function EndScreen() {
     <div className={won ? 'menu victory' : 'menu defeat'}>
       {won && <Emblem size={130} />}
       <h1>{title}</h1>
-      <p className="tagline">{line}</p>
-      {o.kind === 'defeat' && fall && <p className="muted">{fall.text}</p>}
-      {o.kind === 'defeat' && leader && (
-        <p className="muted">
-          {leader.name}, led by {leader.chieftain}, now rules these lands.
-        </p>
-      )}
-      <div className="end-stats">
-        <span>
-          <strong>{villagesOf(game, 'player').length}</strong> villages
-        </span>
-        <span>
-          <strong>{mine}</strong> people
-        </span>
-        <span>
-          <strong>{relicsOf(game, 'player').map((r) => RELICS[r].icon).join(' ') || '—'}</strong> relics
-        </span>
-        <span>
-          <strong>{game.warlord.level}</strong> Hero level
-        </span>
-        <span>
-          <strong>{game.reports.filter((r) => r.kind === 'battle' && r.attackerOwner === 'player' && r.attackerWon).length}</strong> recent victories
-        </span>
-      </div>
-      <div className="menu-actions">
-        {won && (
-          <button className="primary" onClick={() => dispatch({ type: 'playOn' })}>
-            Keep playing
-          </button>
+      <div className="panel end-card">
+        <p className="tagline">{line}</p>
+        {o.kind === 'defeat' && fall && <p className="muted">{fall.text}</p>}
+        {o.kind === 'defeat' && leader && (
+          <p className="muted">
+            {leader.name}, led by {leader.chieftain}, now rules these lands.
+          </p>
         )}
-        <button className={won ? '' : 'primary'} onClick={quit}>
-          Back to menu
-        </button>
+        <div className="end-stats">
+          <span>
+            <strong>{villagesOf(game, 'player').length}</strong> villages
+          </span>
+          <span>
+            <strong>{mine}</strong> people
+          </span>
+          <span>
+            <strong>{relicsOf(game, 'player').length ? relicsOf(game, 'player').map((r) => <Icon key={r} name={RELICS[r].icon} />) : '—'}</strong> relics
+          </span>
+          <span>
+            <strong>{game.warlord.level}</strong> Hero level
+          </span>
+          <span>
+            <strong>{game.reports.filter((r) => r.kind === 'battle' && r.attackerOwner === 'player' && r.attackerWon).length}</strong> recent victories
+          </span>
+        </div>
+        <div className="menu-actions">
+          {won && (
+            <button className="primary" onClick={() => dispatch({ type: 'playOn' })}>
+              Keep playing
+            </button>
+          )}
+          <button className={won ? '' : 'primary'} onClick={quit}>
+            Back to menu
+          </button>
+        </div>
+        {o.kind === 'relicLoss' && <p className="muted small">Tip: the tribes gang up on a relic racer. Join them next time, before the count runs out.</p>}
+        {!won && game.ironman && (
+          <p className="muted small">
+            <Icon name="assault" /> Ironman: this game’s save has been erased.
+          </p>
+        )}
       </div>
-      {o.kind === 'relicLoss' && <p className="muted small">Tip: the tribes gang up on a relic racer. Join them next time, before the count runs out.</p>}
-      {!won && game.ironman && <p className="muted small">⚔️ Ironman: this game’s save has been erased.</p>}
     </div>
   );
 }

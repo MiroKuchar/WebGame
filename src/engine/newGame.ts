@@ -3,6 +3,7 @@ import { emptyUnits } from '../data/units';
 import { generateOases } from './oasis';
 import { createRng, type Rng } from './rng';
 import { newWarlord } from './warlord';
+import { newStats } from './chronicle';
 import { SAVE_VERSION, type GameState, type Tribe, type TribeId, type Village } from './types';
 import { reveal, tileIndex, VILLAGE_SIGHT } from './world';
 import { generateBarbarians, generateShrines, generateWorld, makeVillage, placeName, placeRivals, rollTraits, WORLD_SIZE } from './worldgen';
@@ -19,12 +20,15 @@ function pickDistinct<T>(rng: Rng, items: readonly T[], n: number): T[] {
   return out;
 }
 
-/** Every tribe gets a different nature while there are natures left. */
-function personalities(rng: Rng, n: number): Personality[] {
-  const out: Personality[] = [];
-  while (out.length < n) out.push(...pickDistinct(rng, PERSONALITY_IDS, Math.min(PERSONALITY_IDS.length, n - out.length)));
+/** n picks that use every item once before any repeats, in random order. */
+function cycleDistinct<T>(rng: Rng, items: readonly T[], n: number): T[] {
+  const out: T[] = [];
+  while (out.length < n) out.push(...pickDistinct(rng, items, Math.min(items.length, n - out.length)));
   return out;
 }
+
+/** Every tribe gets a different nature while there are natures left. */
+const personalities = (rng: Rng, n: number): Personality[] => cycleDistinct(rng, PERSONALITY_IDS, n);
 
 /** A rival capital: a few years ahead of the player, with a small army. */
 function rivalCapital(rng: Rng, id: string, name: string, owner: TribeId, at: { x: number; y: number }, difficulty: Difficulty): Village {
@@ -75,7 +79,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
 
   const spots = placeRivals(rng, world, home, DIFFICULTIES[difficulty].rivals);
   // Rivals each get a different culture (the player's own may come up too).
-  const cultures = pickDistinct(rng, CULTURE_IDS, spots.length);
+  const cultures = cycleDistinct(rng, CULTURE_IDS, spots.length);
   const natures = personalities(rng, spots.length);
   const tribes: Tribe[] = [];
   const capitals: Village[] = [];
@@ -129,5 +133,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
     warlord,
     culture,
     quests: { current: 0, hidden: false },
+    research: {},
+    stats: newStats(),
   };
 }

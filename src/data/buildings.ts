@@ -1,6 +1,6 @@
 import type { Resources } from './resources';
 
-export const BUILDING_IDS = ['hall', 'warehouse', 'granary', 'market', 'barracks', 'stable', 'workshop', 'lodge', 'wall', 'watchtower'] as const;
+export const BUILDING_IDS = ['hall', 'warehouse', 'granary', 'cellar', 'market', 'barracks', 'stable', 'workshop', 'smithy', 'lodge', 'wall', 'watchtower'] as const;
 export type BuildingId = (typeof BUILDING_IDS)[number];
 
 export interface BuildingDef {
@@ -52,6 +52,17 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     baseTurns: 1,
     turnGrowth: 1.18,
     popPerLevel: 1,
+  },
+  cellar: {
+    id: 'cellar',
+    name: 'Hiding Place',
+    description: 'A hidden store under the village. Raiders cannot find what is kept here.',
+    maxLevel: 10,
+    baseCost: { timber: 50, clay: 60, ore: 40, grain: 20 },
+    costGrowth: 1.3,
+    baseTurns: 1,
+    turnGrowth: 1.15,
+    popPerLevel: 0,
   },
   market: {
     id: 'market',
@@ -113,6 +124,18 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     popPerLevel: 2,
     requires: { hall: 5, barracks: 3 },
   },
+  smithy: {
+    id: 'smithy',
+    name: 'Smithy',
+    description: 'Researches better weapons and armour: each level of research makes one kind of soldier stronger in every village of your tribe.',
+    maxLevel: 10,
+    baseCost: { timber: 220, clay: 180, ore: 260, grain: 90 },
+    costGrowth: 1.3,
+    baseTurns: 3,
+    turnGrowth: 1.2,
+    popPerLevel: 2,
+    requires: { hall: 5, barracks: 3 },
+  },
   wall: {
     id: 'wall',
     name: 'Wall',
@@ -157,9 +180,12 @@ export const expansionSlots = (lodgeLevel: number): number => [1, 5, 10, 15, 20]
 /** Each Marketplace level hires one merchant. */
 export const merchantsFor = (marketLevel: number): number => marketLevel;
 export const MERCHANT_CAPACITY = 500;
-/** Merchants travel this many tiles per turn. */
+/** Merchants travel this many tiles per day. */
 export const MERCHANT_SPEED = 8;
 /** Traders give this much of the target resource for each unit you hand over. */
 export const EXCHANGE_RATE = 0.75;
-/** Traders swap at most this much per Marketplace level each turn. */
+/** Traders swap at most this much per Marketplace level each day. */
 export const EXCHANGE_PER_LEVEL = 500;
+
+/** Of each resource, how much the Hiding Place keeps from raiders. */
+export const cellarCapacity = (level: number): number => (level <= 0 ? 0 : Math.round((150 * Math.pow(1.35, level - 1)) / 10) * 10);

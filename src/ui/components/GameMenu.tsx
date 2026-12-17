@@ -18,7 +18,7 @@ export function GameMenu() {
 
   if (game.ironman) {
     return (
-      <Modal title="⚔️ Ironman" onClose={close}>
+      <Modal title="Ironman" onClose={close}>
         <p>This game saves itself after every move. There is no saving to slots, loading or exporting.</p>
         <p className="muted small">If your tribe falls, the save is erased. Win, and it stays.</p>
         <div className="modal-actions">

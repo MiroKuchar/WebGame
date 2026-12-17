@@ -8,8 +8,8 @@ import type { Rng } from './rng';
 import type { Owner, Terrain, Village, World } from './types';
 import { distance, TERRAIN_CHAR } from './world';
 
-export const WORLD_SIZE = 50;
-export const BARBARIAN_COUNT = 30;
+export const WORLD_SIZE = 100;
+export const BARBARIAN_COUNT = 120;
 /** The first few camps are placed within this distance of home, so there is always something to raid early. */
 const NEAR_COUNT = 4;
 /** Weak camps placed near each rival capital, so rivals have something to raid too. */
@@ -92,7 +92,11 @@ export function rollTraits(rng: Rng, tier: number, garrison: UnitCounts): TraitI
   return out;
 }
 
-export const barbarianTierFor = (dist: number): number => (dist < 9 ? 1 : dist < 15 ? 2 : dist < 21 ? 3 : 4);
+/** Tier of a barbarian village by its distance to the nearest clan capital: the wilds between clans are the strongest. */
+export const barbarianTierFor = (dist: number): number => (dist < 7 ? 1 : dist < 11 ? 2 : dist < 15 ? 3 : 4);
+
+/** Distance to the nearest of some points. */
+export const nearest = (points: { x: number; y: number }[], at: { x: number; y: number }): number => Math.min(...points.map((p) => distance(p, at)));
 
 export function makeVillage(opts: {
   id: string;
@@ -132,19 +136,21 @@ const passable = (world: World, x: number, y: number) => {
   return t !== 'l' && t !== 'm';
 };
 
+/** No rival capital starts closer than this to the player's home. */
+export const RIVAL_MIN_HOME_DISTANCE = 11;
+
 /**
- * Places rival capitals at a fair distance from the player's home and from each other.
- * Spacing is relaxed step by step if the map does not allow it.
+ * Spreads rival capitals over the whole map, apart from the player's home and from each other.
+ * Spacing starts wide and is relaxed step by step until every clan has a place.
  */
 export function placeRivals(rng: Rng, world: World, home: { x: number; y: number }, count: number): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = [];
-  for (let spacing = 14; out.length < count && spacing >= 6; spacing -= 2) {
-    for (let attempt = 0; attempt < 3000 && out.length < count; attempt++) {
-      const angle = rng.next() * Math.PI * 2;
-      const r = 13 + rng.next() * 6;
-      const x = Math.round(home.x + Math.cos(angle) * r);
-      const y = Math.round(home.y + Math.sin(angle) * r);
-      if (x < 2 || y < 2 || x > world.width - 3 || y > world.height - 3 || !passable(world, x, y)) continue;
+  for (let spacing = 20; out.length < count && spacing >= 6; spacing -= 2) {
+    for (let attempt = 0; attempt < 4000 && out.length < count; attempt++) {
+      const x = rng.int(3, world.width - 4);
+      const y = rng.int(3, world.height - 4);
+      if (!passable(world, x, y)) continue;
+      if (distance(home, { x, y }) < Math.max(RIVAL_MIN_HOME_DISTANCE, spacing)) continue;
       if (out.some((p) => distance(p, { x, y }) < spacing)) continue;
       out.push({ x, y });
     }
@@ -173,7 +179,7 @@ export function generateBarbarians(rng: Rng, world: World, home: { x: number; y:
     const x = anchor ? anchor.x + rng.int(-NEAR_RADIUS, NEAR_RADIUS) : rng.int(1, world.width - 2);
     const y = anchor ? anchor.y + rng.int(-NEAR_RADIUS, NEAR_RADIUS) : rng.int(1, world.height - 2);
     if (x < 1 || y < 1 || x > world.width - 2 || y > world.height - 2 || !passable(world, x, y)) continue;
-    const d = distance(home, { x, y });
+    const d = nearest([home, ...rivals], { x, y });
     if (d < 3) continue;
     if (anchor && distance(anchor, { x, y }) > NEAR_RADIUS) continue;
     if (taken.some((p) => distance(p, { x, y }) < MIN_SPACING)) continue;
@@ -209,7 +215,7 @@ export function generateBarbarians(rng: Rng, world: World, home: { x: number; y:
 
 export function generateWorld(rng: Rng): World {
   const terrain = generateTerrain(rng, WORLD_SIZE);
-  return { width: WORLD_SIZE, height: WORLD_SIZE, terrain, explored: '0'.repeat(WORLD_SIZE * WORLD_SIZE) };
+  return { width: WORLD_SIZE, height: WORLD_SIZE, terrain, explored: '1'.repeat(WORLD_SIZE * WORLD_SIZE) };
 }
 
 /**

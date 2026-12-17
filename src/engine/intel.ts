@@ -177,8 +177,8 @@ export function estimateLoyalty(state: GameState, id: VillageId, travel = 0): nu
 
 export const describeQuality = (e: DefenderEstimate): string => {
   if (e.quality === 'rumor') return 'Rumors only: no scout has seen this place.';
-  const when = e.age === 0 ? 'this turn' : `${e.age} turn${e.age > 1 ? 's' : ''} ago`;
+  const when = e.age === 0 ? 'today' : `${e.age} day${e.age > 1 ? 's' : ''} ago`;
   return e.quality === 'exact' ? `Exact count, seen ${when}.` : `Rough count, seen ${when}.`;
 };
 
-export const traitLabel = (t: TraitId) => `${TRAITS[t].icon} ${TRAITS[t].name}`;
+export const traitLabel = (t: TraitId) => TRAITS[t].name;
