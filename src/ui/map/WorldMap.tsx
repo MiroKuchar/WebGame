@@ -7,6 +7,7 @@ import { isExplored, terrainAt, villageAt } from '../../engine/world';
 import { useClock } from '../../store/clock';
 import { Icon } from '../icons/Icon';
 import { drawMap, drawMinimap, OASIS_COLOR, TERRAIN_NAME, TIER_COLOR, TILE } from './mapDraw';
+import type { Halo } from './mapDraw';
 
 const MAP_PX = (w: { width: number }) => w.width * TILE;
 const MAX_ZOOM = 8;
@@ -29,6 +30,7 @@ export function WorldMap({
   hint,
   showYou = true,
   focus,
+  halo,
 }: {
   game: GameState;
   /** Where the map opens, and what the centre button goes back to. */
@@ -41,6 +43,8 @@ export function WorldMap({
   /** Shown in the hover line while the pointer is off the map. */
   hint: ReactNode;
   showYou?: boolean;
+  /** Overlay halos around villages (observer). */
+  halo?: Halo | null;
   /** Pans (and zooms in, if needed) to this tile whenever a new one is given. */
   focus?: { x: number; y: number; key: number } | null;
 }) {
@@ -102,7 +106,7 @@ export function WorldMap({
       x1: Math.ceil(shown.cx + span.w / 2) + 1,
       y1: Math.ceil(shown.cy + span.h / 2) + 1,
     };
-    drawMap(ctx, game, view, selection, activeId, useClock.getState().progress);
+    drawMap(ctx, game, view, selection, activeId, useClock.getState().progress, halo);
     const mini = miniRef.current;
     if (mini) {
       const size = MINI * dpr;

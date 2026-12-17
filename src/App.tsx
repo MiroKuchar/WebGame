@@ -4,6 +4,7 @@ import { TopBar } from './ui/components/TopBar';
 import { MainMenu } from './ui/screens/MainMenu';
 import { useClockTicker } from './ui/hooks/useClockTicker';
 import { useWiki } from './wiki/store';
+import { useDossier } from './ui/dossier/store';
 
 // Screens load on demand, so the main menu comes up fast; once it is up they are fetched in the background.
 // A fetched screen renders directly: going through React.lazy every time would flash the fallback for a moment.
@@ -30,7 +31,8 @@ const GameMenu = screen(() => import('./ui/components/GameMenu'), (m) => m.GameM
 const EndScreen = screen(() => import('./ui/screens/EndScreen'), (m) => m.EndScreen);
 const ObserverView = screen(() => import('./ui/screens/ObserverView'), (m) => m.ObserverView);
 const WikiOverlay = screen(() => import('./ui/wiki/WikiOverlay'), (m) => m.WikiOverlay);
-const SCREENS = [VillageView, MapView, ReportsView, TribesView, WarlordView, ChronicleView, GameMenu, EndScreen, ObserverView, WikiOverlay];
+const DossierOverlay = screen(() => import('./ui/dossier/DossierOverlay'), (m) => m.DossierOverlay);
+const SCREENS = [VillageView, MapView, ReportsView, TribesView, WarlordView, ChronicleView, GameMenu, EndScreen, ObserverView, WikiOverlay, DossierOverlay];
 
 /** Fetches every screen once the browser is idle, so switching never waits on the network. */
 function usePreload() {
@@ -40,6 +42,16 @@ function usePreload() {
     const id = ric ? ric(go) : window.setTimeout(go, 600);
     return () => (ric ? (window as unknown as { cancelIdleCallback: (n: number) => void }).cancelIdleCallback(id) : clearTimeout(id));
   }, []);
+}
+
+/** The details window, mounted only while it shows something. */
+function Dossier() {
+  const open = useDossier((s) => s.current !== null);
+  return open ? (
+    <Suspense fallback={null}>
+      <DossierOverlay />
+    </Suspense>
+  ) : null;
 }
 
 /** The wiki overlay, mounted only while it is open. */
@@ -93,6 +105,7 @@ export default function App() {
         <Suspense fallback={<main className="loading" />}>
           <ObserverView />
         </Suspense>
+        <Dossier />
         <Wiki />
         <Toast />
       </>
@@ -125,6 +138,7 @@ export default function App() {
         {view === 'chronicle' && <ChronicleView />}
       </Suspense>
       <Suspense fallback={null}>{menuOpen && <GameMenu />}</Suspense>
+      <Dossier />
       <Wiki />
       <Toast />
     </div>

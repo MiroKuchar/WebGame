@@ -29,6 +29,8 @@ import { useHoldClock } from '../hooks/useClockTicker';
 import { useWiki } from '../../wiki/store';
 import { OASIS_NAME, TERRAIN_NAME, TIER_NAME } from '../map/mapDraw';
 import { WorldMap } from '../map/WorldMap';
+import { ClanLink } from '../dossier/Links';
+import { openVillage } from '../dossier/store';
 
 export function MapView({ village }: { village: Village }) {
   const game = useGameState();
@@ -124,6 +126,9 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
           >
             Go to village
           </button>
+          <button onClick={() => openVillage(v.id)}>
+            <Icon name="eye" /> Details
+          </button>
           {v.id !== home.id && (
             <button className="primary" onClick={() => onAct(v.id, 'reinforce')}>
               <Icon name="reinforce" /> {MISSIONS.reinforce.label} from {home.name}
@@ -145,7 +150,7 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
         {v.name}{' '}
         {tribe ? (
           <span className="muted">
-            <span className="dot" style={{ background: tribe.color }} /> {tribe.name}
+            <ClanLink owner={tribe.id} />
           </span>
         ) : (
           <span className="muted">{v.relic ? 'Relic shrine' : TIER_NAME[v.barbarian?.tier ?? 1]}</span>
@@ -178,7 +183,12 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
         </p>
       )}
       <IntelPanel game={game} village={v} />
-      <ActionButtons target={v} missions={['scout', 'raid', 'assault']} onAct={onAct} />
+      <div className="row-between">
+        <ActionButtons target={v} missions={['scout', 'raid', 'assault']} onAct={onAct} />
+        <button onClick={() => openVillage(v.id)} title="Everything you know about this village">
+          <Icon name="eye" /> Details
+        </button>
+      </div>
     </section>
   );
 }

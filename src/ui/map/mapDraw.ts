@@ -211,7 +211,21 @@ export interface View {
  * Draws the whole map for one frame. The context's transform maps map units to the screen.
  * `progress` (0–1) moves armies smoothly between days.
  */
-export function drawMap(ctx: CanvasRenderingContext2D, game: GameState, view: View, sel: { x: number; y: number } | null, activeId: string, progress: number) {
+/** Halos around villages, 0–1 each, in one colour: the observer's map overlays. */
+export interface Halo {
+  values: Map<string, number>;
+  color: string;
+}
+
+export function drawMap(
+  ctx: CanvasRenderingContext2D,
+  game: GameState,
+  view: View,
+  sel: { x: number; y: number } | null,
+  activeId: string,
+  progress: number,
+  halo?: Halo | null,
+) {
   const w = game.world;
   const tilePx = view.scale * TILE;
   ctx.imageSmoothingEnabled = true;
@@ -246,17 +260,42 @@ export function drawMap(ctx: CanvasRenderingContext2D, game: GameState, view: Vi
     ctx.stroke();
   }
 
+  // Overlay halos under the villages: bigger and stronger for larger values.
+  if (halo) {
+    for (const [id, f] of halo.values) {
+      const v = game.villages[id];
+      if (!v || f <= 0 || v.x < view.x0 - 3 || v.x > view.x1 + 3 || v.y < view.y0 - 3 || v.y > view.y1 + 3) continue;
+      const cx = v.x * TILE + TILE / 2;
+      const cy = v.y * TILE + TILE / 2;
+      const r = TILE * (0.7 + 2.6 * Math.sqrt(f));
+      const g = ctx.createRadialGradient(cx, cy, TILE * 0.2, cx, cy, r);
+      g.addColorStop(0, halo.color + 'dd');
+      g.addColorStop(0.55, halo.color + '77');
+      g.addColorStop(1, halo.color + '00');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // Armies on the move: a dashed route and a marker gliding along it.
   const px = 1 / view.scale;
   for (const m of game.movements) {
     const mine = game.villages[m.homeId]?.owner === 'player';
-    if ((!mine && !m.spotted) || m.fromId === m.toId) continue;
+    // An observer sees every army, in its clan's colour.
+    if ((!mine && !m.spotted && !game.observer) || m.fromId === m.toId) continue;
     const from = game.villages[m.fromId];
     const to = game.villages[m.toId];
     if (!from || !to) continue;
     const t = journey(m, game.turn, progress);
     const [ax, ay, bx, by] = [from.x, from.y, to.x, to.y].map((c) => c * TILE + TILE / 2);
-    const color = !mine
+    const home = game.villages[m.homeId];
+    const color = game.observer
+      ? home
+        ? villageColor(game, home)
+        : '#cccccc'
+      : !mine
       ? '#ff3c3c'
       : m.merchants
         ? '#f2b46b'

@@ -1,76 +1,67 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { CULTURES } from '../../data/cultures';
 import { RELICS } from '../../data/relics';
 import { PERSONALITIES } from '../../data/tribes';
 import { UNIT_IDS } from '../../data/units';
 import { totalUnits } from '../../engine/army';
 import { ownerName, rankings, standing, villagesOf } from '../../engine/diplomacy';
-import { worldNews, type NewsItem } from '../../engine/news';
+import type { NewsItem } from '../../engine/news';
 import { relicsOf } from '../../engine/realm';
 import type { GameState, Owner, TribeId } from '../../engine/types';
 import { villageAt } from '../../engine/world';
 import { OBSERVER_SPEEDS, useClock } from '../../store/clock';
 import { useGame, useGameState } from '../../store/gameStore';
 import { useWiki } from '../../wiki/store';
+import { fmt } from '../charts/chartUtils';
 import { ClockControls } from '../components/ClockControls';
 import { Pager } from '../components/Pager';
+import { ClanLink, VillageLink } from '../dossier/Links';
+import { openVillage } from '../dossier/store';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 import { WorldMap } from '../map/WorldMap';
-
-/** Most news lines kept. */
-const MAX_NEWS = 400;
+import { Charts } from '../observer/Charts';
+import { Ledger } from '../observer/Ledger';
+import { OVERLAY_INFO, overlayHalo, overlayValues } from '../observer/overlay';
+import { OBSERVER_TABS, OVERLAYS, syncObserver, useObserver, type ObserverTab } from '../observer/store';
+import { World } from '../observer/World';
+import { ReportsView } from './ReportsView';
 
 const isClan = (o: Owner): o is TribeId => o !== 'player' && o !== 'barbarian';
 
+const TAB_LABEL: Record<ObserverTab, string> = { map: 'Map', ledger: 'Ledger', charts: 'Charts', reports: 'Reports', world: 'World' };
+
 /**
- * Observer mode: a world of AI clans, watched rather than played. The map shows everything; the side
- * has the standings, the clan you follow and the news of the land. Nothing here can change the world.
+ * Observer mode: a world of AI clans, watched rather than played. Five screens: the map (with overlays,
+ * standings, the followed clan and the news), the ledger of every clan, charts over time, every battle's
+ * report, and the land as a whole. Any village or clan name opens its details. Nothing here changes the world.
  */
 export function ObserverView() {
   const game = useGameState();
   const quit = useGame((s) => s.quitToMenu);
   const openWiki = useWiki((s) => s.openWiki);
-  const [followed, setFollowed] = useState<TribeId | null>(null);
-  const [selection, setSelection] = useState<{ x: number; y: number } | null>(null);
-  const [focus, setFocus] = useState<{ x: number; y: number; key: number } | null>(null);
-  const show = (x: number, y: number) => {
-    setSelection({ x, y });
-    setFocus((f) => ({ x, y, key: (f?.key ?? 0) + 1 }));
-  };
-  const [news, setNews] = useState<NewsItem[]>(() => [{ turn: 1, kind: 'pact', text: `${game.tribeOrder.length} clans wake in a wide land.`, owners: [] }]);
-  const [onlyFollowed, setOnlyFollowed] = useState(false);
+  const tab = useObserver((s) => s.tab);
+  const setTab = useObserver((s) => s.setTab);
 
-  // A watched world starts running at 2×; H opens the wiki as everywhere else.
-  useEffect(() => useClock.setState({ speed: 2, lastSpeed: 2 }), [game.gameId]);
+  // A watched world starts running at 2×; H opens the wiki and 1–5 switch screens.
+  useEffect(() => {
+    syncObserver(game.gameId, game.tribeOrder.length);
+    useClock.setState({ speed: 2, lastSpeed: 2 });
+    // Only when a new world opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.gameId]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;
-      if (e.key.toLowerCase() === 'h' && !useWiki.getState().open) openWiki('topic:observer');
+      const typing = (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing) return;
+      if (document.querySelector('.modal-backdrop')) return;
+      if (e.key.toLowerCase() === 'h') openWiki('topic:observer');
+      const n = Number(e.key);
+      if (n >= 1 && n <= OBSERVER_TABS.length) setTab(OBSERVER_TABS[n - 1]);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openWiki]);
-
-  // News comes from comparing the world before and after each day.
-  useEffect(
-    () =>
-      useGame.subscribe((s, prev) => {
-        if (!s.game || !prev.game || s.game === prev.game || !s.game.observer || s.game.gameId !== prev.game.gameId) return;
-        if (s.game.turn === prev.game.turn) return;
-        const fresh = worldNews(prev.game, s.game);
-        if (fresh.length) setNews((n) => [...n, ...fresh].slice(-MAX_NEWS));
-      }),
-    [],
-  );
-
-  const follow = (id: TribeId | null) => {
-    setFollowed(id);
-    const capital = id ? villagesOf(game, id)[0] : undefined;
-    if (capital) show(capital.x, capital.y);
-  };
-  const followedAlive = followed && game.tribes[followed] && game.tribes[followed].fallen === undefined ? followed : null;
-  const home = followedAlive ? villagesOf(game, followedAlive)[0] : undefined;
+  }, [openWiki, setTab]);
 
   return (
     <div className="app observer">
@@ -81,63 +72,120 @@ export function ObserverView() {
         <div className="observer-title">
           <Icon name="eye" />
           <strong>Observing</strong>
-          <span className="muted small">
-            {game.tribeOrder.filter((id) => game.tribes[id].fallen === undefined).length} of {game.tribeOrder.length} clans standing
-          </span>
+          <span className="muted small">{game.tribeOrder.filter((id) => game.tribes[id].fallen === undefined).length} clans</span>
         </div>
+        <nav className="tabs">
+          {OBSERVER_TABS.map((t, i) => (
+            <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)} title={`Shortcut: ${i + 1}`}>
+              {TAB_LABEL[t]}
+            </button>
+          ))}
+        </nav>
         {game.outcome?.by && (
           <span className="observer-winner">
             <Icon name="trophy" /> {ownerName(game, game.outcome.by)} won on day {game.outcome.turn}
           </span>
         )}
         <span className="spacer" />
-        <button
-          className="ghost icon-btn"
-          onClick={() => openWiki('topic:observer')}
-          title="About observer mode (H opens the wiki)"
-          aria-label="About observer mode"
-        >
+        <button className="ghost icon-btn" onClick={() => openWiki('topic:observer')} title="About observer mode (H opens the wiki)" aria-label="About observer mode">
           <Icon name="wiki" />
         </button>
         <ClockControls speeds={OBSERVER_SPEEDS} />
       </header>
-      <main className="observer-main">
+      {tab === 'map' && <MapPage game={game} />}
+      {tab === 'ledger' && <Ledger game={game} />}
+      {tab === 'charts' && <Charts game={game} />}
+      {tab === 'reports' && <ReportsView />}
+      {tab === 'world' && <World game={game} />}
+    </div>
+  );
+}
+
+function MapPage({ game }: { game: GameState }) {
+  const followed = useObserver((s) => s.followed);
+  const selection = useObserver((s) => s.selection);
+  const focus = useObserver((s) => s.focus);
+  const overlay = useObserver((s) => s.overlay);
+  const setOverlay = useObserver((s) => s.setOverlay);
+  const follow = useObserver((s) => s.follow);
+  const select = useObserver((s) => s.select);
+  const followedAlive = followed && game.tribes[followed] && game.tribes[followed].fallen === undefined ? followed : null;
+  const home = followedAlive ? villagesOf(game, followedAlive)[0] : undefined;
+  const ov = useMemo(() => overlayValues(game, overlay), [game, overlay]);
+  const halo = useMemo(() => overlayHalo(ov.values, ov.max, overlay), [ov, overlay]);
+  const info = OVERLAY_INFO[overlay];
+
+  return (
+    <main className="observer-main">
+      <div className="observer-map">
+        <div className="overlay-bar">
+          <span className="muted small">Overlay</span>
+          <div className="seg" role="group" aria-label="Map overlay">
+            {OVERLAYS.map((o) => (
+              <button key={o} className={overlay === o ? 'active' : ''} onClick={() => setOverlay(o)} title={OVERLAY_INFO[o].help}>
+                <Icon name={OVERLAY_INFO[o].icon} /> {OVERLAY_INFO[o].label}
+              </button>
+            ))}
+          </div>
+          {overlay !== 'none' && (
+            <span className="overlay-legend small">
+              <i style={{ background: info.color }} />
+              {ov.max > 0 ? (
+                <>
+                  bigger halo, more {info.unit} · most: {ov.top && <VillageLink id={ov.top} />} {fmt(ov.max)}
+                </>
+              ) : (
+                <>nothing to show yet</>
+              )}
+            </span>
+          )}
+        </div>
         <WorldMap
           game={game}
           home={home ?? null}
           homeLabel="Centre on the followed clan"
           selection={selection}
           focus={focus}
+          halo={halo}
           onSelect={(tile) => {
-            setSelection(tile);
+            select(tile);
             const v = tile ? villageAt(game, tile.x, tile.y) : undefined;
-            if (v && isClan(v.owner)) setFollowed(v.owner);
+            if (v && isClan(v.owner)) useObserver.setState({ followed: v.owner });
           }}
-          hint="Click a clan's village to follow that clan. Drag to move, scroll to zoom."
+          hint="Click a village to follow its clan; Details shows everything about it. Drag to move, scroll to zoom."
           showYou={false}
         />
-        <aside className="observer-side">
-          <Standings game={game} followed={followedAlive} onFollow={follow} />
-          {followedAlive && <ClanCard game={game} id={followedAlive} onClose={() => follow(null)} />}
-          <NewsFeed
-            game={game}
-            news={onlyFollowed && followedAlive ? news.filter((n) => n.owners.includes(followedAlive)) : news}
-            onlyFollowed={onlyFollowed}
-            canFilter={!!followedAlive}
-            setOnlyFollowed={setOnlyFollowed}
-            onShow={(id) => {
-              const v = game.villages[id];
-              if (v) show(v.x, v.y);
-            }}
-          />
-        </aside>
-      </main>
-    </div>
+      </div>
+      <aside className="observer-side">
+        <Standings game={game} followed={followedAlive} onFollow={follow} />
+        <Selected game={game} />
+        {followedAlive && <ClanCard game={game} id={followedAlive} onClose={() => follow(null)} />}
+        <NewsFeed game={game} />
+      </aside>
+    </main>
   );
 }
 
-function Swatch({ game, owner }: { game: GameState; owner: Owner }) {
-  return <i className="swatch-dot" style={{ background: isClan(owner) ? game.tribes[owner].color : '#8a7a62' }} />;
+/** The selected village, one click from its details. */
+function Selected({ game }: { game: GameState }) {
+  const selection = useObserver((s) => s.selection);
+  const v = selection ? villageAt(game, selection.x, selection.y) : undefined;
+  if (!v) return null;
+  return (
+    <section className="panel selected-card">
+      <div className="panel-title">
+        <h2>
+          <VillageLink id={v.id} />
+        </h2>
+        <button onClick={() => openVillage(v.id)}>
+          <Icon name="eye" /> Details
+        </button>
+      </div>
+      <p className="small">
+        <ClanLink owner={v.owner} /> · ({v.x}, {v.y}) · <Icon name="defense" /> {fmt(totalUnits(v.troops))} at home
+      </p>
+    </section>
+  );
 }
 
 /** The clans by score; click one to follow it. */
@@ -177,14 +225,14 @@ function Standings({ game, followed, onFollow }: { game: GameState; followed: Tr
                 <tr key={id} className={followed === id ? 'clickable active' : 'clickable'} onClick={() => onFollow(id)}>
                   <td className="muted">{rows.indexOf(r) + 1}</td>
                   <td className="clan-name">
-                    <Swatch game={game} owner={id} /> {game.tribes[id].name}
+                    <i className="swatch-dot" style={{ background: game.tribes[id].color }} /> {game.tribes[id].name}
                     {relics.map((rel) => (
                       <Icon key={rel} name={RELICS[rel].icon} title={RELICS[rel].name} />
                     ))}
                   </td>
                   <td>{r.villages}</td>
-                  <td>{r.population.toLocaleString('en')}</td>
-                  <td>{r.might.toLocaleString('en')}</td>
+                  <td>{fmt(r.population)}</td>
+                  <td>{fmt(r.might)}</td>
                 </tr>
               );
             })}
@@ -196,7 +244,7 @@ function Standings({ game, followed, onFollow }: { game: GameState; followed: Tr
   );
 }
 
-/** Everything about the followed clan. */
+/** The followed clan at a glance; its name opens the full details. */
 function ClanCard({ game, id, onClose }: { game: GameState; id: TribeId; onClose: () => void }) {
   const t = game.tribes[id];
   const vs = villagesOf(game, id);
@@ -206,14 +254,12 @@ function ClanCard({ game, id, onClose }: { game: GameState; id: TribeId; onClose
   const inField = marching.reduce((n, m) => n + totalUnits(m.troops), 0);
   const research = game.research[id]?.levels ?? {};
   const researched = UNIT_IDS.reduce((n, u) => n + (research[u] ?? 0), 0);
-  const pacts = game.pacts.filter((p) => p.a === id || p.b === id).map((p) => (p.a === id ? p.b : p.a));
-  const relics = relicsOf(game, id);
   const people = standing(game, id).population;
   return (
     <section className="panel clan-card">
       <div className="panel-title">
         <h2>
-          <Swatch game={game} owner={id} /> {t.name}
+          <ClanLink owner={id} />
         </h2>
         <button className="ghost icon-btn" onClick={onClose} aria-label="Stop following" title="Stop following">
           <Icon name="close" />
@@ -227,40 +273,27 @@ function ClanCard({ game, id, onClose }: { game: GameState; id: TribeId; onClose
           <Icon name="village" /> {vs.length}
         </span>
         <span title="Troops at home">
-          <Icon name="defense" /> {atHome.toLocaleString('en')}
+          <Icon name="defense" /> {fmt(atHome)}
         </span>
         <span title="Troops on the march">
-          <Icon name="march" /> {inField.toLocaleString('en')}
+          <Icon name="march" /> {fmt(inField)}
         </span>
         <span title="Smithy research levels">
           <Icon name="research" /> {researched}
         </span>
         <span title="People">
-          <Icon name="population" /> {people.toLocaleString('en')}
+          <Icon name="population" /> {fmt(people)}
         </span>
       </div>
-      <p className="small">
-        <span className="muted">Villages:</span> {vs.map((v) => v.name).join(', ') || 'none'}
+      <p className="small clan-villages">
+        <span className="muted">Villages:</span>{' '}
+        {vs.map((v, i) => (
+          <span key={v.id}>
+            {i > 0 && ', '}
+            <VillageLink id={v.id} />
+          </span>
+        ))}
       </p>
-      <p className="small">
-        <span className="muted">Pacts:</span> {pacts.length ? pacts.map((o) => ownerName(game, o)).join(', ') : 'none'}
-        {relics.length > 0 && (
-          <>
-            {' · '}
-            <span className="muted">Relics:</span> {relics.map((r) => RELICS[r].name).join(', ')}
-          </>
-        )}
-      </p>
-      {marching.length > 0 && (
-        <p className="small">
-          <span className="muted">On the march:</span>{' '}
-          {marching
-            .slice(0, 4)
-            .map((m) => `${m.kind === 'return' ? 'home from' : m.kind} ${game.villages[m.kind === 'return' ? m.fromId : m.toId]?.name ?? '?'}`)
-            .join(', ')}
-          {marching.length > 4 && ` and ${marching.length - 4} more`}
-        </p>
-      )}
     </section>
   );
 }
@@ -276,27 +309,26 @@ const NEWS_ICON: Record<NewsItem['kind'], string> = {
 };
 
 /** The news of the land, newest first. */
-function NewsFeed(p: {
-  game: GameState;
-  news: NewsItem[];
-  onlyFollowed: boolean;
-  canFilter: boolean;
-  setOnlyFollowed: (b: boolean) => void;
-  onShow: (villageId: string) => void;
-}) {
-  const newest = useMemo(() => [...p.news].reverse(), [p.news]);
+function NewsFeed({ game }: { game: GameState }) {
+  const news = useObserver((s) => s.news);
+  const followed = useObserver((s) => s.followed);
+  const onlyFollowed = useObserver((s) => s.onlyFollowed);
+  const setOnlyFollowed = useObserver((s) => s.setOnlyFollowed);
+  const show = useObserver((s) => s.show);
+  const canFilter = !!followed && game.tribes[followed]?.fallen === undefined;
+  const list = useMemo(() => [...(onlyFollowed && canFilter ? news.filter((n) => n.owners.includes(followed!)) : news)].reverse(), [news, onlyFollowed, canFilter, followed]);
   const [ref, rows] = useFit<HTMLUListElement>(38, 3);
-  const paged = usePaged(newest, rows);
+  const paged = usePaged(list, rows);
   return (
     <section className="panel news">
       <div className="panel-title">
         <h2>News of the land</h2>
-        {p.canFilter && (
+        {canFilter && (
           <div className="seg">
-            <button className={p.onlyFollowed ? '' : 'active'} onClick={() => p.setOnlyFollowed(false)}>
+            <button className={onlyFollowed ? '' : 'active'} onClick={() => setOnlyFollowed(false)}>
               All
             </button>
-            <button className={p.onlyFollowed ? 'active' : ''} onClick={() => p.setOnlyFollowed(true)}>
+            <button className={onlyFollowed ? 'active' : ''} onClick={() => setOnlyFollowed(true)}>
               Followed
             </button>
           </div>
@@ -304,20 +336,18 @@ function NewsFeed(p: {
       </div>
       <ul ref={ref} className="news-list">
         {paged.items.length === 0 && <li className="muted small">Nothing yet.</li>}
-        {paged.items.map((n, i) => (
-          <li
-            key={`${n.turn}-${i}-${n.text}`}
-            className={`${n.kind}${n.villageId ? ' clickable' : ''}`}
-            onClick={n.villageId ? () => p.onShow(n.villageId!) : undefined}
-            title={n.villageId ? 'Show on the map' : undefined}
-          >
-            <span className="news-day muted">{n.turn}</span>
-            <Icon name={NEWS_ICON[n.kind]} />
-            <span className="news-text">
-              {n.owners[0] && isClan(n.owners[0]) && <Swatch game={p.game} owner={n.owners[0]} />} {n.text}
-            </span>
-          </li>
-        ))}
+        {paged.items.map((n, i) => {
+          const v = n.villageId ? game.villages[n.villageId] : undefined;
+          return (
+            <li key={`${n.turn}-${i}-${n.text}`} className={`${n.kind}${v ? ' clickable' : ''}`} onClick={v ? () => show(v.x, v.y) : undefined} title={v ? 'Show on the map' : undefined}>
+              <span className="news-day muted">{n.turn}</span>
+              <Icon name={NEWS_ICON[n.kind]} />
+              <span className="news-text">
+                {n.owners[0] && isClan(n.owners[0]) && game.tribes[n.owners[0]] && <i className="swatch-dot" style={{ background: game.tribes[n.owners[0]].color }} />} {n.text}
+              </span>
+            </li>
+          );
+        })}
       </ul>
       <Pager {...paged} />
     </section>

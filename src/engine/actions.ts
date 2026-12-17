@@ -14,6 +14,20 @@ import type { ActionResult, ConstructionTarget, GameAction, GameEvent, GameState
 import { storageCaps } from './village';
 
 /**
+ * The state copied for a change. Reports, log lines and history points never change once written, so the
+ * new state shares them (in new arrays) instead of copying them: in a busy world they are most of the state.
+ */
+export function copyState(state: GameState): GameState {
+  const { reports, log, clanHistory, worldHistory, ...rest } = state;
+  const next = structuredClone(rest) as GameState;
+  next.reports = reports.slice();
+  next.log = log.slice();
+  if (clanHistory) next.clanHistory = { ...clanHistory };
+  if (worldHistory) next.worldHistory = worldHistory;
+  return next;
+}
+
+/**
  * The single entry point for changing the game. Pure: it returns a new state
  * and never mutates the input.
  */
@@ -21,7 +35,7 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
   if (state.outcome && !(state.playOn && state.outcome.kind !== 'defeat') && action.type !== 'markReportRead' && action.type !== 'markAllReportsRead' && action.type !== 'playOn') {
     return { ok: false, error: 'The game is over' };
   }
-  const next = structuredClone(state);
+  const next = copyState(state);
   const fail = (error: string): ActionResult => ({ ok: false, error });
   const ownVillage = (id: string) => {
     const v = next.villages[id];
@@ -95,13 +109,13 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       return { ok: true, state: next };
     }
     case 'markReportRead': {
-      const r = next.reports.find((x) => x.id === action.reportId);
-      if (!r) return fail('Unknown report');
-      r.read = true;
+      // Reports are shared with the previous state: replace the one that changes, never mutate it.
+      if (!next.reports.some((x) => x.id === action.reportId)) return fail('Unknown report');
+      next.reports = next.reports.map((x) => (x.id === action.reportId ? { ...x, read: true } : x));
       return { ok: true, state: next };
     }
     case 'markAllReportsRead':
-      next.reports.forEach((r) => (r.read = true));
+      next.reports = next.reports.map((r) => (r.read ? r : { ...r, read: true }));
       return { ok: true, state: next };
     case 'renameVillage': {
       const v = ownVillage(action.villageId);

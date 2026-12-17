@@ -1,12 +1,14 @@
 import { BUILDINGS } from '../../data/buildings';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
-import { ownerName } from '../../engine/diplomacy';
 import { APPROACHES, DOCTRINES, OPENINGS } from '../../data/tactics';
 import { TRAITS } from '../../data/traits';
 import { UNIT_IDS, UNITS } from '../../data/units';
 import { subUnits, totalUnits } from '../../engine/army';
-import type { BattleReport, BattleResult, GameState, Report, ScoutReport } from '../../engine/types';
+import type { BattleReport, BattleResult, GameState, Owner, Report, ScoutReport } from '../../engine/types';
 import { useGame, useGameState } from '../../store/gameStore';
+import { useState } from 'react';
+import { ClanLink, VillageLink } from '../dossier/Links';
+import { showOnMap } from '../dossier/store';
 import { Pager } from '../components/Pager';
 import { UnitTable } from '../components/Units';
 import { useFit, usePaged } from '../hooks/useFit';
@@ -22,21 +24,29 @@ const RESULT_TEXT: Record<BattleResult, string> = {
   stalemate: 'Neither side gave way; the raiders withdrew.',
 };
 
-/** Title and win/loss from the player's point of view. */
+/** Title and win/loss: from the player's side when they fought, else from the attacker's (observer). */
 function headline(game: GameState, r: Report): { title: string; good: boolean } {
   if (r.kind === 'scout') {
     return { title: `Scouting ${game.villages[r.targetVillageId]?.name}`, good: r.seen !== null };
   }
-  const defender = game.villages[r.defenderVillageId]?.name;
+  const defender = game.villages[r.defenderVillageId]?.name ?? 'a ruined village';
   if (r.defenderOwner === 'player') {
     return { title: `Defense of ${defender}`, good: !r.attackerWon };
   }
-  return { title: `${r.mission === 'raid' ? 'Raid' : 'Assault'} on ${defender}`, good: r.attackerWon };
+  return { title: `${r.captured ? 'Capture of' : r.mission === 'raid' ? 'Raid on' : 'Assault on'} ${defender}`, good: r.attackerWon };
 }
+
+const involvesPlayer = (r: Report) => r.kind === 'scout' || r.attackerOwner === 'player' || r.defenderOwner === 'player';
 
 /** One line under a report's title: what it came to. */
 function summary(r: Report): string {
   if (r.kind === 'scout') return r.seen ? `${r.sent - r.lost} of ${r.sent} Scouts back · ${r.seen.tier === 1 ? 'rough count' : 'exact count'}` : `All ${r.sent} Scouts caught`;
+  if (!involvesPlayer(r)) {
+    const loot = RESOURCE_KEYS.reduce((s, k) => s + r.loot[k], 0);
+    const parts = [`attackers lost ${totalUnits(r.attackerLosses)}`, `defenders ${totalUnits(r.defenderLosses)}`];
+    if (loot > 0) parts.push(`loot ${loot.toLocaleString('en')}`);
+    return parts.join(' · ');
+  }
   const mine = r.defenderOwner === 'player' ? r.defenderLosses : r.attackerLosses;
   const theirs = r.defenderOwner === 'player' ? r.attackerLosses : r.defenderLosses;
   const loot = RESOURCE_KEYS.reduce((s, k) => s + r.loot[k], 0);
@@ -46,29 +56,105 @@ function summary(r: Report): string {
   return parts.join(' · ');
 }
 
+type ReportKind = 'all' | 'battles' | 'captures' | 'scouting';
+const KIND_LABEL: Record<ReportKind, string> = { all: 'All', battles: 'Battles', captures: 'Captures', scouting: 'Scouting' };
+
+function matches(game: GameState, r: Report, kind: ReportKind, clan: string, text: string): boolean {
+  if (kind === 'battles' && r.kind !== 'battle') return false;
+  if (kind === 'captures' && !(r.kind === 'battle' && r.captured)) return false;
+  if (kind === 'scouting' && r.kind !== 'scout') return false;
+  if (clan) {
+    const owners = r.kind === 'battle' ? [r.attackerOwner, r.defenderOwner] : [game.villages[r.targetVillageId]?.owner];
+    if (!owners.includes(clan as Owner)) return false;
+  }
+  if (text) {
+    const ids = r.kind === 'battle' ? [r.attackerVillageId, r.defenderVillageId] : [r.attackerVillageId, r.targetVillageId];
+    const q = text.toLowerCase();
+    if (!ids.some((id) => game.villages[id]?.name.toLowerCase().includes(q))) return false;
+  }
+  return true;
+}
+
 export function ReportsView() {
   const game = useGameState();
   const openId = useGame((s) => s.openReportId);
   const openReport = useGame((s) => s.openReport);
   const dispatch = useGame((s) => s.dispatch);
-  const reports = [...game.reports].reverse();
-  const open = reports.find((r) => r.id === openId) ?? null;
+  const [kind, setKind] = useState<ReportKind>('all');
+  const [clan, setClan] = useState('');
+  const [text, setText] = useState('');
+  const all = [...game.reports].reverse();
+  const reports = all.filter((r) => matches(game, r, kind, clan, text.trim()));
+  const open = all.find((r) => r.id === openId) ?? null;
   const [ref, rows] = useFit<HTMLUListElement>(46, 3);
   const paged = usePaged(reports, rows);
+  // Clans that appear in the reports (for the player), or every clan (observer).
+  const clans = game.tribeOrder.filter(
+    (id) => game.observer || game.reports.some((r) => (r.kind === 'battle' ? r.attackerOwner === id || r.defenderOwner === id : game.villages[r.targetVillageId]?.owner === id)),
+  );
+  const filtered = kind !== 'all' || clan !== '' || text.trim() !== '';
 
   return (
     <main className="reports-view">
       <section className="panel report-list">
         <div className="row-between">
-          <h2>Reports</h2>
+          <h2>{game.observer ? 'Reports of the land' : 'Reports'}</h2>
           {reports.some((r) => !r.read) && (
             <button className="link-btn" onClick={() => dispatch({ type: 'markAllReportsRead' })}>
               mark all read
             </button>
           )}
         </div>
+        <div className="report-filters">
+          <div className="seg" role="group" aria-label="Kind of report">
+            {(Object.keys(KIND_LABEL) as ReportKind[]).map((k) => (
+              <button
+                key={k}
+                className={kind === k ? 'active' : ''}
+                onClick={() => {
+                  setKind(k);
+                  paged.reset();
+                }}
+              >
+                {KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          <div className="report-filter-row">
+            <select
+              value={clan}
+              onChange={(e) => {
+                setClan(e.target.value);
+                paged.reset();
+              }}
+              aria-label="Clan"
+            >
+              <option value="">Every clan</option>
+              <option value="barbarian">Barbarians</option>
+              {clans.map((id) => (
+                <option key={id} value={id}>
+                  {game.tribes[id].name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="search"
+              placeholder="Village…"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                paged.reset();
+              }}
+              aria-label="Village name"
+            />
+          </div>
+        </div>
         <ul ref={ref}>
-          {reports.length === 0 && <li className="muted small">No reports yet. Scout or attack a village from the map.</li>}
+          {reports.length === 0 && (
+            <li className="muted small empty">
+              {filtered ? 'No reports match.' : game.observer ? 'No battles yet. The clans are still gathering their strength.' : 'No reports yet. Scout or attack a village from the map.'}
+            </li>
+          )}
           {paged.items.map((r) => {
             const h = headline(game, r);
             return (
@@ -103,16 +189,8 @@ export function ReportsView() {
 }
 
 function ShowOnMap({ x, y }: { x: number; y: number }) {
-  const selectTile = useGame((s) => s.selectTile);
-  const setView = useGame((s) => s.setView);
   return (
-    <button
-      className="link-btn"
-      onClick={() => {
-        selectTile({ x, y });
-        setView('map');
-      }}
-    >
+    <button className="link-btn" onClick={() => showOnMap(x, y)}>
       Show on map
     </button>
   );
@@ -129,6 +207,15 @@ function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport
         </h2>
         {target && <ShowOnMap x={target.x} y={target.y} />}
       </div>
+      <p className="report-who small">
+        Scouts from <VillageLink id={r.attackerVillageId} /> at <VillageLink id={r.targetVillageId} />
+        {target && (
+          <>
+            {' '}
+            (<ClanLink owner={target.owner} />)
+          </>
+        )}
+      </p>
       <p className={s ? 'banner win' : 'banner loss'}>
         {s ? `${r.sent - r.lost} of ${r.sent} Scouts returned with intel (tier ${s.tier}).` : `All ${r.sent} Scouts were caught.`}
       </p>
@@ -256,13 +343,14 @@ function SideCard(p: {
 }) {
   const sent = totalUnits(p.troops);
   const lost = totalUnits(p.losses);
-  const who = p.owner === 'player' ? 'your tribe' : p.owner === 'barbarian' ? 'barbarians' : ownerName(p.game, p.owner);
   return (
     <div className={`report-card side-card ${p.won ? 'won' : 'lost'}`}>
       <div className="side-head">
         <span className="side-role">{p.role}</span>
-        <strong>{p.village?.name ?? 'A ruined village'}</strong>
-        <span className="muted small">{who}</span>
+        <strong>{p.village ? <VillageLink id={p.village.id} /> : 'A ruined village'}</strong>
+        <span className="muted small">
+          <ClanLink owner={p.owner} />
+        </span>
         <span className={`side-result ${p.won ? 'win' : 'loss'}`}>{p.won ? 'won' : 'lost'}</span>
       </div>
       <UnitTable
@@ -289,7 +377,9 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
   const lootTotal = RESOURCE_KEYS.reduce((s, k) => s + r.loot[k], 0);
   const luckPct = Math.round(r.luck * 100);
   const playerDefends = r.defenderOwner === 'player';
+  const neutral = !involvesPlayer(r);
   const other = playerDefends ? attacker : defender;
+  const winner = r.attackerWon ? r.attackerOwner : r.defenderOwner;
 
   return (
     <section className="panel report-detail">
@@ -299,12 +389,37 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
         </h2>
         {other && <ShowOnMap x={other.x} y={other.y} />}
       </div>
-      <p className={h.good ? 'banner win' : 'banner loss'}>
-        {h.good ? 'Victory. ' : 'Defeat. '}
-        {RESULT_TEXT[r.result]}
+      <p className="report-who small">
+        <ClanLink owner={r.attackerOwner} /> from <VillageLink id={r.attackerVillageId} /> against <ClanLink owner={r.defenderOwner} /> at{' '}
+        <VillageLink id={r.defenderVillageId} />
       </p>
-      {r.captured && <p className="banner conquest">
-          <Icon name="noble" /> {defender?.name} has sworn loyalty to your tribe! The surviving army now garrisons it.</p>}
+      {neutral ? (
+        <p className="banner neutral">
+          {winner === 'barbarian' ? 'The barbarians held. ' : (
+            <>
+              <ClanLink owner={winner} /> won.{' '}
+            </>
+          )}
+          {RESULT_TEXT[r.result]}
+        </p>
+      ) : (
+        <p className={h.good ? 'banner win' : 'banner loss'}>
+          {h.good ? 'Victory. ' : 'Defeat. '}
+          {RESULT_TEXT[r.result]}
+        </p>
+      )}
+      {r.captured && (
+        <p className="banner conquest">
+          <Icon name="noble" /> {defender?.name}{' '}
+          {r.attackerOwner === 'player' ? (
+            'has sworn loyalty to your tribe! The surviving army now garrisons it.'
+          ) : (
+            <>
+              now belongs to <ClanLink owner={r.attackerOwner} />. The surviving army garrisons it.
+            </>
+          )}
+        </p>
+      )}
 
       <div className="chips">
         <span title="Approach">
@@ -440,7 +555,7 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
               {r.warlord.escaped && ' · escaped alone'}
             </p>
           )}
-          <h3>{playerDefends ? 'Plundered' : r.captured ? 'Stores (now yours)' : 'Loot'}</h3>
+          <h3>{playerDefends ? 'Plundered' : r.captured ? (neutral ? 'Stores taken' : 'Stores (now yours)') : 'Loot'}</h3>
           {lootTotal > 0 ? (
             <>
               <div className="cost loot big">

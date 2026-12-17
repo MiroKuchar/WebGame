@@ -11,6 +11,7 @@ import { captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_TURNS 
 import { hasPact, ownerName, recordGrievance } from './diplomacy';
 import { DEFENDING_SCOUT_STRENGTH, observe, recordBattleIntel, recordSnapshot, tierForSurvivors } from './intel';
 import { deliverGoods } from './market';
+import { tallyBattle } from './worldStats';
 import type { Rng } from './rng';
 import type { ArmyMission, BattleReport, GameEvent, GameState, Movement, ScoutReport, Village, VillageId } from './types';
 import { storageCaps } from './village';
@@ -366,8 +367,8 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   recordGrievance(state, home.owner, target.owner, captured ? 'capture' : mission);
   const attackerOwner = home.owner;
 
-  if (!involvesPlayer) {
-    // Battles between other tribes and camps are not reported to the player.
+  if (!involvesPlayer && !state.observer) {
+    // Battles between other tribes and camps are not reported to the player (an observer sees them all).
     if (captured && attackerOwner !== 'barbarian') captureVillage(state, target, attackerOwner, { ...survivors, noble: 0 }, rng, events);
     else sendHome(state, m, target, home, survivors, loot);
     return;
@@ -404,12 +405,13 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
     luck: outcome.luck,
     attackerWon: outcome.attackerWon,
     loot,
-    read: false,
+    read: !involvesPlayer,
   };
   state.reports.push(report);
+  if (state.observer) tallyBattle(state, report);
 
   const missionName = mission === 'raid' ? 'Raid' : 'Assault';
-  events.push(
+  if (involvesPlayer) events.push(
     target.owner === 'player'
       ? {
           turn: state.turn,

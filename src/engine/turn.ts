@@ -12,13 +12,16 @@ import { healWarlord } from './warlord';
 import { aliveTribes, diplomacyTurn, villagesOf } from './diplomacy';
 import { resolveArrivals } from './movement';
 import { createRng } from './rng';
+import { recordWorld } from './worldStats';
 import type { GameEvent, GameState, Village } from './types';
 import { netProduction, storageCaps } from './village';
 import { advanceResearch } from './research';
 import { updateChronicle } from './chronicle';
 
 export const MAX_LOG = 200;
-export const MAX_REPORTS = 100;
+export const MAX_REPORTS = 300;
+/** An observer sees every battle in the land, so keeps more. */
+export const OBSERVER_MAX_REPORTS = 600;
 /** Share of a barbarian village's normal garrison that comes back each turn (at least 1 of each type). */
 export const BARBARIAN_REGEN = 0.15;
 /** At most this share of the home army deserts in one turn of famine. */
@@ -74,12 +77,13 @@ export function resolveTurn(state: GameState): void {
   checkVictory(state, events);
   // The chronicle and achievements are the player's; an observed world has no player.
   if (!state.observer) updateChronicle(state, turn, events);
+  else recordWorld(state, turn);
 
   state.rngState = rng.state;
   state.turn = turn + 1;
   spotIncoming(state, events);
   state.log = [...state.log, ...events].slice(-MAX_LOG);
-  state.reports = state.reports.slice(-MAX_REPORTS);
+  state.reports = state.reports.slice(-(state.observer ? OBSERVER_MAX_REPORTS : MAX_REPORTS));
 }
 
 function produce(state: GameState, v: Village, turn: number, events: GameEvent[]): void {

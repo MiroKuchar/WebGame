@@ -266,7 +266,7 @@ export const TOPIC_PAGES: WikiPage[] = [
     icon: 'map',
     category: 'basics',
     summary: 'The open map, travel time, barbarian villages and war parties.',
-    keywords: ['map', 'travel', 'distance', 'speed', 'clans', 'barbarian', 'camp', 'war party', 'zoom', 'minimap', 'winter'],
+    keywords: ['map', 'travel', 'distance', 'speed', 'clans', 'barbarian', 'camp', 'war party', 'zoom', 'minimap', 'winter', 'details', 'village details', 'reports', 'filter'],
     sections: [
       {
         heading: 'Moving around',
@@ -277,6 +277,31 @@ export const TOPIC_PAGES: WikiPage[] = [
               <li>Drag to move the map and use the wheel or the + and − buttons to zoom. The minimap in the corner shows the whole land: click or drag it to jump there.</li>
               <li>An army moves at the speed of its slowest unit; travel takes distance ÷ speed days, at least 1. Armies that set out in winter take a day longer.</li>
               <li>Troops return home on their own after a raid or assault, with any loot. Armies on the move are drawn along their road.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Village and clan details',
+        body: () => (
+          <Prose>
+            <p>
+              Every village and clan name you see underlined (in reports, on the Tribes screen, in a village's battles) opens its <b>details</b>, and so does
+              the Details button on the map. Back steps to the last one you looked at, Esc closes them, and the day stands still while they are open.
+            </p>
+            <ul>
+              <li>
+                <b>Your own villages</b> show everything: loyalty, wall, buildings and fields, stores and what they make a day, troops at home, armies out and
+                armies coming.
+              </li>
+              <li>
+                <b>Other villages</b> show only their size until you learn more. Scouts and battles reveal their troops and wall, a closer look adds stores and
+                buildings, and a full report their weaknesses. Each fact says on which day you saw it, so you know how old it is.
+              </li>
+              <li>You never see armies leave someone else's village, and only the attacks on you that your Watchtower has spotted.</li>
+              <li>
+                <b>Reports</b> can be narrowed to battles, captures or scouting, to one clan, or to a village by name. Up to 300 are kept; the oldest go first.
+              </li>
             </ul>
           </Prose>
         ),
@@ -375,7 +400,7 @@ export const TOPIC_PAGES: WikiPage[] = [
     icon: 'eye',
     category: 'basics',
     summary: 'Watch a world of clans play itself, with no tribe of your own.',
-    keywords: ['observer', 'observe', 'watch', 'spectate', 'spectator', 'ai', 'news', 'follow'],
+    keywords: ['observer', 'observe', 'watch', 'spectate', 'spectator', 'ai', 'news', 'follow', 'ledger', 'charts', 'overlay', 'economy', 'scarcity', 'world'],
     sections: [
       {
         heading: 'Watching a world',
@@ -404,6 +429,35 @@ export const TOPIC_PAGES: WikiPage[] = [
                 is off here, so the relics decide.
               </li>
               <li>You can only watch. An observed world is never saved; Leave goes back to the main menu.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Tools for watching',
+        body: () => (
+          <Prose>
+            <p>Five tabs at the top, keys 1 to 5. Every clan and village name opens its details, where an observer sees everything.</p>
+            <ul>
+              <li>
+                <b>Map</b>: every army on the march in its clan's colour. An overlay draws a halo around each village by size, army, production, wealth (stores)
+                or fighting (battles in the last 10 days); the bigger the halo, the more of it.
+              </li>
+              <li>
+                <b>Ledger</b>: every clan in one table, in three views. Economy has each resource made a day, stores and how full they are, and grain upkeep;
+                Military has troops at home and away, research and might; Battles has wins, losses, loot and captures. Click a heading to sort.
+              </li>
+              <li>
+                <b>Charts</b>: people, army, villages, production, each resource, stores or research over time, a point every 5 days. Compare up to 8 clans;
+                hover for the values on a day.
+              </li>
+              <li>
+                <b>Reports</b>: a report for every battle in the land (the last 600), with the same filters as in a game.
+              </li>
+              <li>
+                <b>World</b>: the land's totals, each resource made and kept with the scarcest marked (fewest days of output in store), which clan leads in
+                what, and battles, loot, people and troops over time.
+              </li>
             </ul>
           </Prose>
         ),

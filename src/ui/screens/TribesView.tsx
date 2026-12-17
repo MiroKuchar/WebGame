@@ -24,6 +24,8 @@ import { Help } from '../components/Help';
 import { Icon } from '../icons/Icon';
 import { Pager } from '../components/Pager';
 import { useFit, usePaged } from '../hooks/useFit';
+import { VillageLink } from '../dossier/Links';
+import { openClan } from '../dossier/store';
 
 type SortKey = 'rank' | 'near';
 
@@ -122,8 +124,6 @@ export function TribesView({ village }: { village: Village }) {
 
 function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; village: Village }) {
   const dispatch = useGame((s) => s.dispatch);
-  const selectTile = useGame((s) => s.selectTile);
-  const setView = useGame((s) => s.setView);
   const [tributeOpen, setTributeOpen] = useState(false);
   const nature = PERSONALITIES[tribe.personality];
   const known = villagesOf(game, tribe.id).filter((v) => isExplored(game.world, v.x, v.y));
@@ -142,16 +142,17 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
     );
   }
 
-  const showVillage = (v: Village) => {
-    selectTile({ x: v.x, y: v.y });
-    setView('map');
-  };
 
   return (
     <section className="panel tribe-card">
-      <h2>
-        <span className="dot" style={{ background: tribe.color }} /> {tribe.name}
-      </h2>
+      <div className="row-between">
+        <h2>
+          <span className="dot" style={{ background: tribe.color }} /> {tribe.name}
+        </h2>
+        <button onClick={() => openClan(tribe.id)} title="Everything known about this clan">
+          <Icon name="eye" /> Details
+        </button>
+      </div>
       <p className="muted small">
         <Icon name={CULTURES[tribe.culture].icon} /> {CULTURES[tribe.culture].name}
         <Help to={`culture:${tribe.culture}`} /> · <Icon name={nature.icon} /> {nature.name}
@@ -186,9 +187,7 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
             {known.slice(0, 4).map((v, i) => (
               <span key={v.id}>
                 {i > 0 && ', '}
-                <button className="link" onClick={() => showVillage(v)}>
-                  {v.name}
-                </button>
+                <VillageLink id={v.id} />
               </span>
             ))}
             {known.length > 4 && <span className="muted"> +{known.length - 4} more</span>}

@@ -307,6 +307,12 @@ export interface GameState {
   ironman: boolean;
   /** Observer mode: a world of AI clans only, watched rather than played (never saved, no player villages). */
   observer?: boolean;
+  /** Observer worlds: battle tallies per owner, kept beyond the report cap. */
+  clanTotals?: Partial<Record<Owner, ClanTotals>>;
+  /** Observer worlds: each clan's history, a point every few days. */
+  clanHistory?: Partial<Record<TribeId, ClanPoint[]>>;
+  /** Observer worlds: the land as a whole, a point every few days. */
+  worldHistory?: WorldPoint[];
   seed: number;
   rngState: number;
   turn: number;
@@ -375,6 +381,46 @@ export interface StatTotals {
   lairsCleared: number;
   scouted: number;
   researched: number;
+}
+
+/** One owner's battles, counted as they happen (observer worlds). */
+export interface ClanTotals {
+  attacksWon: number;
+  attacksLost: number;
+  defensesHeld: number;
+  defensesLost: number;
+  lootTaken: number;
+  lootLost: number;
+  slain: number;
+  lost: number;
+  captured: number;
+  villagesLost: number;
+}
+
+/** A clan at one moment (observer worlds). */
+export interface ClanPoint {
+  turn: number;
+  people: number;
+  army: number;
+  villages: number;
+  /** Net production per day, all villages. */
+  production: Resources;
+  stores: Resources;
+  /** Smithy research levels, all units. */
+  research: number;
+}
+
+/** The land at one moment (observer worlds). */
+export interface WorldPoint {
+  turn: number;
+  people: number;
+  army: number;
+  production: Resources;
+  stores: Resources;
+  /** Battles and loot since the previous point. */
+  battles: number;
+  loot: number;
+  captures: number;
 }
 
 export interface Stats {

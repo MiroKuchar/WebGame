@@ -7,6 +7,7 @@ import { Help } from '../components/Help';
 import { Pager } from '../components/Pager';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
+import { VillageLink } from '../dossier/Links';
 
 export function WarlordView() {
   const game = useGameState();
@@ -162,13 +163,13 @@ function BattlesLed({ game }: { game: GameState }) {
         {paged.items.map((r) => {
           const hw = r.warlord!;
           const win = (hw.side === 'attacker') === r.attackerWon;
-          const where = game.villages[hw.side === 'attacker' ? r.defenderVillageId : r.attackerVillageId]?.name ?? 'a lost place';
+          const whereId = hw.side === 'attacker' ? r.defenderVillageId : r.attackerVillageId;
           return (
             <li key={r.id} className="clickable" onClick={() => openReport(r.id)} title="Read the report">
               <span className="muted small">day {r.turn}</span>
               <Icon name={hw.side === 'attacker' ? 'attack' : 'defense'} />
               <span className="battle-where">
-                {hw.side === 'attacker' ? 'Led an attack on' : 'Defended against'} {where}
+                {hw.side === 'attacker' ? 'Led an attack on' : 'Defended against'} <VillageLink id={whereId} fallback="a lost place" />
               </span>
               <span className={win ? 'good small' : 'bad small'}>{win ? 'won' : 'lost'}</span>
               <span className="small">
