@@ -12,8 +12,8 @@ const NEAR_OASES = 2;
 /** A village can hold oases this far away. */
 export const OASIS_RANGE = 7;
 /** Beasts stay away from a cleared oasis this long before they start coming back. */
-export const OASIS_QUIET_TURNS = 5;
-/** Share of an oasis's normal beasts that come back each turn. */
+export const OASIS_QUIET_HOURS = 5;
+/** Share of an oasis's normal beasts that come back each game hour. */
 export const BEAST_REGEN = 0.1;
 
 /** Beasts per tier (each oasis varies ±30%). */
@@ -125,7 +125,7 @@ export function regrowBeasts(state: GameState): void {
     const v = state.villages[id];
     const o = v.oasis;
     if (!o || o.holder) continue;
-    if (o.clearedTurn !== undefined && state.turn - o.clearedTurn < OASIS_QUIET_TURNS) continue;
+    if (o.clearedAt !== undefined && state.time - o.clearedAt < OASIS_QUIET_HOURS) continue;
     for (const u of UNIT_IDS) {
       if (v.troops[u] < o.beasts[u]) v.troops[u] = Math.min(o.beasts[u], v.troops[u] + Math.max(1, Math.ceil(o.beasts[u] * BEAST_REGEN)));
     }

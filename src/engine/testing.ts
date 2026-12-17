@@ -11,3 +11,13 @@ export function withoutRivals(s: GameState): GameState {
   s.pacts = [];
   return s;
 }
+
+/** Test helper: the action that moves the clock one game hour on. */
+export const nextHour = (s: GameState) => ({ type: 'advance' as const, to: Math.floor(s.time + 1e-6) + 1 });
+
+/** Test helper: jumps the clock to a game hour, as if every village had been settled there. Mutates state. */
+export function setTime(s: GameState, time: number): GameState {
+  s.time = time;
+  for (const id of s.villageOrder) s.villages[id].settledAt = time;
+  return s;
+}

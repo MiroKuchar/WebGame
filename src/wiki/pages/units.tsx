@@ -1,9 +1,9 @@
 import { BUILDINGS } from '../../data/buildings';
 import { RESOURCE_KEYS } from '../../data/resources';
-import { attackKind, FIGHTER_IDS, TRAINABLE_IDS, trainingPointsPerTurn, UNIT_IDS, UNITS, type AttackKind, type UnitDef, type UnitId } from '../../data/units';
+import { attackKind, FIGHTER_IDS, TRAINABLE_IDS, trainingPointsPerHour, UNIT_IDS, UNITS, type AttackKind, type UnitDef, type UnitId } from '../../data/units';
 import { ownedTroops } from '../../engine/army';
 import { catapultDamage, ramDamage } from '../../engine/combat/simulate';
-import { ENVOY_HIT_MAX, ENVOY_HIT_MIN, LOYALTY_REGEN, UNREST_TURNS } from '../../engine/conquest';
+import { ENVOY_HIT_MAX, ENVOY_HIT_MIN, LOYALTY_REGEN, UNREST_HOURS } from '../../engine/conquest';
 import { DEFENDING_SCOUT_STRENGTH, SCOUT_TIER_SURVIVORS } from '../../engine/intel';
 import { OASIS_TIERS } from '../../engine/oasis';
 import { playerVillages } from '../../engine/village';
@@ -122,10 +122,10 @@ const SPECIAL: Partial<Record<UnitId, { heading: string; body: () => React.React
       <Prose>
         <ul>
           <li>Each Noble who survives a <b>won assault</b> lowers loyalty by {ENVOY_HIT_MIN}–{ENVOY_HIT_MAX}. <L to="culture:franks">Franks</L> and the <L to="relic:antlers">Oak Throne</L> sway more.</li>
-          <li>Loyalty recovers {LOYALTY_REGEN} a day, but not for {UNREST_TURNS} days after a Noble's visit.</li>
+          <li>Loyalty recovers {LOYALTY_REGEN} an hour, but not for {UNREST_HOURS} hours after a Noble's visit.</li>
           <li>At 0 the village is yours. Each village needs a free expansion slot from the <L to="building:lodge">Academy</L>.</li>
         </ul>
-        <Tip>Send the Nobles with the army that wins the fight, or a day behind it. See <L to="topic:conquest">Conquest</L>.</Tip>
+        <Tip>Send the Nobles with the army that wins the fight, or just behind it. See <L to="topic:conquest">Conquest</L>.</Tip>
       </Prose>
     ),
   },
@@ -200,14 +200,14 @@ function unitPage(id: UnitId): WikiPage {
             <StatBars u={u} />
             <Facts
               items={[
-                ['Speed', `${plural(u.speed, 'tile')} a day${u.mounted ? ' (mounted)' : ''}`],
+                ['Speed', `${plural(u.speed, 'tile')} an hour${u.mounted ? ' (mounted)' : ''}`],
                 ['Carries', u.carry > 0 ? `${u.carry} resources` : 'nothing'],
-                ['Eats', `${plural(u.upkeep, 'grain')} a day`],
+                ['Eats', `${plural(u.upkeep, 'grain')} an hour`],
                 ['Cost', <Res key="cost" r={u.cost} />],
                 [
                   'Trained at',
                   <>
-                    <L to={`building:${u.building}`}>{b.name}</L> level {u.buildingLevel}, {u.trainPoints} training points (a level-1 {b.name} makes {trainingPointsPerTurn(1)} a day)
+                    <L to={`building:${u.building}`}>{b.name}</L> level {u.buildingLevel}, {u.trainPoints} training points (a level-1 {b.name} makes {trainingPointsPerHour(1)} a day)
                   </>,
                 ],
               ]}

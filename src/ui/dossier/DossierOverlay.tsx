@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { whenText } from '../../engine/calendar';
 import { BUILDING_IDS, BUILDINGS } from '../../data/buildings';
 import { CULTURES } from '../../data/cultures';
 import { FIELD_NAMES } from '../../data/fields';
@@ -18,7 +19,6 @@ import { LineChart } from '../charts/LineChart';
 import { fmt } from '../charts/chartUtils';
 import { Help } from '../components/Help';
 import { Pager } from '../components/Pager';
-import { useHoldClock } from '../hooks/useClockTicker';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 import { OASIS_NAME, TERRAIN_NAME, TIER_NAME } from '../map/mapDraw';
@@ -36,7 +36,6 @@ export function DossierOverlay() {
   const back = useDossier((s) => s.back);
   const goBack = useDossier((s) => s.goBack);
   const close = useDossier((s) => s.close);
-  useHoldClock(true);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -70,7 +69,7 @@ export function DossierOverlay() {
 /** "seen day 12" for facts learned earlier, nothing for facts seen as they are. */
 function AsOf({ k }: { k: Known<unknown> }) {
   if (!k.known || k.asOf === undefined) return null;
-  return <span className="muted small as-of">seen day {k.asOf}</span>;
+  return <span className="muted small as-of">seen {whenText(k.asOf)}</span>;
 }
 
 function Unknown({ what }: { what: string }) {
@@ -220,7 +219,7 @@ function VillageOverview({ game, facts }: { game: GameState; facts: VillageFacts
             <thead>
               <tr>
                 <th />
-                <th>a day</th>
+                <th>an hour</th>
                 <th>in store</th>
                 <th />
               </tr>
@@ -260,7 +259,7 @@ function VillageOverview({ game, facts }: { game: GameState; facts: VillageFacts
               ))}
             </div>
             <p className="muted small">
-              In store, <AsOf k={stores} />. What it makes a day is its own secret.
+              In store, <AsOf k={stores} />. What it makes an hour is its own secret.
             </p>
           </>
         ) : v.oasis || v.owner === 'barbarian' ? (
@@ -341,7 +340,7 @@ function MovementRow({ m, dir }: { m: Movement; dir: 'out' | 'in' }) {
         {verb} {dir === 'out' ? 'to' : 'from'} <VillageLink id={other} />
       </span>
       <span className="muted small">{fmt(totalUnits(m.troops))} troops</span>
-      <span className="muted small">day {m.arriveTurn}</span>
+      <span className="muted small">{whenText(m.arriveAt)}</span>
     </li>
   );
 }
@@ -432,7 +431,7 @@ function ReportList({ game, filter, empty }: { game: GameState; filter: (r: Repo
         {list.length === 0 && <li className="muted small empty">{empty}</li>}
         {paged.items.map((r) => (
           <li key={r.id} className="clickable" onClick={() => openReportAnywhere(r.id)} title="Read the report">
-            <span className="muted small">day {r.turn}</span>
+            <span className="muted small">{whenText(r.at)}</span>
             {r.kind === 'scout' ? (
               <>
                 <Icon name="scout" />
@@ -494,7 +493,7 @@ function ClanDossier({ owner }: { owner: Owner }) {
           <p className="small">
             {CULTURES[t.culture].name} <Help to={`culture:${t.culture}`} /> · {PERSONALITIES[t.personality].name} <Help to={`nature:${t.personality}`} /> · led by{' '}
             {t.chieftain}
-            {t.fallen !== undefined && <span className="bad"> · fell on day {t.fallen}</span>}
+            {t.fallen !== undefined && <span className="bad"> · fell on {whenText(t.fallen)}</span>}
           </p>
         </div>
         <div className="dossier-actions">
@@ -555,7 +554,7 @@ function ClanOverview({ game, id, villages, people, might }: { game: GameState; 
             <Icon name="attack" /> {fmt(might)}
           </span>
           {production !== null && (
-            <span title="Resources made a day">
+            <span title="Resources made an hour">
               <Icon name="grain" /> {fmt(production)}/day
             </span>
           )}
@@ -563,7 +562,7 @@ function ClanOverview({ game, id, villages, people, might }: { game: GameState; 
         <h3>Relations</h3>
         {!game.observer && (
           <p className="small">
-            Towards you: {pact ? <span className="good">pact until day {pact.until}</span> : <span>{attitudeLabel(attitude(t, 'player'))}</span>}
+            Towards you: {pact ? <span className="good">pact until {whenText(pact.until)}</span> : <span>{attitudeLabel(attitude(t, 'player'))}</span>}
           </p>
         )}
         <p className="small">
@@ -572,7 +571,7 @@ function ClanOverview({ game, id, villages, people, might }: { game: GameState; 
             ? pacts.map((p, i) => (
                 <span key={`${p.a}${p.b}`}>
                   {i > 0 && ', '}
-                  <ClanLink owner={p.a === id ? p.b : p.a} /> (to day {p.until})
+                  <ClanLink owner={p.a === id ? p.b : p.a} /> (to {whenText(p.until)})
                 </span>
               ))
             : 'none'}
@@ -694,15 +693,15 @@ function ClanVillages({ game, id }: { game: GameState; id: TribeId }) {
 
 function ClanHistory({ game, id }: { game: GameState; id: TribeId }) {
   const hist = game.clanHistory?.[id] ?? [];
-  if (hist.length < 2) return <p className="muted">History builds up every 5 days. Come back a little later.</p>;
-  const series = (label: string, pick: (p: (typeof hist)[number]) => number) => [{ id: label, label, points: hist.map((p) => ({ turn: p.turn, value: pick(p) })) }];
+  if (hist.length < 2) return <p className="muted">History builds up every 5 game hours. Come back a little later.</p>;
+  const series = (label: string, pick: (p: (typeof hist)[number]) => number) => [{ id: label, label, points: hist.map((p) => ({ at: p.at, value: pick(p) })) }];
   return (
     <div className="dossier-charts">
       <LineChart unit="people" caption={<><Icon name="population" /> People</>} series={series('People', (p) => p.people)} />
       <LineChart unit="troops" caption={<><Icon name="spears" /> Army</>} series={series('Army', (p) => p.army)} />
       <LineChart
-        unit="resources a day"
-        caption={<><Icon name="grain" /> Production a day</>}
+        unit="resources an hour"
+        caption={<><Icon name="grain" /> Production an hour</>}
         series={series('Production', (p) => RESOURCE_KEYS.reduce((n, k) => n + Math.max(0, p.production[k]), 0))}
       />
       <LineChart unit="resources" caption={<><Icon name="crate" /> In store</>} series={series('Stores', (p) => RESOURCE_KEYS.reduce((n, k) => n + p.stores[k], 0))} />
@@ -720,7 +719,7 @@ function RecentBattles({ game, filter }: { game: GameState; filter: (r: Report) 
       <ul className="dossier-reports recent">
         {list.map((r) => (
           <li key={r.id} className="clickable" onClick={() => openReportAnywhere(r.id)} title="Read the report">
-            <span className="muted small">day {r.turn}</span>
+            <span className="muted small">{whenText(r.at)}</span>
             {r.kind === 'scout' ? (
               <>
                 <Icon name="scout" />

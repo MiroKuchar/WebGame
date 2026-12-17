@@ -1,7 +1,7 @@
 /**
  * Culture balance backtest.
  *
- *   npm run balance -- [--seeds 60] [--turns 300] [--samples 2000]
+ *   npm run balance -- [--seeds 60] [--hours 300] [--samples 2000]
  *
  * Prints the combat table (what each culture's bonuses are worth in battle) and an AI-only tournament
  * (how each culture fares over whole games), then checks both against the balance targets.
@@ -14,7 +14,7 @@ const arg = (name: string, fallback: number) => {
   return i >= 0 ? Number(args[i + 1]) : fallback;
 };
 const seeds = arg('seeds', 60);
-const turns = arg('turns', 300);
+const turns = arg('hours', arg('turns', 300));
 const samples = arg('samples', 2000);
 const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
 const pad = (s: string | number, n: number) => String(s).padStart(n);
@@ -48,12 +48,12 @@ for (const r of combat.rows.filter((r) => r.side !== 'neutral')) {
   check(!(r.attackEdge > 0.03 && r.defenseEdge > 0.03), `${r.side}: not ahead in both attack and defense by more than 3% (${pct(r.attackEdge)} / ${pct(r.defenseEdge)})`);
 }
 
-console.log(`\n== Tournament: ${seeds} AI-only games of ${turns} days (Normal), cultures and natures rotated over the tribes`);
+console.log(`\n== Tournament: ${seeds} AI-only games of ${turns} game hours (Normal), cultures and natures rotated over the tribes`);
 const t1 = Date.now();
 const t = tournament(seeds, turns, (s) => process.stdout.write(s % 10 === 9 ? `${s + 1}` : '.'));
 console.log(` (${((Date.now() - t1) / 1000).toFixed(0)}s)\n`);
 const days = Object.keys(t.summary[0].pop).map(Number);
-console.log(`culture    games ${days.map((d) => `pop d${d}`.padStart(9)).join('')}  villages  relics  fallen  wins`);
+console.log(`culture    games ${days.map((d) => `pop h${d}`.padStart(9)).join('')}  villages  relics  fallen  wins`);
 for (const c of t.summary) {
   console.log(
     `${c.culture.padEnd(10)} ${pad(c.games, 5)} ${days.map((d) => pad(Math.round(c.pop[d]), 9)).join('')} ${pad(c.villages.toFixed(2), 9)} ${pad(c.relics.toFixed(2), 7)} ${pad(c.fallen, 7)} ${pad(c.wins, 5)}`,
@@ -62,7 +62,7 @@ for (const c of t.summary) {
 console.log(`Games won by a tribe: ${t.wins} of ${t.games}`);
 const checkDay = days.includes(200) ? 200 : days[days.length - 1];
 const spread = popSpread(t.summary, checkDay);
-check(spread <= 1.12, `population spread at day ${checkDay}: best/worst = ${spread.toFixed(3)} (target ≤ 1.12)`);
+check(spread <= 1.12, `population spread at hour ${checkDay}: best/worst = ${spread.toFixed(3)} (target ≤ 1.12)`);
 const totalWins = t.summary.reduce((s, c) => s + c.wins, 0);
 for (const c of t.summary) {
   const fair = (totalWins * c.games) / t.summary.reduce((s, x) => s + x.games, 0);

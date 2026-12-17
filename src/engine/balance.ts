@@ -10,7 +10,7 @@
  *    under a pact with everyone.
  */
 import { CULTURE_IDS, CULTURES, type CultureId } from '../data/cultures';
-import { RELIC_HOLD_TURNS } from '../data/relics';
+import { RELIC_HOLD_HOURS } from '../data/relics';
 import { RESOURCE_KEYS } from '../data/resources';
 import type { BattlePlan } from '../data/tactics';
 import { PERSONALITY_IDS } from '../data/tribes';
@@ -20,7 +20,7 @@ import { villagesOf } from './diplomacy';
 import { newGame } from './newGame';
 import { applyRealm, cultureMods, relicsOf } from './realm';
 import { createRng } from './rng';
-import { resolveTurn } from './turn';
+import { advance } from './time';
 import type { GameState, Owner } from './types';
 import { population } from './village';
 import { simulateBattle } from './combat/simulate';
@@ -176,10 +176,9 @@ export function playAiGame(s: number, turns = 300, difficulty: 'normal' | 'hard'
   );
   let winner: Owner | null = null;
   for (let turn = 1; turn <= turns; turn++) {
-    resolveTurn(g);
-    g.turn++;
+    advance(g, turn);
     for (const p of g.pacts) if (p.a === 'player' || p.b === 'player') p.until = 1e9;
-    if (!winner && g.relicRace && g.turn - g.relicRace.since >= RELIC_HOLD_TURNS && g.relicRace.owner !== 'player') winner = g.relicRace.owner;
+    if (!winner && g.relicRace && g.time - g.relicRace.since >= RELIC_HOLD_HOURS && g.relicRace.owner !== 'player') winner = g.relicRace.owner;
     if (CHECKPOINTS.includes(turn)) {
       for (const id of g.tribeOrder) results[id].pop[turn] = villagesOf(g, id).reduce((sum, v) => sum + population(v), 0);
     }

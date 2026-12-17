@@ -8,6 +8,9 @@ import { Help } from '../components/Help';
 import { useWiki } from '../../wiki/store';
 import { ImportButton, SaveList } from '../components/SaveList';
 import { Icon } from '../icons/Icon';
+import { SpeedPicker } from '../components/SpeedPicker';
+import { DEFAULT_SPEED, type WorldSpeed } from '../../data/speed';
+import { RELIC_HOLD_HOURS } from '../../data/relics';
 
 export function MainMenu() {
   const saves = useGame((s) => s.saves);
@@ -18,6 +21,7 @@ export function MainMenu() {
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [culture, setCulture] = useState<CultureId>('norse');
   const [ironman, setIronman] = useState(false);
+  const [speed, setSpeed] = useState<WorldSpeed>({ ...DEFAULT_SPEED });
   const openWiki = useWiki((s) => s.openWiki);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -33,7 +37,7 @@ export function MainMenu() {
     const parsed = seed.trim() === '' ? undefined : Number.parseInt(seed, 10) >>> 0;
     return Number.isNaN(parsed) ? undefined : parsed;
   };
-  const start = () => startNewGame({ seed: parsedSeed(), difficulty, culture, ironman });
+  const start = () => startNewGame({ seed: parsedSeed(), difficulty, culture, ironman, speed });
 
   return (
     <div className="menu">
@@ -71,6 +75,7 @@ export function MainMenu() {
               );
             })}
           </div>
+          <SpeedPicker value={speed} onChange={setSpeed} />
           <div className="new-game-row">
             <div className="segmented" role="group" aria-label="Difficulty">
               {DIFFICULTY_IDS.map((d) => (
@@ -93,19 +98,17 @@ export function MainMenu() {
               Start as the {CULTURES[culture].name}
             </button>
           </div>
-          <p className="muted small">
-            {DIFFICULTIES[difficulty].description}{' '}
-            {ironman ? 'Ironman: the game saves itself after every move, and a lost game is erased.' : ''}
-          </p>
           <p className="muted small goal-line">
-            Win by holding 3 of the 5 relics for 20 days, or by gathering a quarter of all people in the land under your banner.
+            {DIFFICULTIES[difficulty].description}{' '}
+            {ironman ? 'Ironman: the game saves itself after every move, time never stops, and a lost game is erased.' : 'The world goes on while the game is closed; Space pauses it.'}{' '}
+            Win by holding 3 of the 5 relics for {RELIC_HOLD_HOURS} game hours, or by gathering a quarter of all people in the land under your banner.
           </p>
           <div className="observe-row">
             <Icon name="eye" />
             <span className="small">
-              Or just watch: {DIFFICULTIES[difficulty].rivals + 1} clans and no player, playing out on their own. You can pause and speed up to 16×.
+              Or just watch: {DIFFICULTIES[difficulty].rivals + 1} clans and no player, playing out on their own. At the world speed above; pause and watch up to 16× faster.
             </span>
-            <button onClick={() => startObserver({ seed: parsedSeed(), difficulty })} title="Watch a world of AI clans (not saved)">
+            <button onClick={() => startObserver({ seed: parsedSeed(), difficulty, speed })} title="Watch a world of AI clans (not saved)">
               Observe a world
             </button>
           </div>
@@ -118,7 +121,7 @@ export function MainMenu() {
           </div>
           {latest && (
             <button className="primary wide" onClick={() => void continueLatest()}>
-              Continue “{latest.name}” · day {latest.day}
+              Continue “{latest.name}” · day {latest.day}{latest.speed ? ` · ${latest.speed}` : ''}
             </button>
           )}
           <SaveList />

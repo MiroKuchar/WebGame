@@ -1,10 +1,9 @@
-import { seasonTravel } from '../data/seasons';
 import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, merchantsFor } from '../data/buildings';
 import { hasResources, mapResources, RESOURCE_KEYS, type ResourceKey, type Resources } from '../data/resources';
 import { emptyUnits } from '../data/units';
 import type { GameState, Movement, Village, VillageId } from './types';
 import { storageCaps } from './village';
-import { distance, travelTurns } from './world';
+import { distance, marchHours } from './world';
 
 export type Check = { ok: true } | { ok: false; reason: string };
 
@@ -21,7 +20,7 @@ export function checkSendResources(state: GameState, fromId: VillageId, toId: Vi
   const from = state.villages[fromId];
   const to = state.villages[toId];
   const merchants = merchantsNeeded(r);
-  const travel = from && to ? travelTurns(distance(from, to), MERCHANT_SPEED) + seasonTravel(state.turn) : 0;
+  const travel = from && to ? marchHours(state, distance(from, to), MERCHANT_SPEED) : 0;
   const fail = (reason: string) => ({ ok: false as const, reason, travel, merchants });
   if (!from || from.owner !== 'player') return fail('Unknown village');
   if (!to || to.owner !== 'player' || to.id === from.id) return fail('Merchants only travel between your own villages');
@@ -47,8 +46,8 @@ export function sendResources(state: GameState, fromId: VillageId, toId: Village
     toId,
     troops: emptyUnits(),
     loot: { ...r },
-    departTurn: state.turn,
-    arriveTurn: state.turn + check.travel,
+    departAt: state.time,
+    arriveAt: state.time + check.travel,
   };
   state.movements.push(m);
   return m;
@@ -80,8 +79,8 @@ export function deliverGoods(state: GameState, m: Movement): [number, number] {
       toId: home.id,
       troops: emptyUnits(),
       loot: leftover,
-      departTurn: state.turn + 1,
-      arriveTurn: state.turn + 1 + travelTurns(distance(to, home), MERCHANT_SPEED) + seasonTravel(state.turn + 1),
+      departAt: state.time,
+      arriveAt: state.time + marchHours(state, distance(to, home), MERCHANT_SPEED),
     });
   }
   return [delivered, RESOURCE_KEYS.reduce((s, k) => s + leftover[k], 0)];

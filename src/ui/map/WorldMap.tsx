@@ -82,7 +82,7 @@ export function WorldMap({
   };
   const shown = clampView(view);
 
-  // Draw now, and again every frame while the day runs, so armies glide between days.
+  // Draw now, and again whenever the clock moves, so armies glide along their road.
   const drawRef = useRef<() => void>(() => {});
   const draw = () => {
     const canvas = canvasRef.current;
@@ -106,7 +106,7 @@ export function WorldMap({
       x1: Math.ceil(shown.cx + span.w / 2) + 1,
       y1: Math.ceil(shown.cy + span.h / 2) + 1,
     };
-    drawMap(ctx, game, view, selection, activeId, useClock.getState().progress, halo);
+    drawMap(ctx, game, view, selection, activeId, Math.max(game.time, useClock.getState().now), halo);
     const mini = miniRef.current;
     if (mini) {
       const size = MINI * dpr;
@@ -121,7 +121,7 @@ export function WorldMap({
   useEffect(
     () =>
       useClock.subscribe((c, prev) => {
-        if (c.progress !== prev.progress && game.movements.length) drawRef.current();
+        if (c.now !== prev.now && game.movements.length) drawRef.current();
       }),
     [game.movements.length],
   );

@@ -14,12 +14,3 @@ export function useClockTicker(active: boolean) {
     return () => cancelAnimationFrame(frame);
   }, [active]);
 }
-
-/** Holds time still while the calling overlay is open. */
-export function useHoldClock(active = true) {
-  useEffect(() => {
-    if (!active) return;
-    useClock.getState().hold();
-    return () => useClock.getState().release();
-  }, [active]);
-}

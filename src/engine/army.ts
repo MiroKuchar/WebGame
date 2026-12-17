@@ -3,7 +3,7 @@ import { hasResources, mapResources, type Resources } from '../data/resources';
 import {
   emptyUnits,
   TRAINING_BUILDINGS,
-  trainingPointsPerTurn,
+  trainingPointsPerHour,
   UNIT_IDS,
   UNITS,
   unitLabel,
@@ -12,7 +12,8 @@ import {
   type UnitId,
 } from '../data/units';
 import type { GameEvent, GameState, Owner, Village } from './types';
-import { unitCost } from './realm';
+import { trainingSpeed, unitCost } from './realm';
+import { factorOf } from '../data/speed';
 
 export const MAX_TRAIN_QUEUE = 5;
 
@@ -40,7 +41,7 @@ export const carryCapacity = (u: UnitCounts): number => UNIT_IDS.reduce((s, id) 
 
 export const attackStrength = (u: UnitCounts): number => UNIT_IDS.reduce((s, id) => s + u[id] * UNITS[id].attack, 0);
 
-/** Tiles per turn of the slowest unit in the group (mounted units get the culture's bonus). Infinity for an empty group. */
+/** Tiles per game hour of the slowest unit in the group (mounted units get the culture's bonus). Infinity for an empty group. */
 export const armySpeed = (u: UnitCounts, mountedBonus = 0): number =>
   UNIT_IDS.filter((id) => u[id] > 0).reduce((s, id) => Math.min(s, UNITS[id].speed + (UNITS[id].mounted ? mountedBonus : 0)), Infinity);
 
@@ -99,8 +100,10 @@ export function enqueueTraining(state: GameState, v: Village, unitId: UnitId, co
   v.resources = mapResources(v.resources, (have, k) => have - check.cost[k]);
   const queue = v.training[UNITS[unitId].building];
   const last = queue.at(-1);
-  if (last && last.unitId === unitId) last.remaining += count;
-  else queue.push({ unitId, remaining: count });
+  if (last && last.unitId === unitId) {
+    last.remaining += count;
+    last.count = (last.count ?? last.remaining - count) + count;
+  } else queue.push({ unitId, remaining: count, count });
 }
 
 /** Cancels a training batch, refunding the units not yet trained (capped by storage). */
@@ -113,36 +116,52 @@ export function cancelTraining(state: GameState, v: Village, building: TrainingB
   if (index === 0) v.trainProgress[building] = 0;
 }
 
-/** Turns until the whole queue of a building is trained (for display). */
-export function trainingTurnsLeft(v: Village, building: TrainingBuilding, speed = 1): number {
-  const pts = trainingPointsPerTurn(v.buildings[building]) * speed;
+/** Training points a building makes per game hour, all bonuses and the world's training speed included. */
+export const trainingRate = (state: GameState, v: Village, building: TrainingBuilding): number =>
+  trainingPointsPerHour(v.buildings[building]) * trainingSpeed(state, v.owner, building) * factorOf(state.speed, 'train');
+
+/** Game hours until the whole queue of a building is trained, counted from the village's last settling. */
+export function trainingHoursLeft(state: GameState, v: Village, building: TrainingBuilding): number {
+  const pts = trainingRate(state, v, building);
   if (pts <= 0) return Infinity;
   const needed = v.training[building].reduce((s, t) => s + t.remaining * UNITS[t.unitId].trainPoints, 0);
-  return Math.ceil(Math.max(0, needed - v.trainProgress[building]) / pts);
+  return Math.max(0, needed - v.trainProgress[building]) / pts;
 }
 
-/** Spends this turn's training points. `speed` multiplies them (culture, relics). Mutates the village. */
-export function advanceTraining(v: Village, turn: number, events: GameEvent[], speed: (b: TrainingBuilding) => number = () => 1): void {
+/** Game hours until the next unit of a building's queue is done, counted from the village's last settling. */
+export function nextUnitHours(state: GameState, v: Village, building: TrainingBuilding): number {
+  const head = v.training[building][0];
+  const pts = trainingRate(state, v, building);
+  if (!head || pts <= 0) return Infinity;
+  return Math.max(0, UNITS[head.unitId].trainPoints - v.trainProgress[building]) / pts;
+}
+
+/**
+ * Trains for `hours` of game time: points build up continuously and units step out as they are
+ * paid for. A finished batch is logged once. Mutates the village.
+ */
+export function trainFor(state: GameState, v: Village, hours: number, events: GameEvent[]): void {
   for (const building of TRAINING_BUILDINGS) {
     const queue = v.training[building];
     if (queue.length === 0) {
       v.trainProgress[building] = 0;
       continue;
     }
-    let points = v.trainProgress[building] + Math.round(trainingPointsPerTurn(v.buildings[building]) * speed(building));
-    const done = emptyUnits();
-    while (queue.length > 0 && points >= UNITS[queue[0].unitId].trainPoints) {
+    const rate = trainingRate(state, v, building);
+    let points = v.trainProgress[building] + rate * hours;
+    while (queue.length > 0 && points >= UNITS[queue[0].unitId].trainPoints - 1e-9) {
       const head = queue[0];
       points -= UNITS[head.unitId].trainPoints;
       head.remaining -= 1;
-      done[head.unitId] += 1;
       v.troops[head.unitId] += 1;
-      if (head.remaining === 0) queue.shift();
+      if (head.remaining === 0) {
+        queue.shift();
+        // Stamped with the hour the last unit stepped out.
+        const at = v.settledAt + hours - (rate > 0 ? points / rate : 0);
+        events.push({ at, kind: 'training', villageId: v.id, text: `${unitLabel(head.unitId, head.count ?? 1)} trained in ${v.name}.` });
+      }
     }
-    v.trainProgress[building] = queue.length > 0 ? points : 0;
-    if (totalUnits(done) > 0) {
-      events.push({ turn, kind: 'training', villageId: v.id, text: `Trained ${describeUnits(done)}.` });
-    }
+    v.trainProgress[building] = queue.length > 0 ? Math.max(0, points) : 0;
   }
 }
 

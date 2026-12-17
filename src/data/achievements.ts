@@ -1,4 +1,4 @@
-/** Achievements: milestones of the player's tribe. Checked at the end of every day. */
+/** Achievements: milestones of the player's tribe. Checked every game hour. */
 export const ACHIEVEMENT_IDS = [
   'breakGround',
   'builder',

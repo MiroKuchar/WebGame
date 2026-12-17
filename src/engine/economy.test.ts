@@ -3,7 +3,7 @@ import { storageCapacity } from '../data/buildings';
 import { FIELD_BASE_COST, FIELD_PRODUCTION, fieldOutput, MAX_FIELD_LEVEL } from '../data/fields';
 import { applyAction } from './actions';
 import { checkUpgrade, upgradeCost, builders, isBuilding } from './construction';
-import { withoutRivals } from './testing';
+import { withoutRivals, nextHour } from './testing';
 import { newGame, STARTING_RESOURCES } from './newGame';
 import { createRng } from './rng';
 import type { GameAction, GameState } from './types';
@@ -15,7 +15,7 @@ const run = (state: GameState, action: GameAction): GameState => {
   return r.state;
 };
 const endTurns = (s: GameState, n: number) => {
-  for (let i = 0; i < n; i++) s = run(s, { type: 'endTurn' });
+  for (let i = 0; i < n; i++) s = run(s, nextHour(s));
   return s;
 };
 
@@ -41,15 +41,18 @@ describe('new game', () => {
 });
 
 describe('production', () => {
-  it('adds net production each turn and grain pays upkeep', () => {
+  it('adds net production each hour and grain pays upkeep', () => {
     let s = newGame(1);
     const net = netProduction(s, s.villages.v1);
     expect(grossProduction(s.villages.v1).timber).toBe(FIELD_PRODUCTION[0]);
     expect(net.grain).toBe(fieldOutput('grain', 0) - 2); // hall level 1 = 2 pop
     s = endTurns(s, 1);
-    expect(s.turn).toBe(2);
-    expect(s.villages.v1.resources.timber).toBe(STARTING_RESOURCES.timber + net.timber);
-    expect(s.villages.v1.resources.grain).toBe(STARTING_RESOURCES.grain + net.grain);
+    expect(s.time).toBe(1);
+    expect(s.villages.v1.resources.timber).toBeCloseTo(STARTING_RESOURCES.timber + net.timber, 6);
+    expect(s.villages.v1.resources.grain).toBeCloseTo(STARTING_RESOURCES.grain + net.grain, 6);
+    // Resources come in continuously: half an hour later, half an hour's worth.
+    s = run(s, { type: 'advance', to: 1.5 });
+    expect(s.villages.v1.resources.timber).toBeCloseTo(STARTING_RESOURCES.timber + 1.5 * net.timber, 6);
   });
 
   it('never exceeds storage', () => {
@@ -71,7 +74,7 @@ describe('construction', () => {
     expect(check.ok).toBe(true);
     s = run(s, { type: 'upgradeField', villageId: 'v1', kind: 'timber' });
     expect(s.villages.v1.resources.timber).toBe(STARTING_RESOURCES.timber - check.cost.timber);
-    s = endTurns(s, check.turns);
+    s = endTurns(s, check.hours);
     expect(s.villages.v1.fields.timber).toBe(1);
     expect(s.villages.v1.queue).toHaveLength(0);
     expect(grossProduction(s.villages.v1).timber).toBe(FIELD_PRODUCTION[1]);
@@ -96,8 +99,8 @@ describe('construction', () => {
     s = run(s, { type: 'upgradeField', villageId: 'v1', kind: 'clay' });
     const v = s.villages.v1;
     expect([0, 1, 2].map((i) => isBuilding(v, i))).toEqual([true, false, true]);
-    s = run(s, { type: 'endTurn' });
-    // The farm and the clay pit (1 turn each) are done; the farm's second level has started.
+    s = run(s, { type: 'advance', to: s.villages.v1.queue[0].finishAt! });
+    // The farm and the clay pit (the same time each) are done; the farm's second level has started.
     expect(s.villages.v1.fields.grain).toBe(1);
     expect(s.villages.v1.fields.clay).toBe(1);
     expect(s.villages.v1.queue).toHaveLength(1);
@@ -134,7 +137,7 @@ describe('construction', () => {
     const s = newGame(1);
     const snapshot = JSON.stringify(s);
     applyAction(s, { type: 'upgradeField', villageId: 'v1', kind: 'timber' });
-    applyAction(s, { type: 'endTurn' });
+    applyAction(s, nextHour(s));
     expect(JSON.stringify(s)).toBe(snapshot);
   });
 });
@@ -143,10 +146,10 @@ describe('determinism', () => {
   it('same seed and actions give an identical state', () => {
     const script: GameAction[] = [
       { type: 'upgradeField', villageId: 'v1', kind: 'timber' },
-      { type: 'endTurn' },
+      { type: 'advance', to: 1 },
       { type: 'upgradeBuilding', villageId: 'v1', buildingId: 'warehouse' },
-      { type: 'endTurn' },
-      { type: 'endTurn' },
+      { type: 'advance', to: 2 },
+      { type: 'advance', to: 3.5 },
     ];
     const play = () => script.reduce(run, newGame(7));
     expect(JSON.stringify(play())).toBe(JSON.stringify(play()));

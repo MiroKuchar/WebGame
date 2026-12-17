@@ -1,3 +1,4 @@
+import { hoursText } from './calendar';
 import { storageCapacity } from '../data/buildings';
 import { mapResources, zeroResources, type Resources } from '../data/resources';
 import { TRAITS, type TraitId } from '../data/traits';
@@ -25,7 +26,7 @@ export function tierForSurvivors(survivors: number): 0 | 1 | 2 | 3 {
 }
 
 /** What scouts of a given tier see at a village right now. Tier-1 ranges are noisy but always contain the truth. */
-export function observe(v: Village, tier: 1 | 2 | 3, turn: number, rng: Rng): IntelSnapshot {
+export function observe(v: Village, tier: 1 | 2 | 3, at: number, rng: Rng): IntelSnapshot {
   const min = emptyUnits();
   const max = emptyUnits();
   for (const id of UNIT_IDS) {
@@ -39,7 +40,7 @@ export function observe(v: Village, tier: 1 | 2 | 3, turn: number, rng: Rng): In
     }
   }
   return {
-    turn,
+    at,
     tier,
     loyalty: v.loyalty,
     unrestUntil: v.unrestUntil,
@@ -55,11 +56,11 @@ export function observe(v: Village, tier: 1 | 2 | 3, turn: number, rng: Rng): In
 /** Merges a snapshot into what the player knows. Mutates state. */
 export function recordSnapshot(state: GameState, id: VillageId, s: IntelSnapshot): void {
   const intel = { ...intelFor(state, id) };
-  intel.troops = { turn: s.turn, min: s.troopsMin, max: s.troopsMax };
-  intel.wall = { turn: s.turn, level: s.wall };
-  intel.loyalty = { turn: s.turn, value: s.loyalty, unrestUntil: s.unrestUntil };
-  if (s.resources) intel.resources = { turn: s.turn, amount: s.resources };
-  if (s.buildings) intel.buildings = { turn: s.turn, levels: s.buildings };
+  intel.troops = { at: s.at, min: s.troopsMin, max: s.troopsMax };
+  intel.wall = { at: s.at, level: s.wall };
+  intel.loyalty = { at: s.at, value: s.loyalty, unrestUntil: s.unrestUntil };
+  if (s.resources) intel.resources = { at: s.at, amount: s.resources };
+  if (s.buildings) intel.buildings = { at: s.at, levels: s.buildings };
   if (s.traits) {
     intel.traits = [...s.traits];
     intel.traitsComplete = true;
@@ -78,9 +79,9 @@ export function recordBattleIntel(
   unrestUntil?: number,
 ): TraitId[] {
   const intel = { ...intelFor(state, id) };
-  intel.troops = { turn: state.turn, min: { ...defenders }, max: { ...defenders } };
-  intel.wall = { turn: state.turn, level: wall };
-  intel.loyalty = { turn: state.turn, value: loyalty, unrestUntil };
+  intel.troops = { at: state.time, min: { ...defenders }, max: { ...defenders } };
+  intel.wall = { at: state.time, level: wall };
+  intel.loyalty = { at: state.time, value: loyalty, unrestUntil };
   const learned = shown.filter((t) => !intel.traits.includes(t));
   intel.traits = [...intel.traits, ...learned];
   state.intel[id] = intel;
@@ -93,7 +94,7 @@ export type IntelQuality = 'rumor' | 'ranges' | 'exact';
 
 export interface DefenderEstimate {
   quality: IntelQuality;
-  /** Turns since the troops were last seen (0 = this turn). */
+  /** Game hours since the troops were last seen. */
   age: number;
   knownTraits: TraitId[];
   /** True when there may be traits the player has not found yet. */
@@ -122,7 +123,7 @@ export function estimateDefenders(state: GameState, id: VillageId): DefenderEsti
   const tier = v.barbarian?.tier ?? (pop < 40 ? 1 : pop < 120 ? 2 : pop < 300 ? 3 : 4);
   const spec = BARBARIAN_TIERS[tier];
   const troopIntel = intel.troops;
-  const age = troopIntel ? state.turn - troopIntel.turn : Infinity;
+  const age = troopIntel ? state.time - troopIntel.at : Infinity;
   const exact = troopIntel ? UNIT_IDS.every((u) => troopIntel.min[u] === troopIntel.max[u]) : false;
   const quality: IntelQuality = !troopIntel ? 'rumor' : exact ? 'exact' : 'ranges';
   const traitsHidden = !intel.traitsComplete;
@@ -148,7 +149,7 @@ export function estimateDefenders(state: GameState, id: VillageId): DefenderEsti
       const wall = intel.wall ? intel.wall.level : Math.max(0, spec.wall + rng.int(-1, 1));
       let resources: Resources;
       if (intel.resources) {
-        const ageR = state.turn - intel.resources.turn;
+        const ageR = state.time - intel.resources.at;
         const prod = grossProduction(v);
         resources = mapResources(intel.resources.amount, (x, k) => x + prod[k] * ageR);
       } else {
@@ -162,22 +163,25 @@ export function estimateDefenders(state: GameState, id: VillageId): DefenderEsti
 
 /**
  * Best guess of a village's loyalty: last seen value plus recovery since.
- * With `travel`, the guess is for when an army sent now arrives (it recovers every turn on the way).
+ * With `travel` (game hours), the guess is for when an army sent now arrives.
  */
 export function estimateLoyalty(state: GameState, id: VillageId, travel = 0): number {
   const seen = intelFor(state, id).loyalty;
   if (!seen) return 100;
-  // Loyalty recovers at the end of every turn, after battles; an army arriving at the end of
-  // turn T+travel-1 meets loyalty that recovered (travel - 1) more times.
-  // No recovery during unrest after a Noble's visit.
-  const elapsed = state.turn - seen.turn + Math.max(0, travel - 1);
-  const calm = seen.unrestUntil === undefined ? elapsed : elapsed - Math.min(elapsed, Math.max(0, seen.unrestUntil - seen.turn));
-  return Math.min(100, seen.value + LOYALTY_REGEN * calm);
+  // Loyalty recovers on every whole game hour, except during unrest after a Noble's visit.
+  // Hours already gone by since it was seen: (from, now]. Hours still to come before the army: (now, arrival),
+  // as an army arriving on the hour fights before that hour's recovery.
+  const now = state.time;
+  const from = Math.max(0, seen.at, seen.unrestUntil ?? -Infinity);
+  const past = Math.max(0, Math.floor(now + 1e-9) - Math.floor(from + 1e-9));
+  const future = travel > 0 ? Math.max(0, Math.ceil(now + travel - 1e-9) - 1 - Math.floor(Math.max(now, from) + 1e-9)) : 0;
+  const ticks = past + future;
+  return Math.min(100, seen.value + LOYALTY_REGEN * ticks);
 }
 
 export const describeQuality = (e: DefenderEstimate): string => {
   if (e.quality === 'rumor') return 'Rumors only: no scout has seen this place.';
-  const when = e.age === 0 ? 'today' : `${e.age} day${e.age > 1 ? 's' : ''} ago`;
+  const when = e.age < 1 / 60 ? 'just now' : `${hoursText(e.age)} ago`;
   return e.quality === 'exact' ? `Exact count, seen ${when}.` : `Rough count, seen ${when}.`;
 };
 

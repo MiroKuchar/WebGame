@@ -5,7 +5,8 @@ export interface Series {
   label: string;
   /** Colour of the line (several series). One series uses the theme's line colour. */
   color?: string;
-  points: { turn: number; value: number }[];
+  /** `at` is a game hour. */
+  points: { at: number; value: number }[];
 }
 
 export const fmt = (n: number) => Math.round(n).toLocaleString('en');

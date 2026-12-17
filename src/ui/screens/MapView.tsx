@@ -1,3 +1,4 @@
+import { hoursText, whenText } from '../../engine/calendar';
 import { cellarCapacity } from '../../data/buildings';
 import { realmMods } from '../../engine/realm';
 import { useEffect, useMemo, useState } from 'react';
@@ -11,7 +12,7 @@ import { checkSend } from '../../engine/movement';
 import { attitudeLabel, PERSONALITIES } from '../../data/tribes';
 import { RESOURCE_INFO } from '../../data/resources';
 import { RELICS } from '../../data/relics';
-import { checkClaim, checkRelease, OASIS_QUIET_TURNS, OASIS_RANGE, oasesHeldBy, oasisSlots } from '../../engine/oasis';
+import { checkClaim, checkRelease, OASIS_QUIET_HOURS, OASIS_RANGE, oasesHeldBy, oasisSlots } from '../../engine/oasis';
 import { canLead, leaderBonus } from '../../engine/warlord';
 import type { ArmyMission, GameState, Village } from '../../engine/types';
 import { distance, isExplored, terrainAt, villageAt } from '../../engine/world';
@@ -24,8 +25,7 @@ import { Pager } from '../components/Pager';
 import { UnitList } from '../components/Units';
 import { movementIcon, movementLabel } from '../format';
 import { Icon } from '../icons/Icon';
-import { Eta } from '../components/Eta';
-import { useHoldClock } from '../hooks/useClockTicker';
+import { Eta, RealDuration } from '../components/Eta';
 import { useWiki } from '../../wiki/store';
 import { OASIS_NAME, TERRAIN_NAME, TIER_NAME } from '../map/mapDraw';
 import { WorldMap } from '../map/WorldMap';
@@ -173,7 +173,7 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
       {tribe && (
         <p className="small">
           {pact ? (
-            <span className="rel ok"><Icon name="loyalty" /> Pact until day {pact.until}</span>
+            <span className="rel ok"><Icon name="loyalty" /> Pact until {whenText(pact.until)}</span>
           ) : (
             <span className={attitude(tribe, 'player') < -15 ? 'rel warn' : 'rel'}>{attitudeLabel(attitude(tribe, 'player'))}</span>
           )}{' '}
@@ -218,7 +218,6 @@ const MISSIONS: Record<ArmyMission, { label: string; icon: string; help: string 
 
 /** Choosing troops, the plan and seeing the forecast, side by side over the map. */
 function WarRoom({ game, home, target, initial, onClose }: { game: GameState; home: Village; target: Village; initial: ArmyMission; onClose: () => void }) {
-  useHoldClock();
   const dispatch = useGame((s) => s.dispatch);
   const own = target.owner === 'player';
   const missions: ArmyMission[] = own ? ['reinforce'] : target.oasis ? ['raid', 'assault'] : ['scout', 'raid', 'assault'];
@@ -367,7 +366,9 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
           <div className="send-summary">
             {battleMission && <span title="Total attack"><Icon name="attack" /> {attackStrength(clamped)}</span>}
             {battleMission && <span title="Carry capacity"><Icon name="carry" /> {carryCapacity(clamped)}</span>}
-            <span title="Travel time">⏱ {count > 0 || hero ? `${check.travel} day${check.travel > 1 ? 's' : ''} · day ${game.turn + check.travel}` : '—'}</span>
+            <span title={count > 0 || hero ? `Arrives ${whenText(game.time + check.travel)} (${hoursText(check.travel)} of game time)` : 'Travel time'}>
+              ⏱ {count > 0 || hero ? <RealDuration hours={check.travel} /> : '—'}
+            </span>
           </div>
           {!battleMission && (
             <>
@@ -452,7 +453,7 @@ function ArmiesPanel({ game }: { game: GameState }) {
                 {m.warlord && <span title={game.warlord.name}> <Icon name="hero" /></span>}
               </span>
               {m.merchants ? <span className="muted">{m.merchants} <Icon name="trade" /></span> : <UnitList units={m.troops} />}
-              <Eta days={m.arriveTurn - game.turn} total={m.arriveTurn - m.departTurn} />
+              <Eta at={m.arriveAt} total={m.arriveAt - m.departAt} />
             </li>
           );
         })}
@@ -472,7 +473,7 @@ function OasisPanel({ game, home, oasis, onAct }: { game: GameState; home: Villa
   const release = checkRelease(game, oasis.id);
   const slots = oasisSlots(home.buildings.hall);
   const held = oasesHeldBy(game, home.id).length;
-  const quietFor = o.clearedTurn !== undefined ? OASIS_QUIET_TURNS - (game.turn - o.clearedTurn) : 0;
+  const quietFor = o.clearedAt !== undefined ? OASIS_QUIET_HOURS - (game.time - o.clearedAt) : 0;
   return (
     <section className="panel tile-panel">
       <h2>
@@ -493,7 +494,7 @@ function OasisPanel({ game, home, oasis, onAct }: { game: GameState; home: Villa
           <p className="small">
             Beasts roam in the open, so you can count them without scouts: <UnitList units={oasis.troops} />
           </p>
-          <p className="muted small">Slay them for hides and meat. An unclaimed oasis fills up again after {OASIS_QUIET_TURNS} quiet days.</p>
+          <p className="muted small">Slay them for hides and meat. An unclaimed oasis fills up again after {OASIS_QUIET_HOURS} quiet hours.</p>
           <ActionButtons target={oasis} missions={['raid', 'assault']} onAct={onAct} />
         </>
       ) : holder ? (

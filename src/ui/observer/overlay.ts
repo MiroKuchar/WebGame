@@ -12,18 +12,18 @@ export const OVERLAY_INFO: Record<Overlay, { label: string; icon: string; color:
   army: { label: 'Army', icon: 'attack', color: '#d8402a', unit: 'troops', help: 'Troops each clan village owns, at home or on the march.' },
   production: { label: 'Production', icon: 'grain', color: '#58b848', unit: 'resources a day', help: 'What each clan village makes a day, after upkeep.' },
   wealth: { label: 'Wealth', icon: 'crate', color: '#a26ae8', unit: 'resources in store', help: 'Resources each clan village keeps in store: a tempting target.' },
-  fighting: { label: 'Fighting', icon: 'assault', color: '#ff6a1a', unit: 'battles in 10 days', help: 'Battles at or from each village over the last 10 days.' },
+  fighting: { label: 'Fighting', icon: 'assault', color: '#ff6a1a', unit: 'battles in 10 hours', help: 'Battles at or from each village over the last 10 game hours.' },
 };
 
 /** Days of reports the Fighting overlay counts. */
-const FIGHTING_DAYS = 10;
+const FIGHTING_HOURS = 10;
 
 /** Each village's value for an overlay, and the largest. */
 export function overlayValues(game: GameState, overlay: Overlay): { values: Map<string, number>; max: number; top?: string } {
   const raw = new Map<string, number>();
   if (overlay === 'fighting') {
     for (const r of game.reports) {
-      if (r.kind !== 'battle' || r.turn < game.turn - FIGHTING_DAYS) continue;
+      if (r.kind !== 'battle' || r.at < game.time - FIGHTING_HOURS) continue;
       for (const id of [r.attackerVillageId, r.defenderVillageId]) raw.set(id, (raw.get(id) ?? 0) + 1);
     }
   } else if (overlay !== 'none') {

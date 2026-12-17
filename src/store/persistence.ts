@@ -2,10 +2,12 @@ import { del, get, set } from 'idb-keyval';
 import type { CultureId } from '../data/cultures';
 import type { Difficulty } from '../data/tribes';
 import { SAVE_VERSION, type GameState } from '../engine/types';
+import { dayOf } from '../engine/calendar';
+import { speedLabel } from '../data/speed';
 
 /**
  * Save games.
- * - `auto`: the autosave of a normal game, written after every action.
+ * - `auto`: the autosave of a normal game, written after every action and every few seconds as time passes.
  * - `slot1`…`slot5`: named saves the player makes from the in-game menu.
  * - `iron:<gameId>`: the one and only save of an ironman game.
  * An index of every save is kept under `emberwild:index`, so the menu can list saves without loading them.
@@ -24,6 +26,8 @@ export interface SaveMeta {
   culture: CultureId;
   difficulty: Difficulty;
   day: number;
+  /** The world's speed, e.g. "25×". */
+  speed?: string;
   villages: number;
   ironman: boolean;
   savedAt: number;
@@ -63,7 +67,8 @@ export function metaFor(game: GameState, slot: SlotId, name?: string): SaveMeta 
     name: name?.trim() || mine[0]?.name || 'Fallen tribe',
     culture: game.culture,
     difficulty: game.difficulty,
-    day: game.turn,
+    day: dayOf(game.time),
+    speed: speedLabel(game.speed),
     villages: mine.length,
     ironman: game.ironman,
     savedAt: Date.now(),
@@ -161,7 +166,7 @@ export function importGame(text: string): Result<GameState> {
   }
   const g = d.game;
   const valid =
-    typeof g.turn === 'number' &&
+    typeof g.time === 'number' &&
     typeof g.gameId === 'string' &&
     g.villages && typeof g.villages === 'object' &&
     Array.isArray(g.villageOrder) &&

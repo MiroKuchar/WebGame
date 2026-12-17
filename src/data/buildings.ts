@@ -10,8 +10,8 @@ export interface BuildingDef {
   maxLevel: number;
   baseCost: Resources;
   costGrowth: number;
-  baseTurns: number;
-  turnGrowth: number;
+  baseHours: number;
+  hourGrowth: number;
   popPerLevel: number;
   /** Other buildings needed (minimum levels) before the first level can be built. */
   requires?: Partial<Record<BuildingId, number>>;
@@ -27,8 +27,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 70, clay: 40, ore: 60, grain: 20 },
     costGrowth: 1.28,
-    baseTurns: 2,
-    turnGrowth: 1.18,
+    baseHours: 2,
+    hourGrowth: 1.18,
     popPerLevel: 2,
   },
   warehouse: {
@@ -38,8 +38,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 130, clay: 160, ore: 90, grain: 40 },
     costGrowth: 1.28,
-    baseTurns: 1,
-    turnGrowth: 1.18,
+    baseHours: 1,
+    hourGrowth: 1.18,
     popPerLevel: 1,
   },
   granary: {
@@ -49,8 +49,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 80, clay: 100, ore: 70, grain: 20 },
     costGrowth: 1.28,
-    baseTurns: 1,
-    turnGrowth: 1.18,
+    baseHours: 1,
+    hourGrowth: 1.18,
     popPerLevel: 1,
   },
   cellar: {
@@ -60,8 +60,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 10,
     baseCost: { timber: 50, clay: 60, ore: 40, grain: 20 },
     costGrowth: 1.3,
-    baseTurns: 1,
-    turnGrowth: 1.15,
+    baseHours: 1,
+    hourGrowth: 1.15,
     popPerLevel: 0,
   },
   market: {
@@ -71,8 +71,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 80, clay: 70, ore: 120, grain: 70 },
     costGrowth: 1.28,
-    baseTurns: 2,
-    turnGrowth: 1.18,
+    baseHours: 2,
+    hourGrowth: 1.18,
     popPerLevel: 1,
     requires: { hall: 3, warehouse: 1, granary: 1 },
   },
@@ -83,8 +83,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 800, clay: 900, ore: 800, grain: 600 },
     costGrowth: 1.3,
-    baseTurns: 4,
-    turnGrowth: 1.2,
+    baseHours: 4,
+    hourGrowth: 1.2,
     popPerLevel: 3,
     requires: { hall: 5, barracks: 3 },
   },
@@ -95,8 +95,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 210, clay: 140, ore: 260, grain: 120 },
     costGrowth: 1.28,
-    baseTurns: 2,
-    turnGrowth: 1.2,
+    baseHours: 2,
+    hourGrowth: 1.2,
     popPerLevel: 2,
     requires: { hall: 3 },
   },
@@ -107,8 +107,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 260, clay: 140, ore: 220, grain: 100 },
     costGrowth: 1.28,
-    baseTurns: 3,
-    turnGrowth: 1.2,
+    baseHours: 3,
+    hourGrowth: 1.2,
     popPerLevel: 2,
     requires: { hall: 5, barracks: 3 },
   },
@@ -119,8 +119,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 300, clay: 240, ore: 240, grain: 100 },
     costGrowth: 1.28,
-    baseTurns: 3,
-    turnGrowth: 1.2,
+    baseHours: 3,
+    hourGrowth: 1.2,
     popPerLevel: 2,
     requires: { hall: 5, barracks: 3 },
   },
@@ -131,8 +131,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 10,
     baseCost: { timber: 220, clay: 180, ore: 260, grain: 90 },
     costGrowth: 1.3,
-    baseTurns: 3,
-    turnGrowth: 1.2,
+    baseHours: 3,
+    hourGrowth: 1.2,
     popPerLevel: 2,
     requires: { hall: 5, barracks: 3 },
   },
@@ -143,8 +143,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 20,
     baseCost: { timber: 120, clay: 200, ore: 80, grain: 50 },
     costGrowth: 1.28,
-    baseTurns: 2,
-    turnGrowth: 1.18,
+    baseHours: 2,
+    hourGrowth: 1.18,
     popPerLevel: 1,
     requires: { hall: 1 },
   },
@@ -155,8 +155,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     maxLevel: 10,
     baseCost: { timber: 150, clay: 90, ore: 110, grain: 40 },
     costGrowth: 1.35,
-    baseTurns: 2,
-    turnGrowth: 1.2,
+    baseHours: 2,
+    hourGrowth: 1.2,
     popPerLevel: 1,
     requires: { hall: 2, wall: 1 },
   },
@@ -171,7 +171,7 @@ export const hallSpeedFactor = (hallLevel: number): number => Math.pow(0.95, hal
 /** Defense multiplier given the Wall level. */
 export const wallBonus = (wallLevel: number): number => Math.pow(1.035, wallLevel);
 
-/** Turns of warning before an incoming army arrives, given the Watchtower level. */
+/** Game hours of warning before an incoming army arrives, given the Watchtower level. */
 export const watchtowerWarning = (level: number): number => (level <= 0 ? 0 : 1 + Math.floor(level / 3));
 
 /** Expansion slots an Academy gives: at levels 1, 5, 10, 15 and 20. */
@@ -180,11 +180,11 @@ export const expansionSlots = (lodgeLevel: number): number => [1, 5, 10, 15, 20]
 /** Each Marketplace level hires one merchant. */
 export const merchantsFor = (marketLevel: number): number => marketLevel;
 export const MERCHANT_CAPACITY = 500;
-/** Merchants travel this many tiles per day. */
+/** Merchants travel this many tiles per game hour. */
 export const MERCHANT_SPEED = 8;
 /** Traders give this much of the target resource for each unit you hand over. */
 export const EXCHANGE_RATE = 0.75;
-/** Traders swap at most this much per Marketplace level each day. */
+/** Traders swap at most this much per Marketplace level each game hour. */
 export const EXCHANGE_PER_LEVEL = 500;
 
 /** Of each resource, how much the Hiding Place keeps from raiders. */

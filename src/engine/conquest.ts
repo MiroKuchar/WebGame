@@ -11,8 +11,8 @@ import { population } from './village';
 export const LOYALTY_REGEN = 3;
 /** Loyalty of a village right after it changes hands. */
 export const LOYALTY_AFTER_CAPTURE = 25;
-/** After a Noble's visit, loyalty does not recover for this many turns. */
-export const UNREST_TURNS = 10;
+/** After a Noble's visit, loyalty does not recover for this many game hours. */
+export const UNREST_HOURS = 10;
 /** Loyalty lost per surviving Noble in a won assault. */
 export const ENVOY_HIT_MIN = 20;
 export const ENVOY_HIT_MAX = 35;
@@ -27,7 +27,7 @@ export const envoyLoyaltyHit = (rng: Rng, envoys: number, power = 1): number => 
 export function regenLoyalty(state: GameState): void {
   for (const id of state.villageOrder) {
     const v = state.villages[id];
-    if (v.unrestUntil !== undefined && state.turn < v.unrestUntil) continue;
+    if (v.unrestUntil !== undefined && state.time < v.unrestUntil) continue;
     v.unrestUntil = undefined;
     v.loyalty = Math.min(100, v.loyalty + LOYALTY_REGEN);
   }
@@ -81,15 +81,15 @@ export function captureVillage(state: GameState, v: Village, newOwner: Owner, ga
   if (oldOwner === 'player') warlordFlees(state, v, events);
   if (newOwner === 'player') {
     events.push({
-      turn: state.turn,
+      at: state.time,
       kind: 'conquest',
       villageId: v.id,
       text: `${v.name} has sworn loyalty to your tribe!${wasCamp ? ' Its fields and buildings are yours.' : ''}`,
     });
   } else if (oldOwner === 'player') {
-    events.push({ turn: state.turn, kind: 'warning', villageId: v.id, text: `${v.name} has fallen to ${tribeName(state, newOwner)}!` });
+    events.push({ at: state.time, kind: 'warning', villageId: v.id, text: `${v.name} has fallen to ${tribeName(state, newOwner)}!` });
   } else if (isExplored(state.world, v.x, v.y)) {
-    events.push({ turn: state.turn, kind: 'conquest', text: `Word reaches you: ${tribeName(state, newOwner)} took ${v.name}.` });
+    events.push({ at: state.time, kind: 'conquest', text: `Word reaches you: ${tribeName(state, newOwner)} took ${v.name}.` });
   }
 }
 

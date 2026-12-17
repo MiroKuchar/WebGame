@@ -12,7 +12,7 @@ export interface Advice {
 
 /** How much the Advisor likes an outcome: winning matters most, then keeping troops alive, then speed. */
 export function scorePrediction(p: Prediction): number {
-  return p.winChance * 100 - p.attackerLoss.p50 * 70 - p.effects.extraTurns * 4;
+  return p.winChance * 100 - p.attackerLoss.p50 * 70 - p.effects.extraHours * 4;
 }
 
 /**

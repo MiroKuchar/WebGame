@@ -6,7 +6,6 @@ import { Pager } from '../components/Pager';
 import { useFit } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 import { Medallion } from '../kit/Kit';
-import { useHoldClock } from '../hooks/useClockTicker';
 
 /** The pages of the open category, paged to fit the sidebar. Opens at the page holding the current entry. */
 function CategoryPages({ category, current }: { category: CategoryId; current: WikiPage }) {
@@ -163,7 +162,6 @@ export function WikiOverlay() {
   const goBack = useWiki((s) => s.goBack);
   const goForward = useWiki((s) => s.goForward);
   const close = useWiki((s) => s.close);
-  useHoldClock(open);
 
   useEffect(() => {
     if (!open) return;

@@ -152,9 +152,9 @@ export function landCanvas(w: World): HTMLCanvasElement {
   return c;
 }
 
-/** Share of its journey a movement has covered at this moment (progress is the share of today gone by). */
-export function journey(m: Movement, turn: number, progress: number): number {
-  return Math.min(1, Math.max(0, (turn - m.departTurn + progress) / Math.max(1, m.arriveTurn - m.departTurn)));
+/** Share of its journey a movement has covered at the game hour `now`. */
+export function journey(m: Movement, now: number): number {
+  return Math.min(1, Math.max(0, (now - m.departAt) / Math.max(1e-6, m.arriveAt - m.departAt)));
 }
 
 const villageColor = (game: GameState, v: Village) => (v.owner === 'player' ? PLAYER_COLOR : ownerColor(game, v.owner));
@@ -209,7 +209,7 @@ export interface View {
 
 /**
  * Draws the whole map for one frame. The context's transform maps map units to the screen.
- * `progress` (0–1) moves armies smoothly between days.
+ * `now` is the game hour on screen, so armies move smoothly between engine syncs.
  */
 /** Halos around villages, 0–1 each, in one colour: the observer's map overlays. */
 export interface Halo {
@@ -223,7 +223,7 @@ export function drawMap(
   view: View,
   sel: { x: number; y: number } | null,
   activeId: string,
-  progress: number,
+  now: number,
   halo?: Halo | null,
 ) {
   const w = game.world;
@@ -232,7 +232,7 @@ export function drawMap(
   ctx.drawImage(landCanvas(w), 0, 0, w.width * TILE, w.height * TILE);
 
   // The season on the land.
-  const season = seasonOf(game.turn).id;
+  const season = seasonOf(game.time).id;
   if (season === 'winter') {
     ctx.fillStyle = 'rgba(236,242,248,0.42)';
     ctx.fillRect(0, 0, w.width * TILE, w.height * TILE);
@@ -288,7 +288,7 @@ export function drawMap(
     const from = game.villages[m.fromId];
     const to = game.villages[m.toId];
     if (!from || !to) continue;
-    const t = journey(m, game.turn, progress);
+    const t = journey(m, now);
     const [ax, ay, bx, by] = [from.x, from.y, to.x, to.y].map((c) => c * TILE + TILE / 2);
     const home = game.villages[m.homeId];
     const color = game.observer
@@ -444,7 +444,7 @@ export function drawMinimap(ctx: CanvasRenderingContext2D, game: GameState, size
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(landCanvas(w), 0, 0, size, size);
-  if (seasonOf(game.turn).id === 'winter') {
+  if (seasonOf(game.time).id === 'winter') {
     ctx.fillStyle = 'rgba(236,242,248,0.35)';
     ctx.fillRect(0, 0, size, size);
   }

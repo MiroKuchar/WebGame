@@ -31,7 +31,7 @@ export interface CultureDef {
   wallCost: number;
   /** Multiplies what troops carry home. */
   carry: number;
-  /** Extra tiles per day for mounted units. */
+  /** Extra tiles per hour for mounted units. */
   mountedSpeed: number;
   /** Multiplies construction time. */
   buildTime: number;
@@ -103,7 +103,7 @@ export const CULTURES: Record<CultureId, CultureDef> = {
     icon: 'mountedArcher',
     roof: '#8a6a2a',
     tagline: 'Horse archers of the great plain. Here today, gone tomorrow.',
-    perks: ['Cavalry and mounted archers +6% attack', 'Mounted units ride 1 tile a day faster'],
+    perks: ['Cavalry and mounted archers +6% attack', 'Mounted units ride 1 tile an hour faster'],
     mountedAttack: 1.06,
     mountedSpeed: 1,
     aiTilt: { lightCav: 1.3, mountedArcher: 1.3 },

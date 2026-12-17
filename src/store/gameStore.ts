@@ -2,10 +2,12 @@ import { create } from 'zustand';
 import { applyAction } from '../engine/actions';
 import { newGame } from '../engine/newGame';
 import type { Difficulty } from '../data/tribes';
+import type { WorldSpeed } from '../data/speed';
+import { dayOf } from '../engine/calendar';
 import { CULTURE_IDS, type CultureId } from '../data/cultures';
 import type { GameAction, GameState, VillageId } from '../engine/types';
 import { playerVillages } from '../engine/village';
-import { createSaveService, exportGame, importGame, type SaveMeta, type SlotId } from './persistence';
+import { createSaveService, exportGame, importGame, slotOf, type SaveMeta, type SlotId } from './persistence';
 
 export type View = 'village' | 'map' | 'reports' | 'tribes' | 'warlord' | 'chronicle';
 
@@ -14,7 +16,11 @@ export interface NewGameSettings {
   difficulty: Difficulty;
   culture: CultureId;
   ironman: boolean;
+  speed?: WorldSpeed;
 }
+
+/** Time passing is saved at most this often (real ms); the player's own moves are saved at once. */
+const AUTOSAVE_EVERY_MS = 10_000;
 
 interface Store {
   game: GameState | null;
@@ -40,7 +46,7 @@ interface Store {
   setMenuOpen(open: boolean): void;
   startNewGame(settings: NewGameSettings): void;
   /** A world of AI clans only, to watch. Never saved. */
-  startObserver(settings: { seed?: number; difficulty: Difficulty }): void;
+  startObserver(settings: { seed?: number; difficulty: Difficulty; speed?: WorldSpeed }): void;
   continueLatest(): Promise<void>;
   loadSlot(slot: SlotId): Promise<void>;
   saveToSlot(slot: SlotId, name?: string): Promise<void>;
@@ -71,14 +77,36 @@ const opened = (game: GameState) => ({
 
 export const useGame = create<Store>((setState, getState) => {
   const refreshSaves = async () => setState({ saves: await saves.list() });
+  let pending: ReturnType<typeof setTimeout> | null = null;
+  /** Saves now, stamped with the real time so the time away can be played out on return. */
   const persist = (game: GameState) => {
+    if (pending) clearTimeout(pending);
+    pending = null;
     // An observed world is never saved: it must not take the place of the player's own autosave.
     if (game.observer) return;
     saves
-      .autosave(game)
+      .autosave({ ...game, realAt: Date.now() })
       .then(refreshSaves)
       .catch((e) => console.error('Autosave failed', e));
   };
+  /** Saves soon: time passing is saved every few seconds, not on every tick. */
+  const persistSoon = () => {
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = null;
+      const g = getState().game;
+      if (g) persist(g);
+    }, AUTOSAVE_EVERY_MS);
+  };
+  // Leaving the page saves what there is, so the time away starts from the right moment.
+  if (typeof window !== 'undefined') {
+    const flush = () => {
+      const g = getState().game;
+      if (g && pending) persist(g);
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
+  }
   const fail = (reason: string) => setState({ error: reason });
 
   return {
@@ -98,16 +126,16 @@ export const useGame = create<Store>((setState, getState) => {
       setState({ saves: list, ready: true });
     },
 
-    startNewGame({ seed, difficulty, culture, ironman }) {
-      const game = newGame(seed, difficulty, culture, { ironman, gameId: freshGameId() });
+    startNewGame({ seed, difficulty, culture, ironman, speed }) {
+      const game = newGame(seed, difficulty, culture, { ironman, gameId: freshGameId(), speed });
       persist(game);
       setState(opened(game));
     },
 
-    startObserver({ seed, difficulty }) {
+    startObserver({ seed, difficulty, speed }) {
       const s = seed ?? Date.now() >>> 0;
       const culture = CULTURE_IDS[s % CULTURE_IDS.length];
-      const game = newGame(s, difficulty, culture, { observer: true, gameId: freshGameId() });
+      const game = newGame(s, difficulty, culture, { observer: true, gameId: freshGameId(), speed });
       setState({ ...opened(game), view: 'map' });
     },
 
@@ -120,15 +148,16 @@ export const useGame = create<Store>((setState, getState) => {
       if (getState().game?.ironman) return fail('Ironman games cannot load other saves.');
       const r = await saves.load(slot);
       if (!r.ok) return fail(r.reason);
-      // Play goes on in the autosave, so a manual slot stays as it was saved.
-      setState(opened(r.value));
-      persist(r.value);
+      // Play goes on in the autosave, so a manual slot stays as it was saved. The live world (the autosave,
+      // an Ironman game) has gone on while closed, and the clock plays that time out as it opens; a manual
+      // slot is a moment kept on purpose, so it picks up exactly where it was saved.
+      setState(opened(slot === slotOf(r.value) ? r.value : { ...r.value, realAt: undefined }));
     },
 
     async saveToSlot(slot, name) {
       const { game } = getState();
       if (!game) return;
-      const r = await saves.saveTo(game, slot, name);
+      const r = await saves.saveTo({ ...game, realAt: Date.now() }, slot, name);
       if (!r.ok) return fail(r.reason);
       await refreshSaves();
       setState({ notice: `Saved as “${r.value.name}”.` });
@@ -142,13 +171,13 @@ export const useGame = create<Store>((setState, getState) => {
     exportCurrent() {
       const { game } = getState();
       if (!game) return;
-      const r = exportGame(game);
+      const r = exportGame({ ...game, realAt: Date.now() });
       if (!r.ok) return fail(r.reason);
       const blob = new Blob([r.value], { type: 'application/json' });
       const a = document.createElement('a');
       const capital = playerVillages(game)[0]?.name ?? 'tribe';
       a.href = URL.createObjectURL(blob);
-      a.download = `emberwild-${capital.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-day${game.turn}.json`;
+      a.download = `emberwild-${capital.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-day${dayOf(game.time)}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
@@ -157,8 +186,7 @@ export const useGame = create<Store>((setState, getState) => {
       if (getState().game?.ironman) return fail('Ironman games cannot load other saves.');
       const r = importGame(text);
       if (!r.ok) return fail(r.reason);
-      persist(r.value);
-      setState({ ...opened(r.value), notice: 'Game imported.' });
+      setState({ ...opened({ ...r.value, realAt: undefined }), notice: 'Game imported.' });
     },
 
     dispatch(action) {
@@ -169,7 +197,8 @@ export const useGame = create<Store>((setState, getState) => {
         setState({ error: result.error });
         return;
       }
-      persist(result.state);
+      if (action.type === 'advance') persistSoon();
+      else persist(result.state);
       // The active village may have fallen: switch to another one.
       const active = getState().activeVillageId;
       const stillMine = active && result.state.villages[active]?.owner === 'player';

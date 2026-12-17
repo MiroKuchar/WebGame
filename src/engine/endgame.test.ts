@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DOMINION_MIN_POP, RELIC_HOLD_TURNS, RELIC_IDS, SHRINE_DISTANCE } from '../data/relics';
+import { DOMINION_MIN_POP, RELIC_HOLD_HOURS, RELIC_IDS, SHRINE_DISTANCE } from '../data/relics';
 import { applyAction } from './actions';
 import { CULTURE_IDS, CULTURES } from '../data/cultures';
 import { emptyUnits } from '../data/units';
 import { armySpeed, checkTrain } from './army';
-import { checkUpgrade, upgradeTurns } from './construction';
+import { checkUpgrade, upgradeHours } from './construction';
 import { newGame } from './newGame';
 import { QUESTS } from './quests';
 import { buildTimeFactor, checkVictory, mountedSpeedBonus, realmMods, relicLeader, scoutPower } from './realm';
-import { withoutRivals } from './testing';
+import { withoutRivals, nextHour, setTime } from './testing';
 import type { GameAction, GameEvent, GameState, Village } from './types';
 import { netProduction } from './village';
 import { distance } from './world';
@@ -60,10 +60,10 @@ describe('cultures', () => {
     expect(armySpeed(riders, mountedSpeedBonus(magyars, 'player'))).toBe(armySpeed(riders) + 1);
     expect(mountedSpeedBonus(norse, 'player')).toBe(0);
     // Franks: faster building, stronger Nobles.
-    const turns = (s: GameState) => checkUpgrade(s, s.villages.v1, { type: 'field', kind: 'timber' }).turns;
+    const turns = (s: GameState) => checkUpgrade(s, s.villages.v1, { type: 'field', kind: 'timber' }).hours;
     const late = (s: GameState) => {
       s.villages.v1.buildings.hall = 1;
-      return upgradeTurns(s.villages.v1, { type: 'building', id: 'warehouse' }, 12, buildTimeFactor(s, 'player'));
+      return upgradeHours(s.villages.v1, { type: 'building', id: 'warehouse' }, 12, buildTimeFactor(s, 'player'));
     };
     expect(turns(franks)).toBeLessThanOrEqual(turns(norse));
     expect(late(franks)).toBeLessThan(late(norse));
@@ -114,7 +114,7 @@ describe('relic shrines', () => {
   it('shrine guardians never ride out as war parties', () => {
     let s = withoutRivals(newGame(2));
     for (const v of shrines(s)) v.barbarian!.grudge = 100;
-    for (let i = 0; i < 40; i++) s = run(s, { type: 'endTurn' });
+    for (let i = 0; i < 40; i++) s = run(s, nextHour(s));
     const fromShrines = s.movements.filter((m) => s.villages[m.homeId]?.relic);
     expect(fromShrines).toHaveLength(0);
   });
@@ -133,23 +133,23 @@ describe('victory and defeat', () => {
     const [a, b, c] = shrines(s);
     for (const v of [a, b, c]) give(s, v, 'player');
     expect(relicLeader(s)).toBe('player');
-    s = run(s, { type: 'endTurn' });
+    s = run(s, nextHour(s));
     expect(s.relicRace?.owner).toBe('player');
-    for (let i = 0; i < RELIC_HOLD_TURNS && !s.outcome; i++) s = run(s, { type: 'endTurn' });
+    for (let i = 0; i < RELIC_HOLD_HOURS && !s.outcome; i++) s = run(s, nextHour(s));
     expect(s.outcome?.kind).toBe('relicWin');
     // The game is over, but the player may keep playing.
-    expect(applyAction(s, { type: 'endTurn' }).ok).toBe(false);
+    expect(applyAction(s, nextHour(s)).ok).toBe(false);
     s = run(s, { type: 'playOn' });
-    expect(applyAction(s, { type: 'endTurn' }).ok).toBe(true);
+    expect(applyAction(s, nextHour(s)).ok).toBe(true);
   });
 
   it('losing a relic stops the countdown', () => {
     let s = withoutRivals(newGame(5));
     const [a, b, c] = shrines(s);
     for (const v of [a, b, c]) give(s, v, 'player');
-    s = run(s, { type: 'endTurn' });
+    s = run(s, nextHour(s));
     s.villages[c.id].owner = 'barbarian';
-    s = run(s, { type: 'endTurn' });
+    s = run(s, nextHour(s));
     expect(s.relicRace).toBeUndefined();
   });
 
@@ -160,7 +160,7 @@ describe('victory and defeat', () => {
     const events: GameEvent[] = [];
     checkVictory(s, events);
     expect(s.relicRace?.owner).toBe(t);
-    s.turn += RELIC_HOLD_TURNS;
+    setTime(s, s.time + RELIC_HOLD_HOURS);
     checkVictory(s, events);
     expect(s.outcome).toMatchObject({ kind: 'relicLoss', by: t });
   });
@@ -185,7 +185,7 @@ describe('the guide', () => {
     let s = withoutRivals(newGame(8));
     expect(applyAction(s, { type: 'claimQuest' }).ok).toBe(false);
     s = run(s, { type: 'upgradeField', villageId: 'v1', kind: 'timber' });
-    s = run(s, { type: 'endTurn' });
+    s = run(s, nextHour(s));
     const before = s.villages.v1.resources.timber;
     s = run(s, { type: 'claimQuest' });
     expect(s.quests.current).toBe(1);

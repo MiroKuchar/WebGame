@@ -213,7 +213,7 @@ const diamond = (w: number, d: number) => {
 
 /**
  * The land under the village: meadow, grass, flowers, roads and the trees around it. It only changes with
- * the season, so it is drawn once and kept while days pass and the pointer moves over buildings.
+ * the season, so it is drawn once and kept while time passes and the pointer moves over buildings.
  */
 const Land = memo(function Land({ seed, season }: { seed: number; season: SeasonId }) {
   const { tufts, flowers, edgeTrees } = useMemo(() => {
@@ -334,7 +334,7 @@ export function VillageScene({
   const roof = roofMat(culture.roof);
   const banner = '#c0392b';
   const seed = village.x * 131 + village.y * 7;
-  const season = seasonOf(game.turn).id;
+  const season = seasonOf(game.time).id;
   const hallLevel = village.buildings.hall;
   const homes = HOMES.slice(0, Math.min(HOMES.length, 1 + Math.floor(hallLevel / 1.7))).filter((h) =>
     RESERVED.every((r) => Math.hypot(h[0] - r[0], h[1] - r[1]) > 40),

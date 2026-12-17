@@ -1,6 +1,7 @@
 import { MIN_HEALTH_TO_LEAD, STAT_IDS, STATS, TALENT_IDS, TALENT_LEVELS, TALENTS, xpToNext } from '../../data/warlord';
+import { whenText } from '../../engine/calendar';
 import { CULTURES } from '../../data/cultures';
-import { canLead, healPerTurn, talentsPending, totalStats } from '../../engine/warlord';
+import { canLead, healPerHour, talentsPending, totalStats } from '../../engine/warlord';
 import { useGame, useGameState } from '../../store/gameStore';
 import type { BattleReport, GameState } from '../../engine/types';
 import { Help } from '../components/Help';
@@ -40,7 +41,7 @@ export function WarlordView() {
             {w.xp} / {xpToNext(w.level)}
           </span>
         </div>
-        <div className="bar-row" title={`Heals ${healPerTurn(w)} a day at home`}>
+        <div className="bar-row" title={`Heals ${healPerHour(w)} a day at home`}>
           <span>Health</span>
           <div className="meter">
             <div className={w.health < MIN_HEALTH_TO_LEAD ? 'meter-fill hurt' : 'meter-fill health'} style={{ width: `${w.health}%` }} />
@@ -49,7 +50,7 @@ export function WarlordView() {
         </div>
         <p>
           {march
-            ? `Marching with an army (${march.kind === 'return' ? 'coming home to ' : 'to '}${game.villages[march.toId]?.name}, day ${march.arriveTurn}).`
+            ? `Marching with an army (${march.kind === 'return' ? 'coming home to ' : 'to '}${game.villages[march.toId]?.name}, arriving ${whenText(march.arriveAt)}).`
             : `At ${home?.name}.`}{' '}
           {!w.away && (lead.ok ? <span className="good">Ready to lead an army.</span> : <span className="reason">{lead.reason}.</span>)}
         </p>
@@ -166,7 +167,7 @@ function BattlesLed({ game }: { game: GameState }) {
           const whereId = hw.side === 'attacker' ? r.defenderVillageId : r.attackerVillageId;
           return (
             <li key={r.id} className="clickable" onClick={() => openReport(r.id)} title="Read the report">
-              <span className="muted small">day {r.turn}</span>
+              <span className="muted small">{whenText(r.at)}</span>
               <Icon name={hw.side === 'attacker' ? 'attack' : 'defense'} />
               <span className="battle-where">
                 {hw.side === 'attacker' ? 'Led an attack on' : 'Defended against'} <VillageLink id={whereId} fallback="a lost place" />

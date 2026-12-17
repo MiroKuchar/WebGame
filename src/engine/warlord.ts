@@ -1,5 +1,5 @@
 import {
-  HEAL_PER_TURN,
+  HEAL_PER_HOUR,
   MIN_HEALTH_TO_LEAD,
   POINTS_PER_LEVEL,
   START_POINTS,
@@ -41,7 +41,7 @@ export const totalStats = (w: Warlord): Record<StatId, number> => ({ ...w.stats 
 
 export const hasTalent = (w: Warlord, t: TalentId): boolean => w.talents.includes(t);
 
-export const healPerTurn = (w: Warlord): number => HEAL_PER_TURN * (hasTalent(w, 'ironhide') ? 2 : 1);
+export const healPerHour = (w: Warlord): number => HEAL_PER_HOUR * (hasTalent(w, 'ironhide') ? 2 : 1);
 
 /** The Warlord is at home in this village (not marching). */
 export const warlordAt = (state: GameState, villageId: VillageId): boolean => !state.warlord.away && state.warlord.homeId === villageId;
@@ -90,7 +90,7 @@ export function gainXp(state: GameState, amount: number, events: GameEvent[]): n
     gained += 1;
     const talent = TALENT_LEVELS.includes(w.level);
     events.push({
-      turn: state.turn,
+      at: state.time,
       kind: 'info',
       text: `${w.name} reached level ${w.level}: ${POINTS_PER_LEVEL} stat points${talent ? ' and a new talent' : ''} to choose.`,
     });
@@ -108,7 +108,7 @@ export function wound(w: Warlord, lossShare: number, rng: Rng): number {
 
 export function healWarlord(state: GameState): void {
   const w = state.warlord;
-  if (!w.away) w.health = Math.min(100, w.health + healPerTurn(w));
+  if (!w.away) w.health = Math.min(100, w.health + healPerHour(w));
 }
 
 /** Talent picks earned and not yet made. */
@@ -125,7 +125,7 @@ export function warlordFlees(state: GameState, lost: Village, events: GameEvent[
   const refuge = refuges.reduce((best, v) => (distance(v, lost) < distance(best, lost) ? v : best));
   w.homeId = refuge.id;
   w.health = Math.max(0, w.health - 30);
-  events.push({ turn: state.turn, kind: 'warning', villageId: refuge.id, text: `${w.name} escaped the fall of ${lost.name} and fled, wounded, to ${refuge.name}.` });
+  events.push({ at: state.time, kind: 'warning', villageId: refuge.id, text: `${w.name} escaped the fall of ${lost.name} and fled, wounded, to ${refuge.name}.` });
 }
 
 // ---------- actions ----------

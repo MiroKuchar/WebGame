@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
+import { whenText } from '../../engine/calendar';
 import { fmt, niceMax, useSize, type Series } from './chartUtils';
 
 /*
- * A line chart over days, for one series or several. One series is drawn as a line over a soft area;
+ * A line chart over game time, for one series or several. One series is drawn as a line over a soft area;
  * several are thin lines in their own colours, named at their ends and in a legend, so colour is never
  * the only clue. A crosshair and a tooltip with every series' value follow the pointer. One y-axis.
  */
@@ -21,7 +22,7 @@ function spread(ys: number[], gap: number, lo: number, hi: number): number[] {
 
 export function LineChart(p: {
   series: Series[];
-  /** "people", "resources a day": said in the tooltip and the label for screen readers. */
+  /** "people", "resources an hour": said in the tooltip and the label for screen readers. */
   unit: string;
   caption?: ReactNode;
   /** Name lines at their right end (several series). */
@@ -35,11 +36,11 @@ export function LineChart(p: {
   const pad = { l: 44, r: labels ? 104 : 12, t: 10, b: 20 };
   const all = p.series.flatMap((s) => s.points);
   const top = niceMax(Math.max(...all.map((q) => q.value), 0));
-  const first = Math.min(...all.map((q) => q.turn), Infinity) === Infinity ? 1 : Math.min(...all.map((q) => q.turn));
-  const last = Math.max(first + 1, ...all.map((q) => q.turn));
+  const first = Math.min(...all.map((q) => q.at), Infinity) === Infinity ? 1 : Math.min(...all.map((q) => q.at));
+  const last = Math.max(first + 1, ...all.map((q) => q.at));
   const x = (turn: number) => pad.l + ((turn - first) / (last - first)) * (w - pad.l - pad.r);
   const y = (v: number) => pad.t + (1 - Math.max(0, v) / top) * (h - pad.t - pad.b);
-  const turns = [...new Set(all.map((q) => q.turn))].sort((a, b) => a - b);
+  const turns = [...new Set(all.map((q) => q.at))].sort((a, b) => a - b);
   const hoverTurn = hover !== null ? turns[hover] : null;
 
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -52,7 +53,7 @@ export function LineChart(p: {
 
   const ends = p.series.map((s) => s.points[s.points.length - 1]);
   const labelY = labels ? spread(ends.map((e) => (e ? y(e.value) : 0)), 13, pad.t + 4, h - pad.b) : [];
-  const at = (s: Series, turn: number) => s.points.find((q) => q.turn === turn)?.value;
+  const at = (s: Series, turn: number) => s.points.find((q) => q.at === turn)?.value;
   const tipRows = hoverTurn === null ? [] : p.series.map((s) => ({ s, v: at(s, hoverTurn) })).filter((r) => r.v !== undefined).sort((a, b) => b.v! - a.v!);
   const latest = ends[0]?.value ?? 0;
 
@@ -69,7 +70,7 @@ export function LineChart(p: {
           width={w}
           height={h}
           role="img"
-          aria-label={`${p.series.map((s) => `${s.label}: ${fmt(s.points[s.points.length - 1]?.value ?? 0)}`).join(', ')} ${p.unit}, day ${first} to ${last}`}
+          aria-label={`${p.series.map((s) => `${s.label}: ${fmt(s.points[s.points.length - 1]?.value ?? 0)}`).join(', ')} ${p.unit}, ${whenText(first)} to ${whenText(last)}`}
           onMouseMove={onMove}
           onMouseLeave={() => setHover(null)}
         >
@@ -82,21 +83,21 @@ export function LineChart(p: {
             </g>
           ))}
           <text x={pad.l} y={h - 4} className="chart-axis">
-            Day {first}
+            {whenText(first)}
           </text>
           <text x={w - pad.r} y={h - 4} textAnchor="end" className="chart-axis">
-            Day {last}
+            {whenText(last)}
           </text>
           {p.series.map((s, si) => {
-            const d = s.points.map((q, i) => `${i ? 'L' : 'M'}${x(q.turn).toFixed(1)},${y(q.value).toFixed(1)}`).join(' ');
+            const d = s.points.map((q, i) => `${i ? 'L' : 'M'}${x(q.at).toFixed(1)},${y(q.value).toFixed(1)}`).join(' ');
             const lastP = s.points[s.points.length - 1];
             return (
               <g key={s.id}>
-                {!multi && s.points.length > 1 && <path d={`${d} L${x(lastP.turn)},${y(0)} L${x(s.points[0].turn)},${y(0)} Z`} className="chart-area" />}
+                {!multi && s.points.length > 1 && <path d={`${d} L${x(lastP.at)},${y(0)} L${x(s.points[0].at)},${y(0)} Z`} className="chart-area" />}
                 <path d={d} className={multi ? 'chart-line thin' : 'chart-line'} style={multi ? { stroke: s.color } : undefined} />
-                {s.points.length === 1 && <circle cx={x(lastP.turn)} cy={y(lastP.value)} r={4} className="chart-dot" style={multi ? { fill: s.color } : undefined} />}
+                {s.points.length === 1 && <circle cx={x(lastP.at)} cy={y(lastP.value)} r={4} className="chart-dot" style={multi ? { fill: s.color } : undefined} />}
                 {labels && lastP && (
-                  <text x={x(lastP.turn) + 6} y={labelY[si] + 4} className="chart-end">
+                  <text x={x(lastP.at) + 6} y={labelY[si] + 4} className="chart-end">
                     {s.label.length > 15 ? `${s.label.slice(0, 14)}…` : s.label}
                   </text>
                 )}
@@ -114,7 +115,7 @@ export function LineChart(p: {
         </svg>
         {hoverTurn !== null && tipRows.length > 0 && (
           <div className="chart-tip" style={{ left: Math.min(w - 170, Math.max(0, x(hoverTurn) + 10)), top: 0 }}>
-            <div className="muted">Day {hoverTurn}</div>
+            <div className="muted">{whenText(hoverTurn)}</div>
             {tipRows.slice(0, 8).map(({ s, v }) => (
               <div key={s.id} className="chart-tip-row">
                 {multi && <i style={{ background: s.color }} />}

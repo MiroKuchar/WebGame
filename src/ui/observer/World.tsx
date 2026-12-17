@@ -1,3 +1,4 @@
+import { whenText } from '../../engine/calendar';
 import { useMemo } from 'react';
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type ResourceKey } from '../../data/resources';
 import { ownedTroops, totalUnits } from '../../engine/army';
@@ -11,7 +12,7 @@ import { Icon } from '../icons/Icon';
 
 /*
  * The land as a whole: how many people and troops, what is made and kept of each resource, which one is
- * scarcest (fewest days of output in store), and how much fighting and plunder there is over time.
+ * scarcest (fewest hours of output in store), and how much fighting and plunder there is over time.
  */
 
 function worldNow(game: GameState) {
@@ -59,13 +60,13 @@ export function World({ game }: { game: GameState }) {
   const scarce = RESOURCE_KEYS.reduce<ResourceKey>((a, k) => (days[k] < days[a] ? k : a), 'timber');
   const hist = game.worldHistory ?? [];
   const clans = game.tribeOrder.filter((id) => game.tribes[id].fallen === undefined).length;
-  const battlesNow = game.reports.filter((r) => r.kind === 'battle' && r.turn >= game.turn - 5).length;
+  const battlesNow = game.reports.filter((r) => r.kind === 'battle' && r.at >= game.time - 5).length;
   return (
     <main className="observer-page world-page">
       <section className="panel world-now">
         <div className="panel-title">
           <h2>The land today</h2>
-          <span className="muted small">day {game.turn}</span>
+          <span className="muted small">{whenText(game.time)}</span>
         </div>
         <ul className="world-tiles">
           <li>
@@ -105,7 +106,7 @@ export function World({ game }: { game: GameState }) {
           <li>
             <Icon name="assault" />
             <strong>{battlesNow}</strong>
-            <span>battles in 5 days</span>
+            <span>battles in 5 hours</span>
           </li>
         </ul>
         <h3>Resources</h3>
@@ -113,10 +114,10 @@ export function World({ game }: { game: GameState }) {
           <thead>
             <tr>
               <th />
-              <th title="Made a day across the land (grain after upkeep)">a day</th>
+              <th title="Made an hour across the land (grain after upkeep)">an hour</th>
               <th>in store</th>
               <th title="How full the land's stores are">full</th>
-              <th title="Days of output kept in store: few means it is spent as fast as it is made">days kept</th>
+              <th title="Hours of output kept in store: few means it is spent as fast as it is made">hours kept</th>
             </tr>
           </thead>
           <tbody>
@@ -144,20 +145,20 @@ export function World({ game }: { game: GameState }) {
         <p className="muted small">
           {w.production.grain < 0
             ? 'The land eats more grain than it grows: armies will starve and desert unless the farms catch up.'
-            : `The land grows ${fmt(w.production.grain)} more grain a day than it eats.`}{' '}
-          The scarcest resource is the one with the fewest days of output in store.
+            : `The land grows ${fmt(w.production.grain)} more grain an hour than it eats.`}{' '}
+          The scarcest resource is the one with the fewest hours of output in store.
         </p>
         <Leaders game={game} />
       </section>
       <section className="panel world-history">
         {hist.length < 2 ? (
-          <p className="muted">History builds up every 5 days. Let a few days pass.</p>
+          <p className="muted">History builds up every 5 game hours. Let a few hours pass.</p>
         ) : (
           <div className="world-charts">
-            <LineChart unit="battles" caption={<><Icon name="assault" /> Battles every 5 days</>} series={[{ id: 'b', label: 'Battles', points: hist.map((p) => ({ turn: p.turn, value: p.battles })) }]} />
-            <LineChart unit="resources" caption={<><Icon name="raid" /> Loot every 5 days</>} series={[{ id: 'l', label: 'Loot', points: hist.map((p) => ({ turn: p.turn, value: p.loot })) }]} />
-            <LineChart unit="people" caption={<><Icon name="population" /> People in the land</>} series={[{ id: 'p', label: 'People', points: hist.map((p) => ({ turn: p.turn, value: p.people })) }]} />
-            <LineChart unit="troops" caption={<><Icon name="spears" /> Troops in the land</>} series={[{ id: 'a', label: 'Troops', points: hist.map((p) => ({ turn: p.turn, value: p.army })) }]} />
+            <LineChart unit="battles" caption={<><Icon name="assault" /> Battles every 5 hours</>} series={[{ id: 'b', label: 'Battles', points: hist.map((p) => ({ at: p.at, value: p.battles })) }]} />
+            <LineChart unit="resources" caption={<><Icon name="raid" /> Loot every 5 hours</>} series={[{ id: 'l', label: 'Loot', points: hist.map((p) => ({ at: p.at, value: p.loot })) }]} />
+            <LineChart unit="people" caption={<><Icon name="population" /> People in the land</>} series={[{ id: 'p', label: 'People', points: hist.map((p) => ({ at: p.at, value: p.people })) }]} />
+            <LineChart unit="troops" caption={<><Icon name="spears" /> Troops in the land</>} series={[{ id: 'a', label: 'Troops', points: hist.map((p) => ({ at: p.at, value: p.army })) }]} />
           </div>
         )}
       </section>
@@ -169,7 +170,7 @@ const add = (r: Record<string, number>) => Object.values(r).reduce((n, x) => n +
 const LEADS: { label: string; icon: string; value: (r: LedgerRow) => number; unit: string }[] = [
   { label: 'Most people', icon: 'population', value: (r) => r.people, unit: 'people' },
   { label: 'Largest army', icon: 'spears', value: (r) => r.troopsHome + r.troopsAway, unit: 'troops' },
-  { label: 'Most made', icon: 'hourglass', value: (r) => add(r.production), unit: 'a day' },
+  { label: 'Most made', icon: 'hourglass', value: (r) => add(r.production), unit: 'an hour' },
   { label: 'Richest', icon: 'crate', value: (r) => add(r.stores), unit: 'in store' },
   { label: 'Best raider', icon: 'raid', value: (r) => r.totals.lootTaken, unit: 'looted' },
   { label: 'Conqueror', icon: 'noble', value: (r) => r.totals.captured, unit: 'villages taken' },

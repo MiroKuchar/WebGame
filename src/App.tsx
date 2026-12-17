@@ -5,6 +5,8 @@ import { MainMenu } from './ui/screens/MainMenu';
 import { useClockTicker } from './ui/hooks/useClockTicker';
 import { useWiki } from './wiki/store';
 import { useDossier } from './ui/dossier/store';
+import { AwayPanel, CatchUpOverlay, ClockToasts } from './ui/components/ClockOverlays';
+import { useTabTitle } from './ui/clockInfo';
 
 // Screens load on demand, so the main menu comes up fast; once it is up they are fetched in the background.
 // A fetched screen renders directly: going through React.lazy every time would flash the fallback for a moment.
@@ -97,6 +99,7 @@ export default function App() {
   // An observed world keeps going after a clan wins; a played one stops at its end screen.
   useClockTicker(observer || (!!village && !(outcome && !playOn)));
   usePreload();
+  useTabTitle();
 
   if (!ready) return null;
   if (observer)
@@ -108,6 +111,7 @@ export default function App() {
         <Dossier />
         <Wiki />
         <Toast />
+        <ClockToasts />
       </>
     );
   if (outcome && !playOn)
@@ -141,6 +145,9 @@ export default function App() {
       <Dossier />
       <Wiki />
       <Toast />
+      <ClockToasts />
+      <AwayPanel />
+      <CatchUpOverlay />
     </div>
   );
 }

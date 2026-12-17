@@ -8,7 +8,7 @@ import { checkBreakPact, breakPact, checkTribute, pactAnswer, payTribute, propos
 import { checkSend, sendArmy } from './movement';
 import { checkClaim, checkRelease, claimOasis } from './oasis';
 import { checkLearnTalent, checkSpendPoint } from './warlord';
-import { MAX_LOG, resolveTurn } from './turn';
+import { advance, MAX_LOG } from './time';
 import { cancelResearch, checkResearch, startResearch } from './research';
 import type { ActionResult, ConstructionTarget, GameAction, GameEvent, GameState } from './types';
 import { storageCaps } from './village';
@@ -32,7 +32,7 @@ export function copyState(state: GameState): GameState {
  * and never mutates the input.
  */
 export function applyAction(state: GameState, action: GameAction): ActionResult {
-  if (state.outcome && !(state.playOn && state.outcome.kind !== 'defeat') && action.type !== 'markReportRead' && action.type !== 'markAllReportsRead' && action.type !== 'playOn') {
+  if (state.outcome && !state.observer && !(state.playOn && state.outcome.kind !== 'defeat') && action.type !== 'markReportRead' && action.type !== 'markAllReportsRead' && action.type !== 'playOn') {
     return { ok: false, error: 'The game is over' };
   }
   const next = copyState(state);
@@ -62,7 +62,7 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
     case 'cancelQueueItem': {
       const v = ownVillage(action.villageId);
       if (!v?.queue[action.index]) return fail('Nothing to cancel');
-      cancelQueueItem(v, action.index);
+      cancelQueueItem(v, action.index, next.time);
       return { ok: true, state: next };
     }
     case 'train': {
@@ -194,8 +194,13 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       if (!next.outcome || next.outcome.kind === 'defeat' || next.outcome.kind === 'relicLoss') return fail('Nothing to play on from');
       next.playOn = true;
       return { ok: true, state: next };
-    case 'endTurn':
-      resolveTurn(next);
+    case 'advance':
+      if (next.paused) return fail('The world is paused');
+      advance(next, action.to);
+      return { ok: true, state: next };
+    case 'setPaused':
+      if (next.ironman && action.paused) return fail('Ironman worlds never pause');
+      next.paused = action.paused || undefined;
       return { ok: true, state: next };
   }
 }

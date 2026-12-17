@@ -1,3 +1,4 @@
+import { hoursText } from '../../engine/calendar';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
 import { TRAITS } from '../../data/traits';
 import { UNIT_IDS, UNITS } from '../../data/units';
@@ -6,9 +7,9 @@ import type { GameState, Village } from '../../engine/types';
 import { Help } from './Help';
 import { Icon } from '../icons/Icon';
 
-const ago = (game: GameState, turn: number) => {
-  const a = game.turn - turn;
-  return a === 0 ? 'today' : `${a} day${a > 1 ? 's' : ''} ago`;
+const ago = (game: GameState, at: number) => {
+  const a = game.time - at;
+  return a < 1 / 60 ? 'just now' : `${hoursText(a)} ago`;
 };
 
 /** Everything the player knows about a village. */
@@ -28,7 +29,7 @@ export function IntelPanel({ game, village }: { game: GameState; village: Villag
       ) : (
         <>
           <p className="muted small">
-            Troops {exact ? 'counted exactly' : 'estimated'} {ago(game, t.turn)}
+            Troops {exact ? 'counted exactly' : 'estimated'} {ago(game, t.at)}
             {intel.wall && ` · Wall level ${intel.wall.level}`}
             {intel.loyalty && ` · Loyalty ~${estimateLoyalty(game, village.id)}`}
           </p>
@@ -48,7 +49,7 @@ export function IntelPanel({ game, village }: { game: GameState; village: Villag
       )}
       {intel.resources && (
         <p className="small">
-          <span className="muted">Stores {ago(game, intel.resources.turn)}:</span>{' '}
+          <span className="muted">Stores {ago(game, intel.resources.at)}:</span>{' '}
           <span className="cost">
             {RESOURCE_KEYS.map((k) => (
               <span key={k}>

@@ -1,6 +1,7 @@
+import { nextHour, setTime } from './testing';
 import { describe, expect, it } from 'vitest';
 import { RESOURCE_KEYS } from '../data/resources';
-import { BETRAYAL, DIFFICULTIES, GRIEVANCE, PACT_TURNS, PERSONALITIES } from '../data/tribes';
+import { BETRAYAL, DIFFICULTIES, GRIEVANCE, PACT_HOURS, PERSONALITIES } from '../data/tribes';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
 import { aiMilitary } from './ai';
@@ -11,7 +12,7 @@ import { newGame } from './newGame';
 import { RIVAL_MIN_HOME_DISTANCE } from './worldgen';
 import type { BattleReport, GameAction, GameEvent, GameState, TribeId, Village } from './types';
 import { population } from './village';
-import { distance, isExplored, reveal, travelTurns } from './world';
+import { distance, isExplored, reveal, travelHours } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -20,7 +21,7 @@ const run = (state: GameState, action: GameAction): GameState => {
   return r.state;
 };
 const endTurns = (s: GameState, n: number) => {
-  for (let i = 0; i < n; i++) s = run(s, { type: 'endTurn' });
+  for (let i = 0; i < n; i++) s = run(s, nextHour(s));
   return s;
 };
 const capitalOf = (s: GameState, t: TribeId): Village => villagesOf(s, t)[0];
@@ -70,9 +71,9 @@ describe('rival tribes: growth and war', () => {
 
   it('nobody attacks the player before the peace ends', () => {
     let s = newGame(3, 'hard');
-    const peace = DIFFICULTIES.hard.peaceTurns;
-    while (s.turn < peace) {
-      s = run(s, { type: 'endTurn' });
+    const peace = DIFFICULTIES.hard.peaceHours;
+    while (s.time < peace) {
+      s = run(s, nextHour(s));
       const hostile = s.movements.filter((m) => m.toId === 'v1' && s.villages[m.homeId].owner !== 'barbarian');
       expect(hostile).toHaveLength(0);
     }
@@ -82,7 +83,7 @@ describe('rival tribes: growth and war', () => {
     const s = newGame(4);
     const t = tribeWith(s, 'aggressor');
     const cap = capitalOf(s, t);
-    s.turn = DIFFICULTIES.normal.peaceTurns;
+    setTime(s, DIFFICULTIES.normal.peaceHours);
     cap.troops = units({ axe: 60, spear: 20 });
     s.villages.v1.resources = { timber: 3000, clay: 3000, ore: 3000, grain: 3000 };
     s.villages.v1.buildings.warehouse = 10;
@@ -97,11 +98,11 @@ describe('rival tribes: growth and war', () => {
     const s = newGame(4);
     const t = tribeWith(s, 'aggressor');
     const cap = capitalOf(s, t);
-    s.turn = DIFFICULTIES.normal.peaceTurns;
+    setTime(s, DIFFICULTIES.normal.peaceHours);
     cap.troops = units({ axe: 60, spear: 20 });
     s.villages.v1.resources = { timber: 3000, clay: 3000, ore: 3000, grain: 3000 };
     s.tribes[t].attitude.player = -80;
-    s.pacts.push({ a: 'player', b: t, until: s.turn + PACT_TURNS });
+    s.pacts.push({ a: 'player', b: t, until: s.time + PACT_HOURS });
     expect(aiMilitary(s, cap, PERSONALITIES.aggressor)?.id).not.toBe('v1');
 
     s.villages.v1.troops = units({ axe: 10 });
@@ -118,7 +119,7 @@ describe('rival tribes: growth and war', () => {
     cap.troops = units({ axe: 30 });
     s.movements.push({
       id: 'mX', kind: 'raid', homeId: cap.id, fromId: cap.id, toId: 'v1', troops: units({ axe: 30 }),
-      loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 2,
+      loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 0, arriveAt: 1,
     });
     cap.troops = units({});
     s.pacts.push({ a: 'player', b: t, until: 50 });
@@ -170,7 +171,7 @@ describe('diplomacy', () => {
     s.villages.v1.troops = units({ axe: 200 });
     const before = attitude(s.tribes[t], 'player');
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: cap.id, troops: units({ axe: 200 }), mission: 'raid' });
-    s = endTurns(s, travelTurns(distance(s.villages.v1, cap), UNITS.axe.speed) + 1);
+    s = endTurns(s, travelHours(distance(s.villages.v1, cap), UNITS.axe.speed) + 1);
     // At least the grievance (attitude drifts back by at most 1 a turn).
     expect(attitude(s.tribes[t], 'player')).toBeLessThanOrEqual(before - GRIEVANCE.raid + 10);
     expect(attitude(s.tribes[t], 'player')).toBeLessThan(before);
@@ -178,7 +179,7 @@ describe('diplomacy', () => {
 
   it('when the player is far ahead, the tribes band together against them', () => {
     const s = newGame(4);
-    s.turn = COALITION_START;
+    setTime(s, COALITION_START);
     Object.assign(s.villages.v1.fields, { timber: 20, clay: 20, ore: 20, grain: 20 });
     for (const t of s.tribeOrder) for (const o of s.tribeOrder) if (o !== t) s.tribes[t].attitude[o] = 0;
     const events: GameEvent[] = [];
@@ -199,15 +200,15 @@ describe('conquest by rivals', () => {
     s.villages.v1.loyalty = 10;
     s.movements.push({
       id: 'mX', kind: 'assault', homeId: cap.id, fromId: cap.id, toId: 'v1', troops: units({ axe: 40, noble: 1 }),
-      loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 2,
+      loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 0, arriveAt: 1,
     });
     s = endTurns(s, 1);
     expect(s.villages.v1.owner).toBe(t);
-    expect(s.outcome).toEqual({ kind: 'defeat', turn: 1 });
+    expect(s.outcome).toEqual({ kind: 'defeat', at: 1 });
     const report = s.reports.find((r) => r.kind === 'battle') as BattleReport;
     expect(report.captured).toBe(true);
     expect(s.log.some((e) => e.text.includes('has fallen'))).toBe(true);
-    expect(applyAction(s, { type: 'endTurn' }).ok).toBe(false);
+    expect(applyAction(s, nextHour(s)).ok).toBe(false);
   });
 
   it('armies of a lost village go home to the nearest village the player still holds', () => {
@@ -221,11 +222,11 @@ describe('conquest by rivals', () => {
     s.movements.push(
       {
         id: 'mX', kind: 'assault', homeId: cap.id, fromId: cap.id, toId: 'v1', troops: units({ axe: 40, noble: 1 }),
-        loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 2,
+        loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 0, arriveAt: 1,
       },
       {
         id: 'mY', kind: 'return', homeId: 'v1', fromId: 'v1', toId: 'v1', troops: units({ spear: 5 }),
-        loot: { timber: 10, clay: 10, ore: 10, grain: 10 }, departTurn: 1, arriveTurn: 8,
+        loot: { timber: 10, clay: 10, ore: 10, grain: 10 }, departAt: 0, arriveAt: 8,
       },
     );
     s = endTurns(s, 1);
@@ -246,7 +247,7 @@ describe('conquest by rivals', () => {
     s.villages.v1.troops = units({ axe: 40, noble: 1 });
     s.movements.push({
       id: 'mX', kind: 'assault', homeId: 'v1', fromId: 'v1', toId: cap.id, troops: units({ axe: 40, noble: 1 }),
-      loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 2,
+      loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 0, arriveAt: 1,
     });
     s = endTurns(s, 1);
     expect(s.villages[cap.id].owner).toBe('player');
@@ -269,11 +270,11 @@ describe('a long game', () => {
     expect(JSON.stringify(play())).toBe(JSON.stringify(play()));
   });
 
-  it('keeps stocks and armies sane for 250 turns on hard', () => {
+  it('keeps stocks and armies sane for 250 hours on hard', () => {
     const s = endTurns(newGame(6, 'hard'), 250);
     for (const v of Object.values(s.villages)) {
       for (const k of RESOURCE_KEYS) {
-        expect(Number.isInteger(v.resources[k]) && v.resources[k] >= 0).toBe(true);
+        expect(Number.isFinite(v.resources[k]) && v.resources[k] >= 0).toBe(true);
       }
       for (const u of UNIT_IDS) expect(Number.isInteger(v.troops[u]) && v.troops[u] >= 0).toBe(true);
     }

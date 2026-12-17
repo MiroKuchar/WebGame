@@ -1,5 +1,4 @@
 import { cellarCapacity } from '../data/buildings';
-import { seasonTravel } from '../data/seasons';
 import { BUILDING_IDS, type BuildingId } from '../data/buildings';
 import { mapResources, RESOURCE_KEYS, zeroResources } from '../data/resources';
 import { defaultPlan, type BattlePlan } from '../data/tactics';
@@ -7,7 +6,7 @@ import { emptyUnits, UNIT_IDS, type UnitCounts } from '../data/units';
 import { addUnits, armySpeed, carryCapacity, describeUnits, hasUnits, subUnits, totalUnits } from './army';
 import { applyLeader, planEffects, planProblems } from './combat/modifiers';
 import { catapultDamage, ramDamage, simulateBattle, takeLoot } from './combat/simulate';
-import { captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_TURNS } from './conquest';
+import { captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_HOURS } from './conquest';
 import { hasPact, ownerName, recordGrievance } from './diplomacy';
 import { DEFENDING_SCOUT_STRENGTH, observe, recordBattleIntel, recordSnapshot, tierForSurvivors } from './intel';
 import { deliverGoods } from './market';
@@ -19,9 +18,9 @@ import { WARLORD_SPEED } from '../data/warlord';
 import { canLead, gainXp, guardBonus, hasTalent, leaderBonus, warlordAt, wound, xpForKills } from './warlord';
 import { spoilsFor } from './oasis';
 import { applyRealm, mountedSpeedBonus, realmMods, scoutPower } from './realm';
-import { ARMY_SIGHT, distance, isExplored, reveal, travelTurns } from './world';
+import { ARMY_SIGHT, distance, isExplored, marchHours, reveal } from './world';
 
-export type SendCheck = { travel: number; arriveTurn: number } & ({ ok: true } | { ok: false; reason: string });
+export type SendCheck = { /** Game hours on the road. */ travel: number; arriveAt: number } & ({ ok: true } | { ok: false; reason: string });
 
 export function checkSend(
   state: GameState,
@@ -36,10 +35,10 @@ export function checkSend(
   const to = state.villages[toId];
   const ownSpeed = armySpeed(troops, from ? mountedSpeedBonus(state, from.owner) : 0);
   const speed = warlord ? Math.min(WARLORD_SPEED, ownSpeed) : ownSpeed;
-  const extra = (mission === 'raid' || mission === 'assault') && plan ? planEffects(plan, []).extraTurns : 0;
-  const quick = warlord && hasTalent(state.warlord, 'quartermaster') ? 1 : 0;
-  const travel = from && to && Number.isFinite(speed) ? Math.max(1, travelTurns(distance(from, to), speed) + extra - quick) + seasonTravel(state.turn) : 0;
-  const base = { travel, arriveTurn: state.turn + travel };
+  const extra = (mission === 'raid' || mission === 'assault') && plan ? planEffects(plan, []).extraHours : 0;
+  const quick = warlord && hasTalent(state.warlord, 'quartermaster') ? QUARTERMASTER_FACTOR : 1;
+  const travel = from && to && Number.isFinite(speed) ? marchHours(state, distance(from, to), speed, extra) * quick : 0;
+  const base = { travel, arriveAt: state.time + travel };
   const fail = (reason: string): SendCheck => ({ ok: false, reason, ...base });
 
   if (!from || from.owner === 'barbarian') return fail('You can only send troops from your own village');
@@ -101,23 +100,17 @@ export function sendArmy(
     toId,
     troops: { ...troops },
     loot: zeroResources(),
-    departTurn: state.turn,
-    arriveTurn: check.arriveTurn,
+    departAt: state.time,
+    arriveAt: check.arriveAt,
     warlord: warlord || undefined,
   };
   state.movements.push(m);
   return m;
 }
 
-/** Resolves every movement that arrives at the start of the next turn. Mutates state. */
-export function resolveArrivals(state: GameState, rng: Rng, events: GameEvent[]): void {
-  const arrivingTurn = state.turn + 1;
-  const arriving = state.movements
-    .filter((m) => m.arriveTurn <= arrivingTurn)
-    .sort((a, b) => a.arriveTurn - b.arriveTurn || Number(a.id.slice(1)) - Number(b.id.slice(1)));
-  state.movements = state.movements.filter((m) => m.arriveTurn > arrivingTurn);
-
-  for (const m of arriving) {
+/** Resolves one movement that has arrived (it is already off the road). Mutates state. */
+export function resolveArrival(state: GameState, m: Movement, rng: Rng, events: GameEvent[]): void {
+  {
     switch (m.kind) {
       case 'return':
         arriveHome(state, m, events);
@@ -132,7 +125,7 @@ export function resolveArrivals(state: GameState, rng: Rng, events: GameEvent[])
         const [delivered, back] = deliverGoods(state, m);
         const to = state.villages[m.toId];
         events.push({
-          turn: state.turn,
+          at: state.time,
           kind: 'trade',
           villageId: m.toId,
           text: `Merchants delivered ${delivered} resources to ${to?.name}${back > 0 ? `; ${back} did not fit and go back` : ''}.`,
@@ -158,8 +151,8 @@ function sendHome(state: GameState, m: Movement, from: Village, home: Village, t
     toId: home.id,
     troops,
     loot,
-    departTurn: state.turn + 1,
-    arriveTurn: state.turn + 1 + travelTurns(distance(from, home), speed) + seasonTravel(state.turn + 1),
+    departAt: state.time,
+    arriveAt: state.time + marchHours(state, distance(from, home), speed),
     spotted: m.spotted,
     warlord: m.warlord,
   });
@@ -185,7 +178,7 @@ function arriveHome(state: GameState, m: Movement, events: GameEvent[]): void {
   if (home.owner !== 'player') return;
   const lootTotal = m.loot.timber + m.loot.clay + m.loot.ore + m.loot.grain;
   events.push({
-    turn: state.turn,
+    at: state.time,
     kind: 'army',
     villageId: home.id,
     text: `${describeUnits(m.troops)} returned to ${home.name}${lootTotal > 0 ? ` with ${lootTotal} resources` : ''}.`,
@@ -211,7 +204,7 @@ function arriveReinforcement(state: GameState, m: Movement, events: GameEvent[])
   const who = m.warlord
     ? `${state.warlord.name}${totalUnits(m.troops) > 0 ? ` with ${describeUnits(m.troops)}` : ''}`
     : describeUnits(m.troops);
-  events.push({ turn: state.turn, kind: 'army', villageId: target.id, text: `${who} from ${home.name} ${m.warlord ? 'arrived in' : 'joined'} ${target.name}.` });
+  events.push({ at: state.time, kind: 'army', villageId: target.id, text: `${who} from ${home.name} ${m.warlord ? 'arrived in' : 'joined'} ${target.name}.` });
 }
 
 /**
@@ -235,7 +228,7 @@ function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent
   if (strength > 2 * defense && target.troops.scout > 0) target.troops.scout -= Math.ceil(target.troops.scout / 2);
   const survivors = sent - lost;
   const tier = tierForSurvivors(survivors);
-  const seen = tier > 0 ? observe(target, tier as 1 | 2 | 3, state.turn, rng) : null;
+  const seen = tier > 0 ? observe(target, tier as 1 | 2 | 3, state.time, rng) : null;
   if (seen) {
     recordSnapshot(state, target.id, seen);
     reveal(state.world, target.x, target.y, ARMY_SIGHT);
@@ -244,7 +237,7 @@ function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent
   const report: ScoutReport = {
     kind: 'scout',
     id: `r${state.nextId++}`,
-    turn: state.turn,
+    at: state.time,
     attackerVillageId: home.id,
     targetVillageId: target.id,
     sent,
@@ -254,7 +247,7 @@ function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent
   };
   state.reports.push(report);
   events.push({
-    turn: state.turn,
+    at: state.time,
     kind: 'scout',
     villageId: home.id,
     reportId: report.id,
@@ -280,7 +273,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   if (hasPact(state, home.owner, target.owner)) {
     // A pact was sworn while the army marched: it turns back without a fight.
     if (home.owner === 'player') {
-      events.push({ turn: state.turn, kind: 'army', villageId: home.id, text: `Your army reached ${target.name} but turned back: you now have a pact with ${ownerName(state, target.owner)}.` });
+      events.push({ at: state.time, kind: 'army', villageId: home.id, text: `Your army reached ${target.name} but turned back: you now have a pact with ${ownerName(state, target.owner)}.` });
     }
     sendHome(state, m, target, home, m.troops);
     return;
@@ -317,7 +310,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   if (mission === 'assault' && outcome.attackerWon && survivors.noble > 0) {
     const before = target.loyalty;
     target.loyalty = Math.max(0, before - envoyLoyaltyHit(rng, survivors.noble, realm.envoy));
-    target.unrestUntil = state.turn + UNREST_TURNS;
+    target.unrestUntil = state.time + UNREST_HOURS;
     loyalty = { before, after: target.loyalty };
     captured = target.loyalty <= 0;
   }
@@ -340,7 +333,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
       loot[k] += add;
       spoils += add;
     }
-    if (totalUnits(target.troops) === 0) target.oasis.clearedTurn = state.turn;
+    if (totalUnits(target.troops) === 0) target.oasis.clearedAt = state.time;
   }
 
   // The Hero gains experience for the enemies slain and takes wounds for the losses.
@@ -377,7 +370,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   const report: BattleReport = {
     kind: 'battle',
     id: `r${state.nextId++}`,
-    turn: state.turn,
+    at: state.time,
     mission,
     plan,
     doctrine,
@@ -414,14 +407,14 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   if (involvesPlayer) events.push(
     target.owner === 'player'
       ? {
-          turn: state.turn,
+          at: state.time,
           kind: outcome.attackerWon ? 'warning' : 'battle',
           villageId: target.id,
           reportId: report.id,
           text: `${home.name}${home.owner !== 'barbarian' ? ` (${ownerName(state, home.owner)})` : ''} attacked ${target.name}: ${outcome.attackerWon ? (captured ? 'the village fell' : 'the village was plundered') : 'the attack was beaten off'}.`,
         }
       : {
-          turn: state.turn,
+          at: state.time,
           kind: 'battle',
           villageId: home.id,
           reportId: report.id,
@@ -478,3 +471,6 @@ function siegeDamage(target: Village, survivors: UnitCounts, ramFactor: number, 
 function dropQueued(v: Village, id: BuildingId): void {
   v.queue = v.queue.filter((q) => !(q.target.type === 'building' && q.target.id === id));
 }
+/** Quartermaster: armies the Hero leads take this share of the usual time. */
+export const QUARTERMASTER_FACTOR = 0.75;
+

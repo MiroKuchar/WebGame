@@ -43,11 +43,11 @@ export function UnitStats({ id, compact }: { id: UnitId; compact?: boolean }) {
       <Stat icon="defArch" value={u.defArch} title="Defense against archers" />
       {!compact && (
         <>
-          <Stat icon="speed" value={u.speed} title="Speed: tiles per day" />
+          <Stat icon="speed" value={u.speed} title="Speed: tiles per hour" />
           <Stat icon="carry" value={u.carry} title="Loot each one carries" />
         </>
       )}
-      <Stat icon="grain" value={u.upkeep} title="Grain eaten each day" />
+      <Stat icon="grain" value={u.upkeep} title="Grain eaten each hour" />
     </span>
   );
 }

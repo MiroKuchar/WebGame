@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { MANUAL_SLOTS } from '../../store/persistence';
+import { useClock } from '../../store/clock';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Modal } from './Modal';
 import { ImportButton, SaveList } from './SaveList';
@@ -15,11 +16,13 @@ export function GameMenu() {
   const quit = useGame((s) => s.quitToMenu);
   const [tab, setTab] = useState<'save' | 'load'>('save');
   const [name, setName] = useState('');
+  const pauseOnAttack = useClock((c) => c.pauseOnAttack);
+  const setPauseOnAttack = useClock((c) => c.setPauseOnAttack);
 
   if (game.ironman) {
     return (
       <Modal title="Ironman" onClose={close}>
-        <p>This game saves itself after every move. There is no saving to slots, loading or exporting.</p>
+        <p>This game saves itself after every move, and time never stops: there is no pause, no saving to slots, loading or exporting.</p>
         <p className="muted small">If your tribe falls, the save is erased. Win, and it stays.</p>
         <div className="modal-actions">
           <button onClick={close}>Back to the game</button>
@@ -51,7 +54,7 @@ export function GameMenu() {
                 <li key={slot}>
                   <span className="save-main">
                     <strong>Slot {i + 1}</strong>
-                    <span className="muted small">{m ? `${m.name} · day ${m.day} · ${when(m.savedAt)}` : 'empty'}</span>
+                    <span className="muted small">{m ? `${m.name} · day ${m.day}${m.speed ? ` · ${m.speed}` : ''} · ${when(m.savedAt)}` : 'empty'}</span>
                   </span>
                   <button
                     className={m ? '' : 'primary'}
@@ -63,11 +66,14 @@ export function GameMenu() {
               );
             })}
           </ul>
-          <p className="muted small">The game also saves itself after every move (Autosave).</p>
+          <p className="muted small">The game also saves itself as it goes (Autosave). The world goes on while it is closed.</p>
         </>
       ) : (
         <SaveList onLoad={close} />
       )}
+      <label className="check" title="Stop the clock as soon as a watchtower spots an army marching on one of your villages">
+        <input type="checkbox" checked={pauseOnAttack} onChange={(e) => setPauseOnAttack(e.target.checked)} /> Pause when an attack is spotted
+      </label>
       <div className="modal-actions">
         <button onClick={exportCurrent} title="Download this game as a file">
           Export file

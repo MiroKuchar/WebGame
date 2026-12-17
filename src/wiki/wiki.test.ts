@@ -10,7 +10,7 @@ import { TRAIT_IDS } from '../data/traits';
 import { DIFFICULTY_IDS, PERSONALITY_IDS } from '../data/tribes';
 import { UNIT_IDS } from '../data/units';
 import { TALENT_IDS } from '../data/warlord';
-import { levelCost, levelTurns } from '../engine/construction';
+import { levelCost, levelHours } from '../engine/construction';
 import { hasWikiPage, searchWiki, WIKI_PAGES, wikiPage } from './pages';
 import { TOPIC_IDS, type WikiPage } from './types';
 
@@ -62,7 +62,7 @@ describe('wiki', () => {
     const html = render(wikiPage('building:wall'), 1);
     const cost = levelCost({ type: 'building', id: 'wall' }, 1);
     expect(html).toContain(String(cost.clay));
-    expect(levelTurns({ type: 'building', id: 'wall' }, 1, 1)).toBeGreaterThanOrEqual(1);
+    expect(levelHours({ type: 'building', id: 'wall' }, 1, 1)).toBeGreaterThan(0);
     expect(html).toContain(BUILDINGS.wall.name === 'Wall' ? 'Defenders +' : '');
   });
 

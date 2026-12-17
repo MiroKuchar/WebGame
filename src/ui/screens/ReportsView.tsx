@@ -1,4 +1,5 @@
 import { BUILDINGS } from '../../data/buildings';
+import { whenText } from '../../engine/calendar';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
 import { APPROACHES, DOCTRINES, OPENINGS } from '../../data/tactics';
 import { TRAITS } from '../../data/traits';
@@ -85,7 +86,8 @@ export function ReportsView() {
   const [text, setText] = useState('');
   const all = [...game.reports].reverse();
   const reports = all.filter((r) => matches(game, r, kind, clan, text.trim()));
-  const open = all.find((r) => r.id === openId) ?? null;
+  // Nothing chosen: the newest report that passes the filters, so the page is never empty.
+  const open = all.find((r) => r.id === openId) ?? reports[0] ?? null;
   const [ref, rows] = useFit<HTMLUListElement>(46, 3);
   const paged = usePaged(reports, rows);
   // Clans that appear in the reports (for the player), or every clan (observer).
@@ -160,12 +162,12 @@ export function ReportsView() {
             return (
               <li
                 key={r.id}
-                className={['clickable', r.id === openId && 'active', !r.read && 'unread'].filter(Boolean).join(' ')}
+                className={['clickable', r.id === open?.id && 'active', !r.read && 'unread'].filter(Boolean).join(' ')}
                 onClick={() => openReport(r.id)}
               >
                 <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? <Icon name="scout" /> : h.good ? '▲' : '▼'}</span>
                 <span className="report-title">{h.title}</span>
-                <span className="muted small">day {r.turn}</span>
+                <span className="muted small">{whenText(r.at)}</span>
                 <span className="report-sub muted small">{summary(r)}</span>
               </li>
             );
@@ -203,7 +205,7 @@ function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport
     <section className="panel report-detail">
       <div className="row-between">
         <h2>
-          Scouting {target?.name} <span className="muted">day {r.turn}</span>
+          Scouting {target?.name} <span className="muted">{whenText(r.at)}</span>
         </h2>
         {target && <ShowOnMap x={target.x} y={target.y} />}
       </div>
@@ -319,7 +321,7 @@ function History({ game, villageId, current }: { game: GameState; villageId: str
               <li key={r.id} className="clickable" onClick={() => openReport(r.id)}>
                 <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? <Icon name="scout" /> : h.good ? '▲' : '▼'}</span>
                 <span className="report-title">{h.title}</span>
-                <span className="muted small">day {r.turn}</span>
+                <span className="muted small">{whenText(r.at)}</span>
                 <span className="report-sub muted small">{summary(r)}</span>
               </li>
             );
@@ -385,7 +387,7 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
     <section className="panel report-detail">
       <div className="row-between">
         <h2>
-          {h.title} <span className="muted">day {r.turn}</span>
+          {h.title} <span className="muted">{whenText(r.at)}</span>
         </h2>
         {other && <ShowOnMap x={other.x} y={other.y} />}
       </div>

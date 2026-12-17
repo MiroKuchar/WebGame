@@ -7,13 +7,13 @@ import { advise } from './combat/advisor';
 import { planEffects } from './combat/modifiers';
 import { predictBattle } from './combat/predict';
 import { simulateBattle } from './combat/simulate';
-import { barbarianTurn, WAR_PARTY_START_TURN } from './barbarians';
+import { barbarianTurn, WAR_PARTY_START_HOUR } from './barbarians';
 import { estimateDefenders, intelFor } from './intel';
 import { newGame } from './newGame';
-import { withoutRivals } from './testing';
+import { withoutRivals, nextHour, setTime } from './testing';
 import { createRng } from './rng';
 import type { BattleReport, GameAction, GameState, ScoutReport, Village } from './types';
-import { distance, isExplored, travelTurns } from './world';
+import { distance, isExplored, travelHours } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -22,7 +22,7 @@ const run = (state: GameState, action: GameAction): GameState => {
   return r.state;
 };
 const endTurns = (s: GameState, n: number) => {
-  for (let i = 0; i < n; i++) s = run(s, { type: 'endTurn' });
+  for (let i = 0; i < n; i++) s = run(s, nextHour(s));
   return s;
 };
 const plan = (p: Partial<BattlePlan>, mission: 'raid' | 'assault' = 'assault'): BattlePlan => ({ ...defaultPlan(mission), ...p });
@@ -153,7 +153,7 @@ describe('scouting', () => {
     const camp = visibleCamps(s)[0];
     camp.troops.scout = 1;
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ scout: 10 }), mission: 'scout' });
-    s = endTurns(s, travelTurns(distance(s.villages.v1, camp), UNITS.scout.speed));
+    s = endTurns(s, travelHours(distance(s.villages.v1, camp), UNITS.scout.speed));
     const report = s.reports[0] as ScoutReport;
     expect(report.kind).toBe('scout');
     expect(report.seen?.tier).toBe(3);
@@ -168,7 +168,7 @@ describe('scouting', () => {
     const camp = visibleCamps(s)[0];
     camp.troops.scout = 5;
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ scout: 2 }), mission: 'scout' });
-    s = endTurns(s, travelTurns(distance(s.villages.v1, camp), UNITS.scout.speed));
+    s = endTurns(s, travelHours(distance(s.villages.v1, camp), UNITS.scout.speed));
     expect((s.reports[0] as ScoutReport).seen).toBeNull();
     expect(intelFor(s, camp.id).troops).toBeUndefined();
   });
@@ -186,7 +186,7 @@ describe('planned attacks', () => {
     const camp = visibleCamps(s)[0];
     camp.traits = ['weakFlankGate', 'lowStores'];
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ lightCav: 60 }), mission: 'assault', plan: plan({ approach: 'flank' }) });
-    s = endTurns(s, travelTurns(distance(s.villages.v1, camp), UNITS.lightCav.speed));
+    s = endTurns(s, travelHours(distance(s.villages.v1, camp), UNITS.lightCav.speed));
     const report = s.reports[0] as BattleReport;
     expect(report.discovered).toEqual(['weakFlankGate']);
     expect(intelFor(s, camp.id).traits).toEqual(['weakFlankGate']);
@@ -199,7 +199,7 @@ describe('planned attacks', () => {
     const army = units({ axe: 10, ram: 1 });
     const normal = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: army, mission: 'raid' });
     const siege = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: army, mission: 'raid', plan: plan({ approach: 'siege' }, 'raid') });
-    expect(siege.movements[0].arriveTurn).toBe(normal.movements[0].arriveTurn + 1);
+    expect(siege.movements[0].arriveAt).toBe(normal.movements[0].arriveAt + 1);
     // Without Rams there is no siege.
     const r = applyAction(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ axe: 10 }), mission: 'raid', plan: plan({ approach: 'siege' }, 'raid') });
     expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/Ram/) });
@@ -215,7 +215,7 @@ describe('planned attacks', () => {
 describe('war parties and defense', () => {
   it('a camp with a grudge sends a war party, and a watchtower spots it', () => {
     let s = armedGame({ spear: 30 });
-    s.turn = WAR_PARTY_START_TURN;
+    setTime(s, WAR_PARTY_START_HOUR);
     s.villages.v1.buildings.watchtower = 9; // 4 turns of warning
     const camp = visibleCamps(s)[0];
     camp.barbarian!.grudge = 100;
@@ -239,7 +239,7 @@ describe('war parties and defense', () => {
       const camp = visibleCamps(s)[0];
       s.movements.push({
         id: 'mX', kind: 'raid', plan: defaultPlan('raid'), homeId: camp.id, fromId: camp.id, toId: 'v1',
-        troops: units({ axe: 40 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 2,
+        troops: units({ axe: 40 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 0, arriveAt: 1,
       });
       s = endTurns(s, 1);
       const r = s.reports.find((x) => x.kind === 'battle') as BattleReport;

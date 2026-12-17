@@ -4,11 +4,11 @@ import { applyAction } from './actions';
 import { totalUnits } from './army';
 import { defensePower, simulateBattle, takeLoot } from './combat/simulate';
 import { newGame } from './newGame';
-import { withoutRivals } from './testing';
+import { withoutRivals, nextHour } from './testing';
 import { createRng } from './rng';
 import type { BattleReport, GameAction, GameState } from './types';
 import { netProduction } from './village';
-import { distance, isExplored, terrainAt, travelTurns } from './world';
+import { distance, isExplored, terrainAt, travelHours } from './world';
 
 const run = (state: GameState, action: GameAction): GameState => {
   const r = applyAction(state, action);
@@ -16,7 +16,7 @@ const run = (state: GameState, action: GameAction): GameState => {
   return r.state;
 };
 const endTurns = (s: GameState, n: number) => {
-  for (let i = 0; i < n; i++) s = run(s, { type: 'endTurn' });
+  for (let i = 0; i < n; i++) s = run(s, nextHour(s));
   return s;
 };
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
@@ -143,7 +143,7 @@ describe('armies on the map', () => {
   it('a raid marches, fights, reports and comes home with loot', () => {
     let s = armedGame({ axe: 30 });
     const target = nearestBarbarian(s);
-    const travel = travelTurns(distance(s.villages.v1, target), UNITS.axe.speed);
+    const travel = travelHours(distance(s.villages.v1, target), UNITS.axe.speed);
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: target.id, troops: units({ axe: 30 }), mission: 'raid' });
     expect(s.villages.v1.troops.axe).toBe(0);
     expect(s.movements).toHaveLength(1);
@@ -175,7 +175,7 @@ describe('armies on the map', () => {
     const target = nearestBarbarian(s);
     s.villages.v1.buildings.stable = 1;
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: target.id, troops: units({ lightCav: 200 }), mission: 'assault' });
-    s = endTurns(s, travelTurns(distance(s.villages.v1, target), UNITS.lightCav.speed));
+    s = endTurns(s, travelHours(distance(s.villages.v1, target), UNITS.lightCav.speed));
     expect((s.reports[0] as BattleReport).attackerWon).toBe(true);
     s = endTurns(s, 10);
     expect(s.villages[target.id].troops).toEqual(target.barbarian!.garrison);

@@ -1,4 +1,3 @@
-import { seasonTravel } from '../data/seasons';
 import { watchtowerWarning } from '../data/buildings';
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, UNIT_IDS } from '../data/units';
@@ -8,10 +7,11 @@ import type { Rng } from './rng';
 import type { GameEvent, GameState } from './types';
 import { ownerName } from './diplomacy';
 import { playerVillages } from './village';
-import { distance, travelTurns } from './world';
+import { distance, marchHours } from './world';
+import { whenText } from './calendar';
 
 /** No war parties before this turn: the player gets time to settle in. */
-export const WAR_PARTY_START_TURN = 15;
+export const WAR_PARTY_START_HOUR = 15;
 /** Camps further away than this never bother the player. */
 export const WAR_PARTY_RANGE = 14;
 /** Grudge fades by this factor each turn. */
@@ -30,7 +30,7 @@ export function barbarianTurn(state: GameState, rng: Rng): void {
     const b = state.villages[id].barbarian;
     if (b) b.grudge *= GRUDGE_DECAY;
   }
-  if (state.turn < WAR_PARTY_START_TURN) return;
+  if (state.time < WAR_PARTY_START_HOUR) return;
   const targets = playerVillages(state);
   if (targets.length === 0) return;
 
@@ -58,8 +58,8 @@ export function barbarianTurn(state: GameState, rng: Rng): void {
       toId: target.id,
       troops,
       loot: zeroResources(),
-      departTurn: state.turn + 1,
-      arriveTurn: state.turn + 1 + travelTurns(distance(camp, target), armySpeed(troops)) + seasonTravel(state.turn + 1),
+      departAt: state.time,
+      arriveAt: state.time + marchHours(state, distance(camp, target), armySpeed(troops)),
     });
     camp.barbarian.grudge *= 0.5;
     return;
@@ -68,7 +68,7 @@ export function barbarianTurn(state: GameState, rng: Rng): void {
 
 /**
  * Marks incoming attacks on player villages as spotted once they are within the
- * Watchtower's warning time, and logs a warning. Call after the turn number has advanced.
+ * Watchtower's warning time, and logs a warning. Runs every game hour.
  */
 export function spotIncoming(state: GameState, events: GameEvent[]): void {
   for (const m of state.movements) {
@@ -76,14 +76,14 @@ export function spotIncoming(state: GameState, events: GameEvent[]): void {
     const target = state.villages[m.toId];
     const from = state.villages[m.homeId];
     if (!target || target.owner !== 'player' || from?.owner === 'player') continue;
-    const turnsLeft = m.arriveTurn - state.turn;
-    if (turnsLeft > watchtowerWarning(target.buildings.watchtower)) continue;
+    const hoursLeft = m.arriveAt - state.time;
+    if (hoursLeft > watchtowerWarning(target.buildings.watchtower)) continue;
     m.spotted = true;
     events.push({
-      turn: state.turn,
+      at: state.time,
       kind: 'warning',
       villageId: target.id,
-      text: `Watchtower: ${from && from.owner !== 'barbarian' ? `an army of ${ownerName(state, from.owner)} from ${from.name}` : `a war party from ${from?.name ?? 'the wilds'}`} (${describeStrength(totalUnits(m.troops), target.buildings.watchtower)}) is coming to ${target.name}. It strikes when day ${m.arriveTurn - 1} ends.`,
+      text: `Watchtower: ${from && from.owner !== 'barbarian' ? `an army of ${ownerName(state, from.owner)} from ${from.name}` : `a war party from ${from?.name ?? 'the wilds'}`} (${describeStrength(totalUnits(m.troops), target.buildings.watchtower)}) is coming to ${target.name}. It strikes on ${whenText(m.arriveAt)}.`,
     });
   }
 }

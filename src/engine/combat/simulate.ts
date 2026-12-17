@@ -1,6 +1,6 @@
 import { wallBonus } from '../../data/buildings';
 import { RESOURCE_KEYS, zeroResources, type Resources } from '../../data/resources';
-import { attackKind, emptyUnits, UNIT_IDS, UNITS, type AttackKind, type UnitClass, type UnitCounts } from '../../data/units';
+import { attackKind, emptyUnits, UNIT_IDS, UNITS, type AttackKind, type UnitClass, type UnitCounts, type UnitId } from '../../data/units';
 import { carryCapacity, totalUnits } from '../army';
 import type { Rng } from '../rng';
 import type { BattleMission, BattleResult, BattleRound } from '../types';
@@ -10,6 +10,8 @@ import { NEUTRAL_MODS, neutralEffects, type BattleEffects, type Mods } from './m
 export const BASE_VILLAGE_DEFENSE = 10;
 /** Exponent of the power ratio. Higher = the stronger side loses less. */
 export const LOSS_EXPONENT = 1.5;
+/** The winner's natural casualties grow with (loser ÷ winner) to this power. */
+export const CASUALTY_EXPONENT = 1.5;
 export const MAX_LUCK = 0.1;
 /** Random swing of each round on top of the battle's luck. */
 export const ROUND_NOISE = 0.05;
@@ -107,14 +109,34 @@ export function defensePower(defender: UnitCounts, attacker: UnitCounts, wallLev
 
 const mountedCount = (u: UnitCounts) => UNIT_IDS.reduce((s, id) => s + (UNITS[id].mounted ? u[id] : 0), 0);
 
-/** Losses for a fraction, with stochastic rounding so small armies still lose whole units fairly. */
-function lossesFor(u: UnitCounts, lostFraction: number, rng: Rng): UnitCounts {
+/**
+ * Losses for a fraction. The loser's are rounded at random, so small armies still lose whole units
+ * fairly; the winner's are rounded to the nearest unit, so an overwhelming win costs nobody.
+ */
+function lossesFor(u: UnitCounts, lostFraction: number, rng: Rng | null): UnitCounts {
   const out = emptyUnits();
   const f = Math.min(1, Math.max(0, lostFraction));
   for (const id of UNIT_IDS) {
     const exact = u[id] * f;
     const whole = Math.floor(exact);
-    out[id] = Math.min(u[id], whole + (rng.next() < exact - whole ? 1 : 0));
+    out[id] = Math.min(u[id], rng ? whole + (rng.next() < exact - whole ? 1 : 0) : Math.round(exact));
+  }
+  return out;
+}
+
+/**
+ * Tops losses up to a share of the army (rounded to whole troops), taking the extra dead from
+ * the unit types with the most still standing. Never more than the army has.
+ */
+function atLeast(losses: UnitCounts, army: UnitCounts, share: number): UnitCounts {
+  if (share <= 0) return losses;
+  let missing = Math.round(totalUnits(army) * share) - totalUnits(losses);
+  const out = { ...losses };
+  while (missing > 0) {
+    const id = UNIT_IDS.reduce<UnitId | null>((best, u) => (army[u] - out[u] > 0 && (best === null || army[u] - out[u] > army[best] - out[best]) ? u : best), null);
+    if (id === null) break;
+    out[id] += 1;
+    missing -= 1;
   }
   return out;
 }
@@ -196,6 +218,22 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
   }
 
   const attackerWon = result === 'undefended' || result === 'defendersRouted' || result === 'defendersWiped';
+  // Natural casualties: whoever wins still pays for it. The winner loses at least (loser ÷ winner)^1.5
+  // of its army in an assault, and x ÷ (1 + x) of it in a raid, rounded to whole troops, as on the
+  // classic servers. Twenty Axemen beating five Spearmen lose one or two; two thousand lose none.
+  // An empty village costs nothing.
+  let attackerFloor = 0;
+  let defenderFloor = 0;
+  if (result !== 'undefended' && result !== 'stalemate') {
+    const A = firstA || fullAttack[1];
+    const D = firstD || BASE_VILLAGE_DEFENSE * wall;
+    if (A > 0 && D > 0) {
+      const x = attackerWon ? Math.pow(D / A, CASUALTY_EXPONENT) : Math.pow(A / D, CASUALTY_EXPONENT);
+      const share = Math.min(1, input.mission === 'raid' ? x / (1 + x) : x);
+      if (attackerWon) attackerFloor = share;
+      else defenderFloor = share;
+    }
+  }
   return {
     attackerWon,
     wallKnocked,
@@ -204,8 +242,8 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
     attackPower: Math.round(firstA || fullAttack[1]),
     defensePower: Math.round(firstD || BASE_VILLAGE_DEFENSE * wall),
     luck,
-    attackerLosses: lossesFor(input.attacker, 1 - a, rng),
-    defenderLosses: lossesFor(defenders, 1 - d, rng),
+    attackerLosses: atLeast(lossesFor(input.attacker, 1 - a, attackerWon ? null : rng), input.attacker, attackerFloor),
+    defenderLosses: atLeast(lossesFor(defenders, 1 - d, attackerWon || result === 'stalemate' ? rng : null), defenders, defenderFloor),
   };
 }
 

@@ -1,5 +1,4 @@
 import { checkResearch, RESEARCHABLE, researchOf, startResearch } from './research';
-import { seasonTravel } from '../data/seasons';
 import { cellarCapacity, BUILDINGS, type BuildingId } from '../data/buildings';
 import { fieldOutput } from '../data/fields';
 import { RESOURCE_KEYS } from '../data/resources';
@@ -14,7 +13,7 @@ import {
   MAX_TRAIN_QUEUE,
   ownedTroops,
   totalUnits,
-  trainingTurnsLeft,
+  trainingHoursLeft,
 } from './army';
 import { advise } from './combat/advisor';
 import { defensePower } from './combat/simulate';
@@ -26,7 +25,7 @@ import { checkSend, sendArmy } from './movement';
 import type { BattleMission, ConstructionTarget, GameState, Owner, Tribe, Village } from './types';
 import { cultureOf, realmMods, unitCost } from './realm';
 import { netProduction, storageCaps } from './village';
-import { distance, travelTurns } from './world';
+import { distance, marchHours } from './world';
 
 // ---------- building ----------
 
@@ -145,10 +144,10 @@ export function aiTrain(state: GameState, v: Village, def: PersonalityDef): void
     return (
       v.buildings[d.building] >= d.buildingLevel &&
       v.training[d.building].length < MAX_TRAIN_QUEUE &&
-      trainingTurnsLeft(v, d.building) <= 2
+      trainingHoursLeft(state, v, d.building) <= 2
     );
   });
-  // The two most under-represented units get this turn's budget.
+  // The two most under-represented units get this hour's budget.
   const ranked = trainable.sort((a, b) => mix[b]! / mixTotal - owned[b] / total - (mix[a]! / mixTotal - owned[a] / total));
   for (const u of ranked.slice(0, 2)) {
     const d = UNITS[u];
@@ -187,7 +186,7 @@ export const AI_UNIT_VALUE = 200;
 export const AI_SAMPLES = 24;
 /** Battles per plan when the AI first screens its plans (the best is then forecast with AI_SAMPLES). */
 export const AI_SCREEN_SAMPLES = 6;
-/** A clan village plans an attack every this many days, staggered across villages. */
+/** A clan village plans an attack every this many game hours, staggered across villages. */
 export const AI_WAR_EVERY = 2;
 
 /** Attack needed against a shrine's defense before a campaign strikes. */
@@ -198,13 +197,13 @@ export const RELIC_ODDS = 1.4;
  * from the turn relics matter on this difficulty. A relic racer's shrines come first.
  */
 export function relicGoal(state: GameState, v: Village): Village | null {
-  if (v.owner === 'player' || v.owner === 'barbarian' || state.turn < DIFFICULTIES[state.difficulty].relicStart) return null;
+  if (v.owner === 'player' || v.owner === 'barbarian' || state.time < DIFFICULTIES[state.difficulty].relicStart) return null;
   let best: Village | null = null;
   let bestScore = Infinity;
   for (const id of state.villageOrder) {
     const t = state.villages[id];
     if (!t.relic || t.owner === v.owner || hasPact(state, v.owner, t.owner)) continue;
-    if (t.owner === 'player' && state.turn < DIFFICULTIES[state.difficulty].peaceTurns) continue;
+    if (t.owner === 'player' && state.time < DIFFICULTIES[state.difficulty].peaceHours) continue;
     const d = distance(v, t);
     if (d > AI_RELIC_RANGE) continue;
     const score = d * (state.relicRace?.owner === t.owner ? 0.3 : 1);
@@ -229,13 +228,13 @@ export function mayAttack(state: GameState, owner: Owner, def: PersonalityDef, t
   if (target.owner === owner || hasPact(state, owner, target.owner)) return false;
   if (target.owner === 'barbarian') return true;
   // Whoever races for a relic victory must be stopped, whatever the feelings (after the peace period).
-  if (target.relic && state.relicRace?.owner === target.owner && (target.owner !== 'player' || state.turn >= DIFFICULTIES[state.difficulty].peaceTurns)) {
+  if (target.relic && state.relicRace?.owner === target.owner && (target.owner !== 'player' || state.time >= DIFFICULTIES[state.difficulty].peaceHours)) {
     return true;
   }
   if (owner === 'player' || owner === 'barbarian') return false;
   const tribe = state.tribes[owner];
-  if (target.owner === 'player' && state.turn < DIFFICULTIES[state.difficulty].peaceTurns) return false;
-  if (target.owner !== 'player' && state.turn < 15) return false;
+  if (target.owner === 'player' && state.time < DIFFICULTIES[state.difficulty].peaceHours) return false;
+  if (target.owner !== 'player' && state.time < 15) return false;
   const feeling = attitude(tribe, target.owner);
   // Cunning tribes cannot resist easy prey.
   return feeling < def.hostility || (def.id === 'opportunist' && odds >= 2.5 && feeling < 30);
@@ -281,7 +280,7 @@ export function aiMilitary(state: GameState, v: Village, def: PersonalityDef): V
     const moraleF = morale(attackerPop, realmPopulation(state, target.owner, target), target.owner);
     const odds = (attack * moraleF) / defensePower(target.troops, fighters, target.buildings.wall);
     if (odds < 1.3 || !mayAttack(state, v.owner, def, target, odds)) continue;
-    const travel = travelTurns(distance(v, target), conquering ? UNITS.noble.speed : 3) + seasonTravel(state.turn);
+    const travel = marchHours(state, distance(v, target), conquering ? UNITS.noble.speed : 3);
     const stores = RESOURCE_KEYS.reduce((s, k) => s + target.resources[k], 0);
     const loot = Math.min(carryCapacity(fighters), stores);
     if (conquering) {
@@ -364,10 +363,10 @@ export function aiTurn(state: GameState): void {
       aiTrade(v);
       aiBuild(state, v, def);
       aiTrain(state, v, def);
-      if ((state.turn + stagger(v.id)) % AI_WAR_EVERY === 0) aiMilitary(state, v, def);
+      if ((state.time + stagger(v.id)) % AI_WAR_EVERY === 0) aiMilitary(state, v, def);
     }
   }
 }
 
-/** A stable small number per village, so clans don't all plan on the same day. */
+/** A stable small number per village, so clans don't all plan in the same hour. */
 const stagger = (id: string): number => [...id].reduce((s, c) => s + c.charCodeAt(0), 0);

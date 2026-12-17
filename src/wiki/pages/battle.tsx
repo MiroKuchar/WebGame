@@ -46,7 +46,7 @@ const APPROACH_USE: Record<ApproachId, string> = {
   frontal: 'The safe default when you know of no weakness, or when the target has a Watchful garrison.',
   flank: 'Against a high wall when you bring riders. Strong against a Weak Flank Gate, poor against Watchful sentries.',
   night: 'For small raids on a revelling garrison. Avoid a Moat or Watchful sentries.',
-  siege: 'Against a high wall, a Rotten Wall or Low Stores. Costs a day: the army arrives 1 day later.',
+  siege: 'Against a high wall, a Rotten Wall or Low Stores. Costs time: the army arrives 1 hour later (at 1× marching).',
 };
 
 const OPENING_USE: Record<OpeningId, string> = {

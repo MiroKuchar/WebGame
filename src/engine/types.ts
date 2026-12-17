@@ -8,9 +8,10 @@ import type { Difficulty, Personality } from '../data/tribes';
 import type { StatId, TalentId } from '../data/warlord';
 import type { TrainingBuilding, UnitCounts, UnitId } from '../data/units';
 import type { AchievementId } from '../data/achievements';
+import type { WorldSpeed } from '../data/speed';
 
 /** Bump when the save shape changes. Older saves are then refused. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 export type VillageId = string;
 export type TribeId = `t${number}`;
@@ -26,9 +27,9 @@ export interface Tribe {
   culture: CultureId;
   /** Feelings towards the player and the other tribes, -100..100. */
   attitude: Partial<Record<Owner, number>>;
-  /** Turn of the player's last pact offer (offers have a cooldown). */
+  /** Game hour of the player's last pact offer (offers have a cooldown). */
   lastProposal?: number;
-  /** Turn the tribe lost its last village. */
+  /** Game hour the tribe lost its last village. */
   fallen?: number;
 }
 
@@ -46,9 +47,10 @@ export type ConstructionTarget =
 export interface QueueItem {
   target: ConstructionTarget;
   toLevel: number;
-  /** Turns left. Only the first item in the queue counts down. */
-  turnsLeft: number;
-  totalTurns: number;
+  /** Game hours of work. */
+  totalHours: number;
+  /** Set when builders start on it: the game hour it is done. */
+  finishAt?: number;
   /** What was paid, so a cancel can refund it. */
   paid: Resources;
 }
@@ -56,6 +58,8 @@ export interface QueueItem {
 export interface TrainItem {
   unitId: UnitId;
   remaining: number;
+  /** How many the batch had (for the message when it is done). */
+  count?: number;
 }
 
 export interface Village {
@@ -75,12 +79,14 @@ export interface Village {
   training: Record<TrainingBuilding, TrainItem[]>;
   /** Training points carried over towards the next unit. */
   trainProgress: Record<TrainingBuilding, number>;
-  /** 0–100. Nobles lower it; at 0 the village changes hands. Recovers each turn. */
+  /** 0–100. Nobles lower it; at 0 the village changes hands. Recovers every hour. */
   loyalty: number;
-  /** Unrest after a Noble's visit: loyalty does not recover before the end of this turn. */
+  /** Unrest after a Noble's visit: loyalty does not recover before this game hour. */
   unrestUntil?: number;
-  /** Resources handed to traders this turn (Marketplace exchange). */
+  /** Resources handed to traders this hour (Marketplace exchange). */
   exchangeUsed: number;
+  /** Game hour up to which resources and training are counted (they grow continuously). */
+  settledAt: number;
   /** Hidden weaknesses and strengths. Scouting (tier 3) reveals them. */
   traits: TraitId[];
   /** How the village defends itself (player villages). */
@@ -109,8 +115,8 @@ export interface Oasis {
   beasts: UnitCounts;
   /** The player village holding it, if any. */
   holder: VillageId | null;
-  /** Turn the beasts were last wiped out (they stay away for a while). */
-  clearedTurn?: number;
+  /** Game hour the beasts were last wiped out (they stay away for a while). */
+  clearedAt?: number;
 }
 
 /** The player's champion. */
@@ -164,9 +170,9 @@ export interface Movement {
   troops: UnitCounts;
   /** Loot or trade goods being carried. */
   loot: Resources;
-  departTurn: number;
-  /** The movement arrives at the start of this turn (it is resolved when turn arriveTurn-1 ends). */
-  arriveTurn: number;
+  /** Game hours. */
+  departAt: number;
+  arriveAt: number;
 }
 
 export type BattleResult =
@@ -194,7 +200,7 @@ export interface TriggeredTrait {
 export interface BattleReport {
   kind: 'battle';
   id: string;
-  turn: number;
+  at: number;
   mission: BattleMission;
   plan: BattlePlan;
   doctrine: DoctrineId;
@@ -235,7 +241,7 @@ export interface BattleReport {
 
 /** What one look at a village showed. */
 export interface IntelSnapshot {
-  turn: number;
+  at: number;
   /** 1: troop ranges + wall. 2: exact troops, resources, buildings. 3: also all traits. */
   tier: 1 | 2 | 3;
   loyalty: number;
@@ -251,7 +257,7 @@ export interface IntelSnapshot {
 export interface ScoutReport {
   kind: 'scout';
   id: string;
-  turn: number;
+  at: number;
   attackerVillageId: VillageId;
   targetVillageId: VillageId;
   sent: number;
@@ -266,11 +272,11 @@ export type Report = BattleReport | ScoutReport;
 /** What the player knows about a village. */
 export interface Intel {
   /** Latest troop knowledge (from scouting or from a battle). */
-  troops?: { turn: number; min: UnitCounts; max: UnitCounts };
-  wall?: { turn: number; level: number };
-  loyalty?: { turn: number; value: number; unrestUntil?: number };
-  resources?: { turn: number; amount: Resources };
-  buildings?: { turn: number; levels: Partial<Record<BuildingId, number>> };
+  troops?: { at: number; min: UnitCounts; max: UnitCounts };
+  wall?: { at: number; level: number };
+  loyalty?: { at: number; value: number; unrestUntil?: number };
+  resources?: { at: number; amount: Resources };
+  buildings?: { at: number; levels: Partial<Record<BuildingId, number>> };
   /** Traits known so far. */
   traits: TraitId[];
   /** True once a tier-3 scouting revealed every trait. */
@@ -292,7 +298,8 @@ export type GameEventKind =
   | 'warning';
 
 export interface GameEvent {
-  turn: number;
+  /** Game hour. */
+  at: number;
   kind: GameEventKind;
   villageId?: VillageId;
   reportId?: string;
@@ -309,13 +316,20 @@ export interface GameState {
   observer?: boolean;
   /** Observer worlds: battle tallies per owner, kept beyond the report cap. */
   clanTotals?: Partial<Record<Owner, ClanTotals>>;
-  /** Observer worlds: each clan's history, a point every few days. */
+  /** Observer worlds: each clan's history, a point every few hours. */
   clanHistory?: Partial<Record<TribeId, ClanPoint[]>>;
-  /** Observer worlds: the land as a whole, a point every few days. */
+  /** Observer worlds: the land as a whole, a point every few hours. */
   worldHistory?: WorldPoint[];
   seed: number;
   rngState: number;
-  turn: number;
+  /** Game hours since the world began (fractional). */
+  time: number;
+  /** Fixed when the world begins. */
+  speed: WorldSpeed;
+  /** Real time (ms since 1970) the game was last saved at, to catch up time spent away. */
+  realAt?: number;
+  /** The player paused the world (never in Ironman). */
+  paused?: boolean;
   /** Counter for movement and report ids. */
   nextId: number;
   world: World;
@@ -341,7 +355,7 @@ export interface GameState {
   /** Guided goals for new players. */
   quests: QuestState;
   /** Set when the game is over. `by` is the winner when the player lost to a tribe. */
-  outcome?: { kind: GameOutcome; turn: number; by?: Owner };
+  outcome?: { kind: GameOutcome; at: number; by?: Owner };
   /** The player chose to keep playing after a victory. */
   playOn?: boolean;
   /** Smithy research of the player ('player') and of each tribe. */
@@ -353,16 +367,16 @@ export interface GameState {
 export interface ResearchState {
   levels: Partial<Record<UnitId, number>>;
   /** The one research under way. Paid from `villageId`. */
-  job?: { unit: UnitId; toLevel: number; daysLeft: number; totalDays: number; villageId: VillageId; cost: Resources };
+  job?: { unit: UnitId; toLevel: number; finishAt: number; totalHours: number; villageId: VillageId; cost: Resources };
 }
 
-/** One point of the player's history, taken every few days. */
+/** One point of the player's history, taken every few hours. */
 export interface StatPoint {
-  turn: number;
+  at: number;
   people: number;
   army: number;
   villages: number;
-  /** Resources produced per day, all villages. */
+  /** Resources produced per hour, all villages. */
   production: number;
 }
 
@@ -399,11 +413,11 @@ export interface ClanTotals {
 
 /** A clan at one moment (observer worlds). */
 export interface ClanPoint {
-  turn: number;
+  at: number;
   people: number;
   army: number;
   villages: number;
-  /** Net production per day, all villages. */
+  /** Net production per hour, all villages. */
   production: Resources;
   stores: Resources;
   /** Smithy research levels, all units. */
@@ -412,7 +426,7 @@ export interface ClanPoint {
 
 /** The land at one moment (observer worlds). */
 export interface WorldPoint {
-  turn: number;
+  at: number;
   people: number;
   army: number;
   production: Resources;
@@ -426,7 +440,7 @@ export interface WorldPoint {
 export interface Stats {
   history: StatPoint[];
   totals: StatTotals;
-  /** The day each achievement was earned. */
+  /** The game hour each achievement was earned. */
   achievements: Partial<Record<AchievementId, number>>;
 }
 
@@ -464,6 +478,8 @@ export type GameAction =
   | { type: 'claimQuest' }
   | { type: 'toggleQuests' }
   | { type: 'playOn' }
-  | { type: 'endTurn' };
+  /** Lets time pass up to a game hour. */
+  | { type: 'advance'; to: number }
+  | { type: 'setPaused'; paused: boolean };
 
 export type ActionResult = { ok: true; state: GameState } | { ok: false; error: string };

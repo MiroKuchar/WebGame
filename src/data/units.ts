@@ -47,14 +47,14 @@ export interface UnitDef {
   defCav: number;
   /** Defense against archer attack. */
   defArch: number;
-  /** Map tiles per day. */
+  /** Map tiles per game hour (at 1× marching). */
   speed: number;
   /** Resources carried home from a won battle. */
   carry: number;
-  /** Grain eaten per day. */
+  /** Grain eaten per game hour. */
   upkeep: number;
   cost: Resources;
-  /** Training points one unit needs. The building produces points each day. */
+  /** Training points one unit needs. The building produces points every game hour. */
   trainPoints: number;
   building: TrainingBuilding;
   /** Level of the training building needed. */
@@ -162,5 +162,5 @@ export const FIGHTER_IDS = TRAINABLE_IDS.filter((id) => id !== 'scout' && id !==
 
 export const unitLabel = (id: UnitId, n: number): string => `${n} ${n === 1 ? UNITS[id].name : UNITS[id].plural}`;
 
-/** Training points a building produces per day at a given level. */
-export const trainingPointsPerTurn = (level: number): number => (level <= 0 ? 0 : Math.round(20 * Math.pow(1.12, level - 1)));
+/** Training points a building produces per game hour at a given level (at 1× training). */
+export const trainingPointsPerHour = (level: number): number => (level <= 0 ? 0 : Math.round(20 * Math.pow(1.12, level - 1)));

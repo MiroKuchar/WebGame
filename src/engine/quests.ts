@@ -31,7 +31,7 @@ export const QUESTS: Quest[] = [
   {
     id: 'firstField',
     title: 'Break ground',
-    hint: 'Click the woodcutter, clay pit, iron mine or farm around the village and upgrade it. Fields are your income every day.',
+    hint: 'Click the woodcutter, clay pit, iron mine or farm around the village and upgrade it. Fields bring in resources all the time.',
     where: 'village',
     done: (s) => mine(s).some((v) => RESOURCE_KEYS.some((k) => v.fields[k] >= 1)),
     reward: 150,
@@ -127,7 +127,7 @@ export const QUESTS: Quest[] = [
   {
     id: 'relics',
     title: 'The relic hunt',
-    hint: 'Five shrines keep the relics. Scout one: hold any three for 20 days and the land is yours.',
+    hint: 'Five shrines keep the relics. Scout one: hold any three for 20 hours and the land is yours.',
     where: 'map',
     done: (s) => s.villageOrder.some((id) => !!s.villages[id].relic && (!!s.intel[id]?.troops || s.villages[id].owner === 'player')),
     reward: 1000,
@@ -147,7 +147,7 @@ export function claimQuest(s: GameState): { ok: true } | { ok: false; reason: st
   if (!home) return { ok: false, reason: 'No village' };
   const caps = storageCaps(home);
   for (const k of RESOURCE_KEYS) home.resources[k] = Math.min(caps[k], home.resources[k] + q.reward);
-  s.log.push({ turn: s.turn, kind: 'info', villageId: home.id, text: `Goal reached: ${q.title}. ${q.reward} of each resource delivered to ${home.name}.` });
+  s.log.push({ at: s.time, kind: 'info', villageId: home.id, text: `Goal reached: ${q.title}. ${q.reward} of each resource delivered to ${home.name}.` });
   s.quests.current += 1;
   return { ok: true };
 }

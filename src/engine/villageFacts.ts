@@ -8,7 +8,7 @@ import type { GameState, Movement, Terrain, Village, VillageId } from './types';
 import { netProduction, population, storageCaps } from './village';
 import { terrainAt } from './world';
 
-/** A fact the viewer knows, possibly from an old look (`asOf` is the day it was seen). */
+/** A fact the viewer knows, possibly from an old look (`asOf` is the game hour it was seen). */
 export type Known<T> = { known: true; value: T; asOf?: number } | { known: false };
 
 const exact = <T>(value: T): Known<T> => ({ known: true, value });
@@ -76,14 +76,14 @@ export function knownVillage(state: GameState, id: VillageId, viewer: 'all' | 'p
   const intel = intelFor(state, v.id);
   return {
     ...base,
-    loyalty: intel.loyalty ? seen(intel.loyalty.value, intel.loyalty.turn) : unknown,
+    loyalty: intel.loyalty ? seen(intel.loyalty.value, intel.loyalty.at) : unknown,
     fields: unknown,
-    buildings: intel.buildings ? seen(intel.buildings.levels, intel.buildings.turn) : unknown,
-    wall: intel.wall ? seen(intel.wall.level, intel.wall.turn) : unknown,
-    stores: intel.resources ? seen(intel.resources.amount, intel.resources.turn) : unknown,
+    buildings: intel.buildings ? seen(intel.buildings.levels, intel.buildings.at) : unknown,
+    wall: intel.wall ? seen(intel.wall.level, intel.wall.at) : unknown,
+    stores: intel.resources ? seen(intel.resources.amount, intel.resources.at) : unknown,
     caps: unknown,
     production: unknown,
-    troops: intel.troops ? seen({ min: intel.troops.min, max: intel.troops.max }, intel.troops.turn) : unknown,
+    troops: intel.troops ? seen({ min: intel.troops.min, max: intel.troops.max }, intel.troops.at) : unknown,
     traits: intel.traits.length || intel.traitsComplete ? exact({ list: intel.traits, complete: intel.traitsComplete }) : unknown,
     research: unknown,
     outgoing: [],

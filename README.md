@@ -1,7 +1,9 @@
 # Emberwild
 
-A single-player tribal strategy game played in live days: the calendar runs by itself (pause any time,
-or play at 1×, 2× or 4×), while the rules underneath stay turn-based, one day at a time. You build an
+A single-player tribal strategy game in real time, like a classic browser strategy server: builds,
+training and marches run on their own clocks, resources come in all the time, and the world goes on
+while the game is closed. The world speed is chosen when a world begins (1× Classic, 5×, 25×, 100×
+Blitz, or Custom with separate speeds for building, training, resources and marching). You build an
 economy, conquer villages among 20+ rival clans, and win battles by scouting the enemy's weaknesses and
 choosing a battle plan. Or choose **Observe a world** on the main menu and watch the clans play it out
 on their own.
@@ -16,18 +18,19 @@ npm install
 npm run dev      # http://localhost:5173
 npm test         # engine tests (Vitest)
 npm run build
-npm run sim -- --turns 300 --seed 1 --difficulty hard --bot   # headless game for balancing
-npm run balance -- --seeds 60 --turns 300 --samples 2000      # culture backtest (about 7 minutes)
+npm run sim -- --hours 300 --seed 1 --difficulty hard --bot   # headless game for balancing
+npm run balance -- --seeds 60 --hours 300 --samples 2000      # culture backtest (about 10 minutes)
 ```
 
-`npm run sim` plays a game without the UI. It prints each tribe's standing every `--every` turns (25 by default), counts attacks and captures, times every day (the median, 95th percentile and slowest day), and fails on broken invariants. With `--bot` a simple AI also plays your side; without it you stay idle.
+`npm run sim` plays a game without the UI. It plays the world game hour by game hour, prints each tribe's standing every `--every` hours (25 by default), counts attacks and captures, times every hour (the median, 95th percentile and slowest), and fails on broken invariants. With `--bot` a simple AI also plays your side; without it you stay idle.
 
 `npm run balance` checks that no culture is overpowered (see [Balance](#balance)). It exits non-zero when a check fails. `src/engine/siege.test.ts` runs a small version of it with every `npm test`.
 
 ## Saves
 
-- **Normal games** autosave after every action. The in-game menu (☰ or Esc) saves to 5 named slots, loads, exports a `.json` file and imports one.
-- **Ironman** (a checkbox at New game) keeps a single save, written after every action. There is no manual save, load, export or import while it runs, and the save is erased when you are defeated. After a victory you can keep playing.
+- **Normal games** save themselves as they go. The in-game menu (☰ or Esc) saves to 5 named slots, loads, exports a `.json` file and imports one. Space pauses.
+- **Time away**: the live world (the autosave, or an Ironman game) goes on while the game is closed. On Continue the time away is played out, up to 10 game days, with a "While you were away" summary. A named slot or an imported file starts exactly where it was saved.
+- **Ironman** (a checkbox at New game) keeps a single save, written after every action. There is no pause, manual save, load, export or import while it runs, and the save is erased when you are defeated. After a victory you can keep playing.
 - Saves live in IndexedDB. Saves from older versions of the game show as incompatible and can only be deleted.
 
 ## Layout
@@ -37,8 +40,9 @@ npm run balance -- --seeds 60 --turns 300 --samples 2000      # culture backtest
 - `src/store/`: Zustand store; `persistence.ts` holds save slots, ironman, export and import
 - `src/engine/ai.ts`, `src/engine/diplomacy.ts`: rival tribes (building, training, choosing targets) and pacts, attitude, tribute, coalitions
 - `src/ui/`: React screens and components; `src/ui/village/` draws the isometric village, `src/ui/map/mapDraw.ts` the world map and minimap
-- `src/store/clock.ts`: the live clock (speed, day progress, auto-pause); the engine itself only knows whole days
-- `src/ui/screens/ObserverView.tsx`, `src/engine/news.ts`: observer mode, and the world news worked out by comparing the world before and after each day
+- `src/engine/time.ts`: real time. `advance(state, to)` moves from event to event (a build or research finishing, an army arriving) and gives the world its turn on every whole game hour; resources and training run continuously in between (`settle`)
+- `src/store/clock.ts`: the clock in the browser (world speed, pause, time away, toasts and alerts); `src/data/speed.ts` holds the world speeds
+- `src/ui/screens/ObserverView.tsx`, `src/engine/news.ts`: observer mode, and the world news worked out by comparing the world before and after each step
 - `scripts/gen-icons.ts` (`npm run icons`): picks the game-icons.net shapes the game uses and writes `src/ui/icons/gameIcons.ts`
 - `src/wiki/`: the in-game wiki. Pages are generated from `src/data/*` and engine constants, so numbers stay in step with balance changes; `src/ui/wiki/WikiOverlay.tsx` shows it
 - `src/engine/balance.ts`, `scripts/balance.ts`: culture backtest
@@ -52,42 +56,45 @@ All cultures share one roster. Each has two small bonuses:
 |---|---|
 | Norse | infantry attack +8%, troops carry 20% more |
 | Slavs | Wall counts 30% higher, Wall costs 20% less |
-| Magyars | cavalry and mounted archer attack +6%, mounted units 1 tile/day faster |
+| Magyars | cavalry and mounted archer attack +6%, mounted units 1 tile/hour faster |
 | Franks | construction 10% faster, Nobles take 15% more loyalty |
 | Celts | archer defense +10%, Scouts count double in the scout clash |
 
-`npm run balance` (60 seeds, 300 days, 2000 battles per pairing) gives the tables below.
+`npm run balance` (60 seeds, 300 game hours, 2000 battles per pairing) gives the tables below.
 
 **Combat.** Equal-cost armies: axes, light cavalry and rams attack spears, swords and archers behind Wall 5. "Worth" is how much bigger a neutral army must be to match the culture. The speciality column uses an army that plays to the culture's strength.
 
 | Culture | Attack worth | Defense worth | Speciality |
 |---|---|---|---|
-| Norse | +5.6% | 0% | attack +5.6% |
-| Slavs | 0% | +3.3% | defense +3.3% |
-| Magyars | +1.8% | 0% | attack +3.9% |
+| Norse | +5.5% | 0% | attack +5.5% |
+| Slavs | 0% | +3.2% | defense +3.2% |
+| Magyars | +2.3% | 0% | attack +4.9% |
 | Franks | 0% | 0% | economy, not combat |
-| Celts | 0% | +2.5% | defense +5.3% |
+| Celts | 0% | +2.6% | defense +5.0% |
 
 Targets: each speciality is worth +3% to +10%, and no culture is more than 3% ahead in both attack and defense.
 
-**Tournament.** 60 games of 300 days on Normal with only AI clans (22 per game). Cultures and natures rotate over the start positions. The figures are per clan.
+**Tournament.** 60 games of 300 game hours on Normal with only AI clans (22 per game). Cultures and natures rotate over the start positions. The figures are per clan.
 
-| Culture | Pop. day 100 | Pop. day 200 | Pop. day 300 | Villages | Relics | Wins |
+| Culture | Pop. hour 100 | Pop. hour 200 | Pop. hour 300 | Villages | Relics | Wins |
 |---|---|---|---|---|---|---|
-| Norse | 145 | 243 | 341 | 1.84 | 0.11 | 0 |
-| Slavs | 141 | 238 | 334 | 1.81 | 0.12 | 0 |
-| Magyars | 140 | 239 | 346 | 1.89 | 0.13 | 0 |
-| Franks | 146 | 247 | 342 | 1.83 | 0.08 | 0 |
-| Celts | 141 | 236 | 323 | 1.73 | 0.08 | 0 |
+| Norse | 165 | 303 | 459 | 2.57 | 0.09 | 0 |
+| Slavs | 164 | 294 | 442 | 2.45 | 0.11 | 0 |
+| Magyars | 161 | 291 | 430 | 2.40 | 0.09 | 0 |
+| Franks | 163 | 292 | 428 | 2.42 | 0.08 | 0 |
+| Celts | 161 | 290 | 432 | 2.44 | 0.07 | 0 |
 
-Targets: the largest culture is at most 12% larger than the smallest at day 200 (it is 4.5%), and no culture wins more than 1.5× its fair share. With 22 clans sharing the land, no clan wins within 300 days; on Hard the first clan holds two relics by about day 400.
+Targets: the largest culture is at most 12% larger than the smallest at hour 200 (it is 4.3%), and no culture wins more than 1.5× its fair share. With 22 clans sharing the land, no clan wins within 300 game hours.
+
+**Pace in real time.** One game hour carries the weight one day had under turns, but clans grow about 20% faster per game hour than they did per day (about 295 people at hour 200 against about 240 at day 200). The quick early build levels are not the cause (the same pace without them): builds now take their exact time instead of being rounded up to whole days, and units step out of training as soon as they are paid for.
 
 **Other checks** (`src/engine/growth.test.ts` and the sims):
 
+- **Natural casualties**: with x = (loser's strength ÷ winner's strength)<sup>1.5</sup>, the winner loses at least x of its army in an assault and x ÷ (1 + x) in a raid (Travian's rule). 20 Axemen raiding 5 Spearmen lose about 1; 2000 lose none; an empty village costs nothing.
 - **Smithy research** is +3% attack and defense per level. In an even mirror battle, level 1 wins about 62%, level 2 76% and level 3 87%.
 - **Seasons** change the yearly grain by less than 3%: autumn's +25% and winter's −25% cancel out.
-- **Dominion** needs a quarter of all people. By day 300 the largest AI clan holds about 7%, so it takes roughly 14 villages on Normal, a late-game goal next to the relic race.
-- **Speed:** on Hard (24 clans, about 270 villages) a day resolves in about 31 ms (median), 46 ms at the 95th percentile and 53–61 ms at worst, which keeps 4× smooth when playing and 16× smooth when observing (a day every 0.6 s).
+- **Dominion** needs a quarter of all people. By hour 300 the largest AI clan holds about 7%, so it takes roughly 14 villages on Normal, a late-game goal next to the relic race.
+- **Speed:** on Hard (24 clans, about 270 villages) a game hour resolves in about 35 ms (median), 49 ms at the 95th percentile and 58 ms at worst. In play that is nothing (at 25× a game hour lasts 2 min 24 s); playing out 10 game days of time away takes about 8 s.
 
 ## Credits
 
@@ -114,3 +121,4 @@ In dev builds the store is on `window.__emberwild` (the wiki's on `window.__embe
 - [x] M10 Look, live days & growth: a parchment, wood and brass theme with drawn icons instead of emoji; live days with pause, 1×/2×/4× and auto-pause on danger; the whole map visible from the start, 100×100 with 20/22/24 clans, about 120 barbarian villages and 70 oases, zoom, drag, a minimap and armies moving along their roads; an isometric village where buildings grow with their level; Smithy research (3 levels per unit), Hiding Place, seasons (spring, summer, autumn, winter), a Chronicle screen with charts and 22 achievements; a win-chance dial in the war room and power and luck bars in reports; dominion lowered to a quarter of all people
 - [x] M11 Observer & polish: observer mode (a world of 21–25 AI clans and no player, watched at up to 16×, with standings, a followed clan and news of the land); reports laid out as two side cards, a rounds chart and the place's history; game-icons.net icons (CC BY 3.0) in place of the hand-drawn set; screens load on demand (main bundle 670 → 440 KB) and render without a flash once fetched; a calmer live clock and village redraw; faster battle maths; the interface grows with large windows; a Hero screen with a level road and its battles
 - [x] M12 Details & observer tools: a details window for every village and clan (fog of war kept: other villages show only what scouts and battles revealed, with the day seen); every village and clan name in reports, the Tribes screen and the Hero's battles opens it; report filters (kind, clan, village) and 300 reports kept; observers get a report for every battle (600 kept), an observer map with all armies and overlays (size, army, production, wealth, fighting), a clan ledger (economy, military, battles), charts over time for up to 8 clans, and a world page with totals, resource scarcity, leaders and trends
+- [x] M13 Real time: no more turns. Builds, training, research and marches finish at their own moment; resources and training run continuously; the world takes its turn every game hour and goes on while the game is closed (time away played out on Continue, up to 10 game days, with a summary). World speed at New game: 1×, 5×, 25×, 100× or Custom per part. Pause (not in Ironman), toasts for finished jobs, alerts and a flashing tab title for attacks, the next job in the tab title. Natural casualties: every defender who fights takes some of the winners with them (Travian's (loser ÷ winner)^1.5 rule), so only an empty village is free. Quartermaster is now +25% march speed. Reports open the newest report; travel shown in real time; wiki page Time and speed

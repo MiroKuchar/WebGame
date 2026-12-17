@@ -35,7 +35,7 @@ export interface BattleEffects {
   /** False when the defenders hide and do not fight. */
   defendersFight: boolean;
   /** Extra turns before the army arrives. */
-  extraTurns: number;
+  extraHours: number;
   triggered: TriggeredTrait[];
   /** Human-readable list of what the plan does here. */
   notes: string[];
@@ -56,7 +56,7 @@ export const neutralEffects = (): BattleEffects => ({
   lootFactor: 1,
   carryFactor: 1,
   defendersFight: true,
-  extraTurns: 0,
+  extraHours: 0,
   triggered: [],
   notes: [],
 });
@@ -193,7 +193,7 @@ export function planEffects(plan: BattlePlan, traits: readonly TraitId[], doctri
       }
       break;
     case 'siege':
-      e.extraTurns += 1;
+      e.extraHours += 1;
       e.ramFactor *= 2;
       if (has('rottenPalisade')) {
         e.wallFactor = 0;

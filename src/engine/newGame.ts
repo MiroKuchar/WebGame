@@ -1,3 +1,4 @@
+import { DEFAULT_SPEED, type WorldSpeed } from '../data/speed';
 import { DIFFICULTIES, PERSONALITY_IDS, TRIBE_COLORS, type Difficulty, type Personality } from '../data/tribes';
 import { emptyUnits } from '../data/units';
 import { generateOases } from './oasis';
@@ -55,6 +56,8 @@ export interface NewGameOptions {
   observer?: boolean;
   /** Defaults to one derived from the seed. */
   gameId?: string;
+  /** World speed; 25× when left out. */
+  speed?: WorldSpeed;
 }
 
 export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty = 'normal', culture: CultureId = 'norse', opts: NewGameOptions = {}): GameState {
@@ -138,7 +141,8 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
     observer: opts.observer || undefined,
     seed,
     rngState: rng.state,
-    turn: 1,
+    time: 0,
+    speed: { ...(opts.speed ?? DEFAULT_SPEED) },
     nextId: 1,
     world,
     villages: Object.fromEntries(all.map((v) => [v.id, v])),
@@ -146,7 +150,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
     movements: [],
     reports: [],
     intel: {},
-    log: [opts.observer ? { turn: 1, kind: 'info', text: `${tribes.length} clans wake in a wide land.` } : { turn: 1, kind: 'info', villageId: home.id, text: `Your tribe settles at ${home.name}.` }],
+    log: [opts.observer ? { at: 0, kind: 'info', text: `${tribes.length} clans wake in a wide land.` } : { at: 0, kind: 'info', villageId: home.id, text: `Your tribe settles at ${home.name}.` }],
     difficulty,
     tribes: Object.fromEntries(tribes.map((t) => [t.id, t])),
     tribeOrder: tribes.map((t) => t.id),

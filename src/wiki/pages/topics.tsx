@@ -1,33 +1,43 @@
 import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, storageCapacity, wallBonus } from '../../data/buildings';
 import { CULTURE_IDS, CULTURES } from '../../data/cultures';
-import { PACT_COOLDOWN, PACT_TURNS, GRIEVANCE, BETRAYAL } from '../../data/tribes';
+import { PACT_COOLDOWN, PACT_HOURS, GRIEVANCE, BETRAYAL } from '../../data/tribes';
 import { BARBARIAN_TIERS } from '../../engine/worldgen';
 import { describeUnits } from '../../engine/army';
-import { BASE_VILLAGE_DEFENSE, MAX_LUCK, ROUND_NOISE } from '../../engine/combat/simulate';
+import { BASE_VILLAGE_DEFENSE, CASUALTY_EXPONENT, MAX_LUCK, ROUND_NOISE } from '../../engine/combat/simulate';
 import { DEFAULT_SAMPLES } from '../../engine/combat/predict';
-import { ENVOY_HIT_MAX, ENVOY_HIT_MIN, LOYALTY_AFTER_CAPTURE, LOYALTY_REGEN, morale, UNREST_TURNS } from '../../engine/conquest';
+import { ENVOY_HIT_MAX, ENVOY_HIT_MIN, LOYALTY_AFTER_CAPTURE, LOYALTY_REGEN, morale, UNREST_HOURS } from '../../engine/conquest';
 import { MAX_QUEUE } from '../../engine/construction';
 import { COALITION_INTERVAL, COALITION_START } from '../../engine/diplomacy';
 import { DEFENDING_SCOUT_STRENGTH, SCOUT_TIER_SURVIVORS } from '../../engine/intel';
-import { BEAST_REGEN, OASIS_QUIET_TURNS, OASIS_RANGE, OASIS_TIERS } from '../../engine/oasis';
-import { MAX_DESERTION } from '../../engine/turn';
-import { WAR_PARTY_START_TURN } from '../../engine/barbarians';
+import { BEAST_REGEN, OASIS_QUIET_HOURS, OASIS_RANGE, OASIS_TIERS } from '../../engine/oasis';
+import { MAX_DESERTION } from '../../engine/time';
+import { hoursText, whenText } from '../../engine/calendar';
+import { levelHours } from '../../engine/construction';
+import { MAX_CUSTOM_SPEED, realMs, SPEED_PRESETS, speedLabel } from '../../data/speed';
+import { WAR_PARTY_START_HOUR } from '../../engine/barbarians';
 import { WORLD_SIZE } from '../../engine/worldgen';
 import { MANUAL_SLOTS } from '../../store/persistence';
-import { UNITS, type UnitId } from '../../data/units';
+import { trainingPointsPerHour, UNITS, type UnitId } from '../../data/units';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
-import { daysToNextSeason, nextSeason, SEASON_DAYS, SEASON_IDS, SEASONS, seasonOf } from '../../data/seasons';
-import { RESEARCH_MAX, RESEARCH_SMITHY, RESEARCH_STEP, researchCost, researchDays } from '../../data/research';
+import { hoursToNextSeason, nextSeason, SEASON_HOURS, SEASON_IDS, SEASONS, seasonOf } from '../../data/seasons';
+import { RESEARCH_MAX, RESEARCH_SMITHY, RESEARCH_STEP, researchCost, researchHours } from '../../data/research';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../../data/achievements';
 import { RESEARCHABLE } from '../../engine/research';
 import { STAT_EVERY } from '../../engine/chronicle';
-import { DAY_MS } from '../../store/clock';
+import { formatEta, MAX_AWAY_HOURS } from '../../store/clock';
+import { RELIC_HOLD_HOURS } from '../../data/relics';
 import { pct, pctChange } from '../format';
 import { Facts, InYourGame, L, Prose, Res, Table, Tip } from '../parts';
 import type { WikiPage } from '../types';
 import { Icon } from '../../ui/icons/Icon';
 
 const page = (p: WikiPage): WikiPage => p;
+
+/** The raid casualty floor for a loser of strength `lose` against a winner of strength `win`. */
+const raidFloor = (lose: number, win: number) => {
+  const x = Math.pow(lose / win, CASUALTY_EXPONENT);
+  return x / (1 + x);
+};
 
 const SEASON_ROWS = () =>
   SEASON_IDS.map((id) => {
@@ -37,7 +47,7 @@ const SEASON_ROWS = () =>
       <span key="n">
         <Icon name={s.icon} /> {s.name}
       </span>,
-      `Days ${SEASON_IDS.indexOf(id) * SEASON_DAYS + 1}–${(SEASON_IDS.indexOf(id) + 1) * SEASON_DAYS} of each year`,
+      `Days ${SEASON_IDS.indexOf(id) * SEASON_HOURS + 1}–${(SEASON_IDS.indexOf(id) + 1) * SEASON_HOURS} of each year`,
       prod.join(', ') || 'no change',
       s.travel ? `+${s.travel} day on the road` : '—',
     ];
@@ -49,11 +59,11 @@ export const TOPIC_PAGES: WikiPage[] = [
     title: 'Getting started',
     icon: 'sprout',
     category: 'basics',
-    summary: 'Your first days: fields, storage, a barracks, a first raid.',
+    summary: 'Your first hours: fields, storage, a barracks, a first raid.',
     keywords: ['start', 'begin', 'new', 'tutorial', 'first', 'help', 'guide'],
     sections: [
       {
-        heading: 'The first ten days',
+        heading: 'The first hours',
         body: () => (
           <Prose>
             <ol>
@@ -87,23 +97,78 @@ export const TOPIC_PAGES: WikiPage[] = [
   }),
   page({
     id: 'topic:time',
-    title: 'Time and days',
+    title: 'Time and speed',
     icon: 'hourglass',
     category: 'basics',
-    summary: 'Days pass on their own; pause, speed up or skip to the next day.',
-    keywords: ['time', 'day', 'pause', 'speed', 'real time', 'turn', 'clock', 'next day'],
+    summary: 'The world runs in real time at the speed chosen when it began, and goes on while you are away.',
+    keywords: ['time', 'day', 'hour', 'pause', 'speed', 'world speed', 'real time', 'clock', 'offline', 'away', 'classic', 'blitz', 'custom'],
     sections: [
       {
-        heading: 'Live days',
+        heading: 'Real time',
         body: () => (
           <Prose>
             <ul>
-              <li>The game runs in days. A day passes on its own every {DAY_MS / 1000} seconds at 1×; choose 2× or 4× to go faster.</li>
-              <li><b>Space</b> pauses and resumes. <b>Next day</b> (or <b>E</b>) ends the day at once, like a turn.</li>
-              <li>Everything happens at the end of a day: building, training, research, marches, battles, production. Countdowns show the real time left at the current speed.</li>
-              <li>The game pauses by itself when one of your villages is attacked or lost, and while the wiki, a menu, the war room or any window is open. Time also stops while the game is in a background tab.</li>
+              <li>
+                There are no turns. Builds, training, research and marches each finish at their own moment; resources come in all the time and stop at
+                your storage limit. Countdowns show the real time left.
+              </li>
+              <li>
+                The world's clock counts game hours and days (Day 3 · 14:20). Rivals, recovery, famine and the Watchtower's look-out happen every game
+                hour; a season lasts one game day.
+              </li>
+              <li>
+                Finished builds, trained troops and research pop up in the corner; an attack spotted, a village lost or attacked shows a red warning
+                and makes the tab title flash.
+              </li>
             </ul>
-            <Tip>Paused, the game is fully turn-based: plan in peace, then press Next day.</Tip>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'World speed',
+        body: () => (
+          <>
+            <Prose>
+              <p>
+                Chosen when a world begins and fixed from then on, like a server's speed. The world clock runs that many times faster than real time,
+                and everything with it.
+              </p>
+            </Prose>
+            <Table
+              head={['Speed', 'A game hour', 'Field level 1', 'An Axeman', '10 tiles on foot']}
+              rows={SPEED_PRESETS.map((p) => [
+                p.name,
+                formatEta(realMs(1, p.speed)),
+                formatEta(realMs(levelHours({ type: 'field', kind: 'timber' }, 1, 1), p.speed)),
+                formatEta(realMs(UNITS.axe.trainPoints / trainingPointsPerHour(1), p.speed)),
+                formatEta(realMs(10 / UNITS.axe.speed, p.speed)),
+              ])}
+            />
+            <Prose>
+              <p>
+                <b>Custom</b> sets the world clock and, separately, building, training, resources and marching, from 1× to {MAX_CUSTOM_SPEED}×: for
+                example a slow world with quick builds.
+              </p>
+              <InYourGame render={(g) => `This world runs at ${speedLabel(g.speed)}: a game hour every ${formatEta(realMs(1, g.speed))} of real time.`} />
+            </Prose>
+          </>
+        ),
+      },
+      {
+        heading: 'Pause and time away',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>
+                The world goes on while the game is closed. When you come back, the time away is played out, up to {MAX_AWAY_HOURS / 24} game days,
+                and a summary shows what happened. Longer absences are cut short: the world waited for you beyond that.
+              </li>
+              <li>
+                <b>Space</b> pauses and resumes, except in Ironman, where time never stops. A world paused when you leave stays paused.
+              </li>
+              <li>By choice (in the menu), the game pauses itself when an attack on you is spotted.</li>
+            </ul>
+            <Tip>Before you leave, fill the build queue and send long raids: the world works for you while you are away.</Tip>
           </Prose>
         ),
       },
@@ -114,7 +179,7 @@ export const TOPIC_PAGES: WikiPage[] = [
     title: 'Seasons',
     icon: 'spring',
     category: 'basics',
-    summary: `Four seasons of ${SEASON_DAYS} days: spring growth, autumn harvest, winter hunger and snow.`,
+    summary: 'Four seasons, each one game day long: spring growth, autumn harvest, winter hunger and snow.',
     keywords: ['season', 'spring', 'summer', 'autumn', 'winter', 'harvest', 'snow', 'year', 'weather'],
     sections: [
       {
@@ -124,11 +189,11 @@ export const TOPIC_PAGES: WikiPage[] = [
             <Table head={['Season', 'When', 'Production', 'Travel']} rows={SEASON_ROWS()} />
             <Prose>
               <ul>
-                <li>A year is {SEASON_DAYS * 4} days. Over a whole year grain comes out even: the autumn harvest pays for the winter.</li>
+                <li>A season lasts {SEASON_HOURS} game hours, a year {SEASON_IDS.length} game days. Over a whole year grain comes out even: the autumn harvest pays for the winter.</li>
                 <li>Travel time is set when an army or merchant sets out: leave before the snow and you arrive on time.</li>
                 <li>Checks for new buildings and troops use the year's average grain, so autumn does not tempt you into a famine and winter does not block growth. Watch your stores: a village that only just feeds itself will go hungry in winter.</li>
               </ul>
-              <InYourGame render={(g) => `day ${g.turn}: ${seasonOf(g.turn).name}, ${daysToNextSeason(g.turn)} days until ${nextSeason(seasonOf(g.turn)).name.toLowerCase()}.`} />
+              <InYourGame render={(g) => `${whenText(g.time)}: ${seasonOf(g.time).name}, ${hoursText(hoursToNextSeason(g.time))} until ${nextSeason(seasonOf(g.time)).name.toLowerCase()}.`} />
             </Prose>
           </>
         ),
@@ -173,7 +238,7 @@ export const TOPIC_PAGES: WikiPage[] = [
               rows={RESEARCHABLE.map((u) => [UNITS[u].name, ...[1, 2, 3].map((l) => <Res key={l} r={researchCost(u, l)} />)])}
             />
             <p className="muted small">
-              Days with a level-1 Smithy: {[1, 2, 3].map((l) => researchDays(l, 1)).join(', ')}; with a level-10 Smithy: {[1, 2, 3].map((l) => researchDays(l, 10)).join(', ')}.
+              Days with a level-1 Smithy: {[1, 2, 3].map((l) => researchHours(l, 1)).join(', ')}; with a level-10 Smithy: {[1, 2, 3].map((l) => researchHours(l, 10)).join(', ')}.
             </p>
           </>
         ),
@@ -194,7 +259,7 @@ export const TOPIC_PAGES: WikiPage[] = [
           <Prose>
             <ul>
               <li>The Chronicle tab (key <b>6</b>) charts your people, army, villages and production over time, and counts your battles, loot and losses.</li>
-              <li>A point is recorded every {STAT_EVERY} days.</li>
+              <li>A point is recorded every {STAT_EVERY} game hours.</li>
             </ul>
           </Prose>
         ),
@@ -223,12 +288,12 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <Prose>
             <ul>
-              <li>Days pass on their own (10 s each at 1×). Space pauses; 2× and 4× speed things up; <b>E</b> or “Next day” ends the day at once.</li>
+              <li>Resources come in all the time, a little every moment. The top bar shows what each field makes an hour and when the store is full.</li>
               <li>Four resources: wood, clay, iron and grain. Each comes from one field per village, and rises with its level.</li>
               <li>Stores are capped by the <L to="building:warehouse">Warehouse</L> and <L to="building:granary">Granary</L>: {storageCapacity(0)} at level 0, {storageCapacity(10)} at level 10, {storageCapacity(20)} at 20. Anything above is lost.</li>
               <li>Loot from raids, merchants and the market top up your stores.</li>
             </ul>
-            <InYourGame render={(g) => `day ${g.turn}.`} />
+            <InYourGame render={(g) => `${whenText(g.time)}, at ${speedLabel(g.speed)}.`} />
           </Prose>
         ),
       },
@@ -237,11 +302,11 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <Prose>
             <ul>
-              <li>Every field and building level adds people. Each person eats 1 grain a day.</li>
+              <li>Every field and building level adds people. Each person eats 1 grain an hour.</li>
               <li>Troops eat too (Spearman 1, cavalry 2–3, Noble 4), also while away from home.</li>
               <li><L to="topic:seasons">Seasons</L> change production: more grain in autumn, less in winter.</li>
               <li>An upgrade that would leave grain production below zero is blocked: raise the <L to="field:grain">Farm</L> first.</li>
-              <li>If grain runs out, up to {pct(MAX_DESERTION)} of the troops at home desert each day.</li>
+              <li>If grain runs out, up to {pct(MAX_DESERTION)} of the troops at home desert each hour.</li>
             </ul>
           </Prose>
         ),
@@ -275,7 +340,7 @@ export const TOPIC_PAGES: WikiPage[] = [
             <ul>
               <li>The whole land is in view from the start: {WORLD_SIZE}×{WORLD_SIZE} tiles shared with more than twenty clans. What a village hides (troops, stores, weaknesses) still takes scouts.</li>
               <li>Drag to move the map and use the wheel or the + and − buttons to zoom. The minimap in the corner shows the whole land: click or drag it to jump there.</li>
-              <li>An army moves at the speed of its slowest unit; travel takes distance ÷ speed days, at least 1. Armies that set out in winter take a day longer.</li>
+              <li>An army moves at the speed of its slowest unit; travel takes distance ÷ speed game hours (tiles an hour). Armies that set out in winter take an hour longer.</li>
               <li>Troops return home on their own after a raid or assault, with any loot. Armies on the move are drawn along their road.</li>
             </ul>
           </Prose>
@@ -291,7 +356,7 @@ export const TOPIC_PAGES: WikiPage[] = [
             </p>
             <ul>
               <li>
-                <b>Your own villages</b> show everything: loyalty, wall, buildings and fields, stores and what they make a day, troops at home, armies out and
+                <b>Your own villages</b> show everything: loyalty, wall, buildings and fields, stores and what they make an hour, troops at home, armies out and
                 armies coming.
               </li>
               <li>
@@ -311,7 +376,7 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <>
             <Prose>
-              <p>Barbarian villages grow stronger the further they are from any clan's capital: the wilds between clans hold the toughest. Their garrisons regrow after you beat them. Raid them too often and they send war parties back (from day {WAR_PARTY_START_TURN}).</p>
+              <p>Barbarian villages grow stronger the further they are from any clan's capital: the wilds between clans hold the toughest. Their garrisons regrow after you beat them. Raid them too often and they send war parties back (from day {WAR_PARTY_START_HOUR}).</p>
             </Prose>
             <Table
               head={['Strength', 'Garrison', 'Wall']}
@@ -336,8 +401,8 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <Prose>
             <ul>
-              <li><b>Merchants</b>: one per <L to="building:market">Marketplace</L> level, each carrying {MERCHANT_CAPACITY}. They travel {MERCHANT_SPEED} tiles a day to another of your villages and come back. What doesn't fit at the other end comes home.</li>
-              <li><b>Traders</b>: swap one resource for another at {pct(EXCHANGE_RATE)}, up to {EXCHANGE_PER_LEVEL} per Marketplace level each day.</li>
+              <li><b>Merchants</b>: one per <L to="building:market">Marketplace</L> level, each carrying {MERCHANT_CAPACITY}. They travel {MERCHANT_SPEED} tiles an hour to another of your villages and come back. What doesn't fit at the other end comes home.</li>
+              <li><b>Traders</b>: swap one resource for another at {pct(EXCHANGE_RATE)}, up to {EXCHANGE_PER_LEVEL} per Marketplace level each hour.</li>
             </ul>
             <Tip>Swap your fullest store into what blocks your next upgrade, rather than let it overflow.</Tip>
           </Prose>
@@ -358,9 +423,13 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <Prose>
             <ul>
-              <li>Every game autosaves after each action. <b>Continue</b> on the main menu opens the latest save.</li>
+              <li>
+                Every game saves itself as it goes. <b>Continue</b> on the main menu opens the latest save, and the world plays out the time you were
+                away.
+              </li>
+              <li>A game loaded from a named slot or an imported file starts exactly where it was saved: a slot is a moment kept on purpose.</li>
               <li>The menu (☰ or Esc) saves to {MANUAL_SLOTS.length} named slots, loads, and exports the game to a .json file you can import later.</li>
-              <li><b>Ironman</b> (chosen at New game): one save written after every action, with no saving, loading, export or import. Defeat erases it; after a victory you can keep playing.</li>
+              <li><b>Ironman</b> (chosen at New game): one save written after every action, with no pause, saving, loading, export or import. Defeat erases it; after a victory you can keep playing.</li>
               <li>Saves are kept in this browser on this device.</li>
             </ul>
             <InYourGame render={(g) => (g.ironman ? 'this is an Ironman game.' : 'this game can be saved and loaded freely.')} />
@@ -382,7 +451,7 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <Facts
             items={[
-              ['Space', 'Pause or resume'], ['+ / −', 'Faster or slower'], ['E', 'Next day now'],
+              ['Space', 'Pause or resume (not in Ironman)'], ['+ / −', 'Observer: watch faster or slower'],
               ['1 – 6', 'Village, Map, Reports, Tribes, Hero, Chronicle'],
               ['L', 'Show every name in the village picture'],
               ['H', 'Open the wiki'],
@@ -413,8 +482,8 @@ export const TOPIC_PAGES: WikiPage[] = [
             </p>
             <ul>
               <li>
-                <b>Time</b> runs at 2× from the start. Pause with Space, change speed with + and −, up to 16× (a day every 0.6 seconds). Next day (E) skips
-                ahead one day.
+                <b>Time</b> runs at the world speed chosen on the menu, and you can watch up to 16× faster on top of it. Pause with Space, change the
+                watch speed with + and −.
               </li>
               <li>
                 <b>Follow a clan</b> by clicking it in the standings or one of its villages on the map. Its card shows its culture, nature, villages, troops at
@@ -425,7 +494,7 @@ export const TOPIC_PAGES: WikiPage[] = [
                 Click a line to find the place on the map, or show only the followed clan's news.
               </li>
               <li>
-                When a clan holds 3 relics for 20 days it has won. The game pauses to tell you, then the world goes on as long as you like. Dominion by people
+                When a clan holds 3 relics for {RELIC_HOLD_HOURS} game hours it has won. The game pauses to tell you, then the world goes on as long as you like. Dominion by people
                 is off here, so the relics decide.
               </li>
               <li>You can only watch. An observed world is never saved; Leave goes back to the main menu.</li>
@@ -441,21 +510,21 @@ export const TOPIC_PAGES: WikiPage[] = [
             <ul>
               <li>
                 <b>Map</b>: every army on the march in its clan's colour. An overlay draws a halo around each village by size, army, production, wealth (stores)
-                or fighting (battles in the last 10 days); the bigger the halo, the more of it.
+                or fighting (battles in the last 10 game hours); the bigger the halo, the more of it.
               </li>
               <li>
-                <b>Ledger</b>: every clan in one table, in three views. Economy has each resource made a day, stores and how full they are, and grain upkeep;
+                <b>Ledger</b>: every clan in one table, in three views. Economy has each resource made an hour, stores and how full they are, and grain upkeep;
                 Military has troops at home and away, research and might; Battles has wins, losses, loot and captures. Click a heading to sort.
               </li>
               <li>
-                <b>Charts</b>: people, army, villages, production, each resource, stores or research over time, a point every 5 days. Compare up to 8 clans;
-                hover for the values on a day.
+                <b>Charts</b>: people, army, villages, production, each resource, stores or research over time, a point every 5 game hours. Compare up to 8 clans;
+                hover for the values at a moment.
               </li>
               <li>
                 <b>Reports</b>: a report for every battle in the land (the last 600), with the same filters as in a game.
               </li>
               <li>
-                <b>World</b>: the land's totals, each resource made and kept with the scarcest marked (fewest days of output in store), which clan leads in
+                <b>World</b>: the land's totals, each resource made and kept with the scarcest marked (fewest hours of output in store), which clan leads in
                 what, and battles, loot, people and troops over time.
               </li>
             </ul>
@@ -497,7 +566,7 @@ export const TOPIC_PAGES: WikiPage[] = [
     icon: 'attack',
     category: 'battle',
     summary: 'How attack, defense, the wall, rounds and luck decide a battle.',
-    keywords: ['combat', 'battle', 'fight', 'attack', 'defense', 'wall', 'luck', 'rounds', 'formula', 'loot', 'losses'],
+    keywords: ['combat', 'battle', 'fight', 'attack', 'defense', 'wall', 'luck', 'rounds', 'formula', 'loot', 'losses', 'casualties', 'blood price'],
     sections: [
       {
         heading: 'Attack and defense',
@@ -522,6 +591,27 @@ export const TOPIC_PAGES: WikiPage[] = [
               <li>The battle ends when the defenders break, the attackers break, your <L to="topic:plan">retreat point</L> is reached, or time runs out.</li>
               <li>Luck moves the whole battle by up to ±{pct(MAX_LUCK)}, and each round by ±{pct(ROUND_NOISE)} more.</li>
             </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'The price of winning',
+        body: () => (
+          <Prose>
+            <p>Every defender who fights takes some of the winners with them. Only an empty village is taken for free.</p>
+            <ul>
+              <li>
+                Let x = (the loser's strength ÷ the winner's strength)<sup>{CASUALTY_EXPONENT}</sup>. In an <b>assault</b> the winner loses at least x of
+                their army; in a <b>raid</b>, at least x ÷ (1 + x).
+              </li>
+              <li>Strength is the opening's attack against the whole defense, village base and Wall included.</li>
+              <li>
+                20 Axemen ({20 * UNITS.axe.attack} attack) raiding 5 Spearmen: x = ({5 * UNITS.spear.defInf + BASE_VILLAGE_DEFENSE} ÷ {20 * UNITS.axe.attack})
+                <sup>{CASUALTY_EXPONENT}</sup> ≈ {pct(raidFloor(5 * UNITS.spear.defInf + BASE_VILLAGE_DEFENSE, 20 * UNITS.axe.attack))}: about one Axeman
+                stays behind. 2000 Axemen lose no one.
+              </li>
+            </ul>
+            <Tip>Send enough: a big army loses a far smaller share than a small one. Doubling the army cuts the losses by almost two-thirds.</Tip>
           </Prose>
         ),
       },
@@ -625,7 +715,7 @@ export const TOPIC_PAGES: WikiPage[] = [
             <ol>
               <li>Build an <L to="building:lodge">Academy</L> and train a <L to="unit:noble">Noble</L>. Each village you hold beyond the first needs a free expansion slot.</li>
               <li>Win an <b>assault</b> with Nobles in the army. Each surviving Noble lowers loyalty by {ENVOY_HIT_MIN}–{ENVOY_HIT_MAX}.</li>
-              <li>Loyalty recovers {LOYALTY_REGEN} a day, but not for {UNREST_TURNS} days after a Noble's visit, so keep coming.</li>
+              <li>Loyalty recovers {LOYALTY_REGEN} an hour, but not for {UNREST_HOURS} hours after a Noble's visit, so keep coming.</li>
               <li>At 0 the village is yours, with its fields and buildings. Your surviving attackers stay as its garrison, and loyalty starts at {LOYALTY_AFTER_CAPTURE}.</li>
             </ol>
             <Tip>The forecast shows the capture chance, including the loyalty the village recovers while you march.</Tip>
@@ -663,7 +753,7 @@ export const TOPIC_PAGES: WikiPage[] = [
                 <li>Oases are the diamonds on the map, coloured by the resource they boost. You can count their beasts without Scouts.</li>
                 <li>Wipe out the beasts with an assault; they leave spoils your army carries home.</li>
                 <li>A cleared oasis within {OASIS_RANGE} tiles can be claimed for +25% (some +50%) to one resource. A village holds one oasis at Main Building 5, two at 10, three at 15.</li>
-                <li>Unheld oases refill by {pct(BEAST_REGEN)} a day once left alone for {OASIS_QUIET_TURNS} days.</li>
+                <li>Unheld oases refill by {pct(BEAST_REGEN)} an hour once left alone for {OASIS_QUIET_HOURS} hours.</li>
               </ul>
             </Prose>
             <Table head={['Strength', 'Beasts']} rows={Object.entries(OASIS_TIERS).map(([tier, b]) => [tier, Object.entries(b).map(([u, n]) => `${n} ${UNITS[u as keyof typeof UNITS].plural}`).join(', ')])} />
@@ -688,9 +778,9 @@ export const TOPIC_PAGES: WikiPage[] = [
               <li>Each rival has an <b>attitude</b> towards you, shown on the Tribes screen. It drifts back to its nature's starting point over time.</li>
               <li><b>Grievances</b> lower it: a raid −{GRIEVANCE.raid}, an assault −{GRIEVANCE.assault}, a captured village −{GRIEVANCE.capture}.</li>
               <li><b>Tribute</b> raises it; how much depends on the tribe's <L to="nature:opportunist">nature</L>.</li>
-              <li>A <b>pact</b> lasts {PACT_TURNS} days: neither side attacks the other. A tribe only signs if it likes you enough. After a refusal, wait {PACT_COOLDOWN} days before asking the same tribe again.</li>
+              <li>A <b>pact</b> lasts {PACT_HOURS} game hours: neither side attacks the other. A tribe only signs if it likes you enough. After a refusal, wait {PACT_COOLDOWN} days before asking the same tribe again.</li>
               <li>Attacking a pact partner is a betrayal: −{BETRAYAL.victim} with them, −{BETRAYAL.others} with everyone else.</li>
-              <li>From day {COALITION_START}, every {COALITION_INTERVAL} days, tribes sign pacts against whoever pulls far ahead, you included.</li>
+              <li>From hour {COALITION_START}, every {COALITION_INTERVAL} hours, tribes sign pacts against whoever pulls far ahead, you included.</li>
             </ul>
           </Prose>
         ),

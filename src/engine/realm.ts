@@ -1,7 +1,7 @@
 import type { BuildingId } from '../data/buildings';
 import { CULTURES, type CultureDef } from '../data/cultures';
 import type { Resources } from '../data/resources';
-import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_TURNS, RELIC_IDS, RELICS_TO_WIN, type RelicId } from '../data/relics';
+import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_HOURS, RELIC_IDS, RELICS_TO_WIN, type RelicId } from '../data/relics';
 import { UNIT_IDS, UNITS, type TrainingBuilding, type UnitClass, type UnitId } from '../data/units';
 import type { BattleEffects } from './combat/modifiers';
 import { aliveTribes, ownerName, villagesOf } from './diplomacy';
@@ -28,7 +28,7 @@ export const buildingCostFactor = (state: GameState, owner: Owner, id: BuildingI
 /** Multiplier on construction time for this owner. */
 export const buildTimeFactor = (state: GameState, owner: Owner): number => cultureOf(state, owner)?.buildTime ?? 1;
 
-/** Extra tiles per turn for this owner's mounted units. */
+/** Extra tiles per game hour for this owner's mounted units. */
 export const mountedSpeedBonus = (state: GameState, owner: Owner): number => cultureOf(state, owner)?.mountedSpeed ?? 0;
 
 /** Strength of this owner's scouts in the scout clash. */
@@ -152,11 +152,11 @@ export function relicLeader(state: GameState): Owner | null {
   return null;
 }
 
-/** Turns left before the relic leader wins, or null. */
+/** Game hours left before the relic leader wins, or null. */
 export const relicCountdown = (state: GameState): number | null =>
-  state.relicRace ? Math.max(0, RELIC_HOLD_TURNS - (state.turn - state.relicRace.since)) : null;
+  state.relicRace ? Math.max(0, RELIC_HOLD_HOURS - (state.time - state.relicRace.since)) : null;
 
-/** Updates the relic race and checks both victories. Runs at the end of every turn. Mutates state. */
+/** Updates the relic race and checks both victories. Runs every game hour. Mutates state. */
 export function checkVictory(state: GameState, events: GameEvent[]): void {
   if (state.outcome || state.playOn) {
     // After a victory the player may keep playing: no more endings, but the race is still tracked.
@@ -165,23 +165,23 @@ export function checkVictory(state: GameState, events: GameEvent[]): void {
   }
   trackRelics(state, events);
   const race = state.relicRace;
-  if (race && state.turn - race.since >= RELIC_HOLD_TURNS) {
-    state.outcome = { kind: race.owner === 'player' ? 'relicWin' : 'relicLoss', turn: state.turn, by: race.owner };
+  if (race && state.time - race.since >= RELIC_HOLD_HOURS) {
+    state.outcome = { kind: race.owner === 'player' ? 'relicWin' : 'relicLoss', at: state.time, by: race.owner };
     events.push({
-      turn: state.turn,
+      at: state.time,
       kind: race.owner === 'player' ? 'conquest' : 'warning',
       text:
         race.owner === 'player'
-          ? `Your tribe has held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_TURNS} days. The land bows to you!`
-          : `${ownerName(state, race.owner)} held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_TURNS} days and rules the land.`,
+          ? `Your tribe has held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours. The land bows to you!`
+          : `${ownerName(state, race.owner)} held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours and rules the land.`,
     });
     return;
   }
   if (state.observer) return;
   const { mine, total } = peopleShare(state, 'player');
   if (mine >= DOMINION_MIN_POP && total > 0 && mine / total >= DOMINION_SHARE) {
-    state.outcome = { kind: 'dominion', turn: state.turn, by: 'player' };
-    events.push({ turn: state.turn, kind: 'conquest', text: `${Math.round(DOMINION_SHARE * 100)}% of all people in the land now live under your banner. Dominion is yours!` });
+    state.outcome = { kind: 'dominion', at: state.time, by: 'player' };
+    events.push({ at: state.time, kind: 'conquest', text: `${Math.round(DOMINION_SHARE * 100)}% of all people in the land now live under your banner. Dominion is yours!` });
   }
 }
 
@@ -190,18 +190,18 @@ function trackRelics(state: GameState, events: GameEvent[]): void {
   const was = state.relicRace?.owner ?? null;
   if (leader === was) return;
   if (leader) {
-    state.relicRace = { owner: leader, since: state.turn };
+    state.relicRace = { owner: leader, since: state.time };
     events.push({
-      turn: state.turn,
+      at: state.time,
       kind: leader === 'player' ? 'conquest' : 'warning',
       text:
         leader === 'player'
-          ? `You hold ${RELICS_TO_WIN} relics! Keep them for ${RELIC_HOLD_TURNS} days to win.`
-          : `${ownerName(state, leader)} holds ${RELICS_TO_WIN} relics! If they keep them for ${RELIC_HOLD_TURNS} days, they rule the land.`,
+          ? `You hold ${RELICS_TO_WIN} relics! Keep them for ${RELIC_HOLD_HOURS} hours to win.`
+          : `${ownerName(state, leader)} holds ${RELICS_TO_WIN} relics! If they keep them for ${RELIC_HOLD_HOURS} hours, they rule the land.`,
     });
   } else {
     state.relicRace = undefined;
-    events.push({ turn: state.turn, kind: 'info', text: `${ownerName(state, was!)} no longer holds ${RELICS_TO_WIN} relics. The race is open again.` });
+    events.push({ at: state.time, kind: 'info', text: `${ownerName(state, was!)} no longer holds ${RELICS_TO_WIN} relics. The race is open again.` });
   }
 }
 

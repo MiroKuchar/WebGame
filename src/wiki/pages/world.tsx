@@ -1,9 +1,9 @@
 import { CULTURE_IDS, CULTURES, type CultureId } from '../../data/cultures';
-import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_TURNS, RELIC_IDS, RELICS, RELICS_TO_WIN, SHRINE_GARRISON, SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_WALL, type RelicId } from '../../data/relics';
+import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN, SHRINE_GARRISON, SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_WALL, type RelicId } from '../../data/relics';
 import { DIFFICULTIES, DIFFICULTY_IDS, PERSONALITIES, PERSONALITY_IDS, type Difficulty, type Personality } from '../../data/tribes';
 import { describeUnits } from '../../engine/army';
 import {
-  HEAL_PER_TURN,
+  HEAL_PER_HOUR,
   MIN_HEALTH_TO_LEAD,
   POINTS_PER_LEVEL,
   START_POINTS,
@@ -82,7 +82,7 @@ function relicPage(id: RelicId): WikiPage {
             <Prose>
               <p>
                 Take the shrine with an <L to="topic:plan">assault</L> and <L to="unit:noble">Nobles</L>: the relic belongs to whoever holds the village. Unclaimed guardians grow {Math.round((SHRINE_GROWTH - 1) * 100)}% every {SHRINE_GROWTH_EVERY} days.
-                Hold {RELICS_TO_WIN} relics for {RELIC_HOLD_TURNS} days to <L to="topic:victory">win</L>.
+                Hold {RELICS_TO_WIN} relics for {RELIC_HOLD_HOURS} game hours to <L to="topic:victory">win</L>.
               </p>
             </Prose>
             <InYourGame
@@ -103,7 +103,7 @@ export const RELICS_TOPIC: WikiPage = {
   title: 'Relics and shrines',
   icon: 'relic',
   category: 'world',
-  summary: `Five relics in guarded shrines. Hold ${RELICS_TO_WIN} for ${RELIC_HOLD_TURNS} days to win.`,
+  summary: `Five relics in guarded shrines. Hold ${RELICS_TO_WIN} for ${RELIC_HOLD_HOURS} game hours to win.`,
   keywords: ['relic', 'shrine', 'endgame'],
   sections: [
     {
@@ -165,9 +165,9 @@ export const HERO_TOPIC: WikiPage = {
       body: () => (
         <Prose>
           <ul>
-            <li>Tick “leads” when sending an army. The Hero rides at {WARLORD_SPEED} tiles a day but moves with the army. At home the Hero helps defend.</li>
+            <li>Tick “leads” when sending an army. The Hero rides at {WARLORD_SPEED} tiles an hour but moves with the army. At home the Hero helps defend.</li>
             <li>Experience comes from enemies slain. Each level gives {POINTS_PER_LEVEL} stat points ({START_POINTS} to start).</li>
-            <li>Losses wound the Hero. Below {MIN_HEALTH_TO_LEAD} health the Hero can't lead; at home the Hero heals {HEAL_PER_TURN} a day. If the army falls, the Hero escapes home.</li>
+            <li>Losses wound the Hero. Below {MIN_HEALTH_TO_LEAD} health the Hero can't lead; at home the Hero heals {HEAL_PER_HOUR} an hour. If the army falls, the Hero escapes home.</li>
             <li>
               A new talent at levels {TALENT_LEVELS.join(', ')}:{' '}
               {TALENT_IDS.map((t, i) => <span key={t}>{i > 0 && ', '}<L to={`talent:${t}`}>{TALENTS[t].name}</L></span>)}.
@@ -248,7 +248,7 @@ function difficultyPage(id: Difficulty): WikiPage {
               items={[
                 ['Rival tribes', d.rivals],
                 ['Their production', pct(d.production)],
-                ['Peace', `they leave you alone for the first ${d.peaceTurns} days`],
+                ['Peace', `they leave you alone for the first ${d.peaceHours} game hours`],
                 ['Rival capitals', `start with fields at level ${d.startFields}`],
                 ['Relic campaigns', `rivals march on shrines from day ${d.relicStart}`],
               ]}
@@ -298,7 +298,7 @@ export const VICTORY_TOPIC: WikiPage = {
       body: () => (
         <Prose>
           <ul>
-            <li><b>Relic victory:</b> hold {RELICS_TO_WIN} <L to="topic:relics">relics</L> for {RELIC_HOLD_TURNS} days without a break. A countdown shows in the top bar.</li>
+            <li><b>Relic victory:</b> hold {RELICS_TO_WIN} <L to="topic:relics">relics</L> for {RELIC_HOLD_HOURS} game hours without a break. A countdown shows in the top bar.</li>
             <li><b>Dominion:</b> {pct(DOMINION_SHARE)} of all people in the land live in your villages (at least {DOMINION_MIN_POP}).</li>
             <li><b>Defeat:</b> you lose your last village, or a rival completes a relic victory first.</li>
             <li>After a victory you can keep playing. In <L to="topic:saves">Ironman</L>, defeat erases the save.</li>

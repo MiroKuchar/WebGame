@@ -1,6 +1,7 @@
+import { hoursText, whenText } from '../../engine/calendar';
 import { useState } from 'react';
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type Resources } from '../../data/resources';
-import { attitudeLabel, DIFFICULTIES, PACT_TURNS, PERSONALITIES } from '../../data/tribes';
+import { attitudeLabel, DIFFICULTIES, PACT_HOURS, PERSONALITIES } from '../../data/tribes';
 import {
   attitude,
   checkTribute,
@@ -16,7 +17,7 @@ import {
 import type { GameState, Owner, Tribe, TribeId, Village } from '../../engine/types';
 import { distance, isExplored } from '../../engine/world';
 import { CULTURES } from '../../data/cultures';
-import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_TURNS, RELIC_IDS, RELICS, RELICS_TO_WIN } from '../../data/relics';
+import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN } from '../../data/relics';
 import { peopleShare, relicCountdown, relicHolder, relicsOf } from '../../engine/realm';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Modal } from '../components/Modal';
@@ -32,7 +33,7 @@ type SortKey = 'rank' | 'near';
 export function TribesView({ village }: { village: Village }) {
   const game = useGameState();
   const leader = dominantOwner(game);
-  const peaceUntil = DIFFICULTIES[game.difficulty].peaceTurns;
+  const peaceUntil = DIFFICULTIES[game.difficulty].peaceHours;
   const [sort, setSort] = useState<SortKey>('rank');
   const [selected, setSelected] = useState<TribeId | null>(null);
   const ranks = rankings(game);
@@ -110,7 +111,7 @@ export function TribesView({ village }: { village: Village }) {
         </div>
         <Pager {...paged} />
         <p className="muted small">
-          {game.turn < peaceUntil ? `The clans are busy settling in: they leave you alone until day ${peaceUntil}.` : 'The clans now raid whoever they dislike and can beat.'} A
+          {game.time < peaceUntil ? `The clans are busy settling in: they leave you alone until ${whenText(peaceUntil)}.` : 'The clans now raid whoever they dislike and can beat.'} A
           clan far ahead of the rest makes the others band together against it.
         </p>
       </section>
@@ -137,7 +138,7 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
         <h2>
           <span className="dot" style={{ background: tribe.color }} /> {tribe.name}
         </h2>
-        <p className="muted">Gone since day {tribe.fallen}: their last village fell.</p>
+        <p className="muted">Gone since {whenText(tribe.fallen)}: their last village fell.</p>
       </section>
     );
   }
@@ -164,7 +165,7 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
 
       <div className="relation">
         {pact ? (
-          <span className="rel ok"><Icon name="loyalty" /> Pact until day {pact.until}</span>
+          <span className="rel ok"><Icon name="loyalty" /> Pact until {whenText(pact.until)}</span>
         ) : (
           <span className={feeling < -15 ? 'rel warn' : 'rel'}>{attitudeLabel(feeling)}</span>
         )}
@@ -208,7 +209,7 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
           </button>
         ) : (
           <button className="primary" disabled={!answer.ok} title={answer.ok ? `${tribe.chieftain} would accept.` : answer.reason} onClick={() => dispatch({ type: 'proposePact', tribeId: tribe.id })}>
-            Offer a pact ({PACT_TURNS} days)
+            Offer a pact ({PACT_HOURS} game hours)
           </button>
         )}
         <button onClick={() => setTributeOpen(true)}>Send tribute…</button>
@@ -281,12 +282,12 @@ function VictoryPanel({ game }: { game: GameState }) {
       {racer ? (
         <p className={racer === 'player' ? 'banner win' : 'banner loss'}>
           {racer === 'player'
-            ? `You hold ${RELICS_TO_WIN} relics! Keep them ${left} more days to win.`
-            : `${ownerName(game, racer)} holds ${RELICS_TO_WIN} relics and wins in ${left} days unless someone takes one away. The other tribes turn on them: join in.`}
+            ? `You hold ${RELICS_TO_WIN} relics! Keep them ${hoursText(left ?? 0)} more to win.`
+            : `${ownerName(game, racer)} holds ${RELICS_TO_WIN} relics and wins in ${hoursText(left ?? 0)} unless someone takes one away. The other tribes turn on them: join in.`}
         </p>
       ) : (
         <p className="muted small">
-          Hold {RELICS_TO_WIN} of the 5 relics for {RELIC_HOLD_TURNS} days in a row to win. A relic belongs to whoever owns its shrine: take shrines with Nobles,
+          Hold {RELICS_TO_WIN} of the 5 relics for {RELIC_HOLD_HOURS} game hours in a row to win. A relic belongs to whoever owns its shrine: take shrines with Nobles,
           like any village. You hold {held}.
         </p>
       )}

@@ -3,14 +3,14 @@ import { BUILDING_IDS, BUILDINGS, EXCHANGE_RATE, MERCHANT_CAPACITY, merchantsFor
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type ResourceKey, type Resources } from '../../data/resources';
 import { TRAINING_BUILDINGS, UNIT_IDS, UNITS, type TrainingBuilding, type UnitId } from '../../data/units';
 import { DOCTRINE_IDS, DOCTRINES } from '../../data/tactics';
-import { checkTrain, totalExpansionSlots, totalUnits, trainingTurnsLeft, unitsUpkeep, usedExpansionSlots } from '../../engine/army';
+import { checkTrain, totalExpansionSlots, totalUnits, trainingHoursLeft, unitsUpkeep, usedExpansionSlots } from '../../engine/army';
 import { checkExchange, checkSendResources, exchangeLeft, exchangeReturn, merchantsAvailable, merchantsNeeded } from '../../engine/market';
 import { oasesHeldBy, oasisSlots } from '../../engine/oasis';
-import { trainingSpeed, unitCost } from '../../engine/realm';
+import { unitCost } from '../../engine/realm';
 import { guardBonus, warlordAt } from '../../engine/warlord';
 import { describeStrength } from '../../engine/barbarians';
 import { ownerName } from '../../engine/diplomacy';
-import { builders, checkUpgrade, currentLevel, isBuilding, pendingLevel, targetName } from '../../engine/construction';
+import { builders, checkUpgrade, currentLevel, pendingLevel, targetName } from '../../engine/construction';
 import type { ConstructionTarget, GameState, Village } from '../../engine/types';
 import type { BuildingId } from '../../data/buildings';
 import { netProduction, playerVillages, popPerLevel, population, storageCaps } from '../../engine/village';
@@ -26,7 +26,8 @@ import { useFit, usePaged } from '../hooks/useFit';
 import { movementIcon, movementLabel } from '../format';
 import { Medallion, UnitStats } from '../kit/Kit';
 import { Icon } from '../icons/Icon';
-import { Eta } from '../components/Eta';
+import { Eta, RealDuration } from '../components/Eta';
+import { clockOf, dayOf, whenText } from '../../engine/calendar';
 import { checkResearch, RESEARCHABLE, researchLevel, researchOf, smithyLevel } from '../../engine/research';
 import { RESEARCH_MAX, RESEARCH_STEP, researchCap, researchFactor } from '../../data/research';
 
@@ -233,7 +234,7 @@ function Details({ game, village, target }: { game: GameState; village: Village;
         <div className="upgrade-box">
           <Cost cost={check.cost} have={village.resources} />
           <span className="muted small">
-            <Icon name="hourglass" /> <Eta days={check.turns} /> · <Icon name="population" /> +{popPerLevel(target)}
+            <Icon name="hourglass" /> <RealDuration hours={check.hours} /> · <Icon name="population" /> +{popPerLevel(target)}
           </span>
           <button className="primary" disabled={!check.ok} onClick={upgrade}>
             {level === 0 && check.toLevel === 1 ? 'Build' : `Upgrade to ${check.toLevel}`}
@@ -250,7 +251,7 @@ function TrainPanel({ game, village, building }: { game: GameState; village: Vil
   const [counts, setCounts] = useState<Partial<Record<UnitId, number>>>({});
   const units = UNIT_IDS.filter((id) => UNITS[id].building === building && !UNITS[id].wild);
   const queue = village.training[building];
-  const turnsLeft = trainingTurnsLeft(village, building, trainingSpeed(game, 'player', building));
+  const doneAt = village.settledAt + trainingHoursLeft(game, village, building);
   const built = village.buildings[building] > 0;
 
   return (
@@ -264,7 +265,7 @@ function TrainPanel({ game, village, building }: { game: GameState; village: Vil
         )}
         {queue.length > 0 && (
           <span className="muted small">
-            {queue.reduce((s, t) => s + t.remaining, 0)} in training · <Eta days={turnsLeft} />
+            {queue.reduce((s, t) => s + t.remaining, 0)} in training · <Eta at={doneAt} />
           </span>
         )}
       </div>
@@ -340,7 +341,7 @@ function ResearchPanel({ game, village }: { game: GameState; village: Village })
           <span>
             <b>{UNITS[job.unit].plural}</b> → level {job.toLevel}
           </span>
-          <Eta days={job.daysLeft} total={job.totalDays} />
+          <Eta at={job.finishAt} total={job.totalHours} />
           <button className="ghost small-btn" onClick={() => dispatch({ type: 'cancelResearch' })} title="Cancel and get everything back">
             Cancel
           </button>
@@ -364,7 +365,7 @@ function ResearchPanel({ game, village }: { game: GameState; village: Village })
                   ))}
                 </span>
               </span>
-              <span className="muted small">{maxed ? 'Fully researched' : `+${Math.round((researchFactor(level + 1) - 1) * 100)}% · ${check.days} days`}</span>
+              <span className="muted small">{maxed ? 'Fully researched' : `+${Math.round((researchFactor(level + 1) - 1) * 100)}% · `}{!maxed && <RealDuration hours={check.hours} />}</span>
               {!maxed && (
                 <span className="train-ctrl">
                   <Cost cost={check.cost} have={village.resources} />
@@ -464,7 +465,7 @@ function MarketPanel({ game, village }: { game: GameState; village: Village }) {
           </div>
           <div className="row-between">
             <span className="muted small">
-              {merchantsNeeded(goods)} merchant{merchantsNeeded(goods) === 1 ? '' : 's'} · {sendCheck?.travel ?? '?'} day(s) · what does not fit comes back
+              {merchantsNeeded(goods)} merchant{merchantsNeeded(goods) === 1 ? '' : 's'} · {sendCheck ? <RealDuration hours={sendCheck.travel} /> : '?'} on the road · what does not fit comes back
             </span>
             <button
               className="primary small-btn"
@@ -500,7 +501,7 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
           {incoming.slice(0, 3).map((m) => (
             <p key={m.id}>
               <Icon name="warning" /> {attackerLabel(game, m.homeId)} <strong>{game.villages[m.homeId]?.name}</strong>:{' '}
-              {describeStrength(totalUnits(m.troops), village.buildings.watchtower)}, strikes in <Eta days={m.arriveTurn - game.turn} />.
+              {describeStrength(totalUnits(m.troops), village.buildings.watchtower)}, strikes in <Eta at={m.arriveAt} />.
             </p>
           ))}
           {incoming.length > 3 && <p className="small">…and {incoming.length - 3} more.</p>}
@@ -562,7 +563,7 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
               <Icon name={movementIcon(m)} /> {movementLabel(m)} {game.villages[m.kind === 'return' ? m.fromId : m.toId]?.name}
             </span>
             {m.merchants ? <span className="muted">{m.merchants} <Icon name="trade" /></span> : <UnitList units={m.troops} />}
-            <Eta days={m.arriveTurn - game.turn} total={m.arriveTurn - m.departTurn} />
+            <Eta at={m.arriveAt} total={m.arriveAt - m.departAt} />
           </li>
         ))}
       </ul>
@@ -586,10 +587,10 @@ function QueuePanel({ game, village }: { game: GameState; village: Village }) {
             <span>
               {targetName(village, q.target)} → {q.toLevel}
             </span>
-            {isBuilding(village, i) ? <Eta days={q.turnsLeft} total={q.totalTurns} /> : <span className="muted">waiting</span>}
+            {q.finishAt !== undefined ? <Eta at={q.finishAt} total={q.totalHours} /> : <span className="muted" title="Waiting for a free builder">waiting · <RealDuration hours={q.totalHours} /></span>}
             <button
               className="ghost danger"
-              title={isBuilding(village, i) ? 'Cancel (75% back)' : 'Cancel (all back)'}
+              title={q.finishAt !== undefined ? 'Cancel (75% back)' : 'Cancel (all back)'}
               onClick={() => dispatch({ type: 'cancelQueueItem', villageId: village.id, index: i })}
             >
               <Icon name="close" />
@@ -605,7 +606,7 @@ function QueuePanel({ game, village }: { game: GameState; village: Village }) {
             <span>
               <Icon name={UNITS[t.unitId].icon} /> {t.remaining} {UNITS[t.unitId].name}
             </span>
-            {i === 0 ? <Eta days={trainingTurnsLeft(village, b, trainingSpeed(game, 'player', b))} /> : <span className="muted">waiting</span>}
+            {i === 0 ? <Eta at={village.settledAt + trainingHoursLeft(game, village, b)} /> : <span className="muted">waiting</span>}
             <button
               className="ghost danger"
               title="Cancel (untrained units are refunded)"
@@ -631,7 +632,7 @@ function EventLog({ villageId }: { villageId: string }) {
       <ul ref={ref}>
         {paged.items.map((e, i) => (
           <li key={i} className={`log-${e.kind}`} title={e.text}>
-            <span className="log-turn">{e.turn}</span>
+            <span className="log-turn" title={whenText(e.at)}>{dayOf(e.at)}·{clockOf(e.at)}</span>
             <span className="log-text">{e.text}</span>
             {e.reportId && (
               <button className="link-btn" onClick={() => openReport(e.reportId!)}>

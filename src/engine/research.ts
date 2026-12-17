@@ -1,5 +1,6 @@
+import { factorOf } from '../data/speed';
 import { BUILDINGS } from '../data/buildings';
-import { RESEARCH_MAX, researchCap, researchCost, researchDays, researchFactor } from '../data/research';
+import { RESEARCH_MAX, researchCap, researchCost, researchHours, researchFactor } from '../data/research';
 import { mapResources, RESOURCE_KEYS, type Resources } from '../data/resources';
 import { FIGHTER_IDS, UNITS, type UnitId } from '../data/units';
 import { villagesOf } from './diplomacy';
@@ -23,7 +24,7 @@ export const smithyLevel = (state: GameState, owner: Owner): number => Math.max(
 /** Units the Smithy can research. */
 export const RESEARCHABLE: readonly UnitId[] = FIGHTER_IDS;
 
-export type ResearchCheck = { cost: Resources; toLevel: number; days: number } & ({ ok: true } | { ok: false; reason: string });
+export type ResearchCheck = { cost: Resources; toLevel: number; /** Game hours at this world's building speed. */ hours: number } & ({ ok: true } | { ok: false; reason: string });
 
 export function checkResearch(state: GameState, villageId: VillageId, unit: UnitId): ResearchCheck {
   const v = state.villages[villageId];
@@ -31,7 +32,7 @@ export function checkResearch(state: GameState, villageId: VillageId, unit: Unit
   const toLevel = researchLevel(state, owner, unit) + 1;
   const smithy = smithyLevel(state, owner);
   const capped = Math.min(toLevel, RESEARCH_MAX);
-  const base = { cost: researchCost(unit, capped), toLevel, days: researchDays(capped, smithy) };
+  const base = { cost: researchCost(unit, capped), toLevel, hours: researchHours(capped, smithy) / factorOf(state.speed, 'build') };
   const fail = (reason: string): ResearchCheck => ({ ok: false, reason, ...base });
   if (!v || v.owner === 'barbarian') return fail('Unknown village');
   if (!RESEARCHABLE.includes(unit)) return fail(`${UNITS[unit].plural} cannot be researched`);
@@ -52,7 +53,7 @@ export function startResearch(state: GameState, villageId: VillageId, unit: Unit
   const c = checkResearch(state, villageId, unit);
   v.resources = mapResources(v.resources, (have, k) => have - c.cost[k]);
   const r = (state.research[v.owner] ??= { levels: {} });
-  r.job = { unit, toLevel: c.toLevel, daysLeft: c.days, totalDays: c.days, villageId, cost: c.cost };
+  r.job = { unit, toLevel: c.toLevel, finishAt: state.time + c.hours, totalHours: c.hours, villageId, cost: c.cost };
 }
 
 /** Cancels the research under way and refunds it in full (up to storage). Mutates the state. */
@@ -69,18 +70,20 @@ export function cancelResearch(state: GameState, owner: Owner): boolean {
   return true;
 }
 
-/** One day of research for every tribe. Mutates the state. */
-export function advanceResearch(state: GameState, events: GameEvent[]): void {
+/** The game hour the next research finishes, or Infinity. */
+export const nextResearchAt = (state: GameState): number =>
+  Object.values(state.research).reduce((t, r) => (r?.job && r.job.finishAt < t ? r.job.finishAt : t), Infinity);
+
+/** Completes every research finished by now. Mutates the state. */
+export function completeResearch(state: GameState, events: GameEvent[]): void {
   for (const [owner, r] of Object.entries(state.research) as [Owner, ResearchState][]) {
-    if (!r.job) continue;
-    r.job.daysLeft -= 1;
-    if (r.job.daysLeft > 0) continue;
+    if (!r.job || r.job.finishAt > state.time + 1e-9) continue;
     const { unit, toLevel } = r.job;
     r.levels[unit] = toLevel;
     r.job = undefined;
     if (owner === 'player') {
       state.stats.totals.researched += 1;
-      events.push({ turn: state.turn, kind: 'research', text: `The smiths finished their work: ${UNITS[unit].plural} are now at research level ${toLevel} (+${Math.round((researchFactor(toLevel) - 1) * 100)}% attack and defense).` });
+      events.push({ at: state.time, kind: 'research', text: `The smiths finished their work: ${UNITS[unit].plural} are now at research level ${toLevel} (+${Math.round((researchFactor(toLevel) - 1) * 100)}% attack and defense).` });
     }
   }
 }

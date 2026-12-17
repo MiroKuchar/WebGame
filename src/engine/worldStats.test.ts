@@ -1,16 +1,17 @@
+import { nextHour } from './testing';
 import { describe, expect, it } from 'vitest';
 import { STAT_EVERY, MAX_HISTORY } from './chronicle';
 import { villagesOf } from './diplomacy';
 import { applyAction } from './actions';
 import { newGame } from './newGame';
-import { MAX_REPORTS } from './turn';
-import { resolveTurn } from './turn';
+import { MAX_REPORTS } from './time';
+import { advance } from './time';
 import type { BattleReport, GameState } from './types';
 import { knownVillage } from './villageFacts';
 import { stockDays, zeroTotals } from './worldStats';
 
 const run = (s: GameState, days: number) => {
-  for (let d = 0; d < days; d++) resolveTurn(s);
+  for (let d = 0; d < days; d++) advance(s, Math.floor(s.time + 1e-6) + 1);
   return s;
 };
 
@@ -34,7 +35,7 @@ describe('world reports and tallies (observer)', () => {
     // Every attack won is a defense lost on the other side.
     expect(t.won).toBe(t.lost);
     // While no report has been dropped yet, the counts match the reports exactly.
-    if (battles[0].turn <= 1 || s.reports.length < 600) {
+    if (battles[0].at <= 1 || s.reports.length < 600) {
       expect(t.won).toBe(battles.filter((r) => r.attackerWon).length);
       expect(t.loot).toBe(battles.reduce((n, r) => n + r.loot.timber + r.loot.clay + r.loot.ore + r.loot.grain, 0));
     }
@@ -43,7 +44,7 @@ describe('world reports and tallies (observer)', () => {
   it('records history every few days for each living clan and the land', () => {
     const hist = s.clanHistory!.t0!;
     expect(hist.length).toBe(Math.floor(150 / STAT_EVERY));
-    expect(hist.every((p, i) => p.turn === (i + 1) * STAT_EVERY)).toBe(true);
+    expect(hist.every((p, i) => p.at === (i + 1) * STAT_EVERY)).toBe(true);
     expect(s.worldHistory!.length).toBe(hist.length);
     const last = s.worldHistory![s.worldHistory!.length - 1];
     const clans = s.tribeOrder.filter((id) => s.tribes[id].fallen === undefined).map((id) => s.clanHistory![id]!.at(-1)!);
@@ -94,9 +95,9 @@ describe('what a viewer knows about a village', () => {
   it('shows what scouts saw, with the day', () => {
     const t = structuredClone(s);
     t.intel[theirs.id] = {
-      troops: { turn: 3, min: theirs.troops, max: theirs.troops },
-      wall: { turn: 3, level: 2 },
-      buildings: { turn: 3, levels: { hall: 4 } },
+      troops: { at: 3, min: theirs.troops, max: theirs.troops },
+      wall: { at: 3, level: 2 },
+      buildings: { at: 3, levels: { hall: 4 } },
       traits: [],
       traitsComplete: false,
     };
@@ -118,7 +119,7 @@ describe('shared reports between states', () => {
   it('never changes the previous state when a report is read or a day passes', () => {
     const s = run(newGame(8, 'hard', 'norse', { observer: true }), 40);
     const before = JSON.stringify(s);
-    const a = applyAction(s, { type: 'endTurn' });
+    const a = applyAction(s, nextHour(s));
     const b = applyAction(s, { type: 'markAllReportsRead' });
     expect(a.ok && b.ok).toBe(true);
     expect(JSON.stringify(s)).toBe(before);

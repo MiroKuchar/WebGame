@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
-import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
+import { RESOURCE_INFO, RESOURCE_KEYS, type ResourceKey } from '../../data/resources';
+import { hoursText } from '../../engine/calendar';
+import { useLiveStock } from '../live';
 import type { Village } from '../../engine/types';
 import { talentsPending } from '../../engine/warlord';
 import { relicCountdown, relicsOf } from '../../engine/realm';
@@ -45,7 +47,7 @@ function VillageSwitcher({ village }: { village: Village }) {
         ✎
       </button>
       {village.loyalty < 100 && (
-        <span className="loyalty" title="Loyalty recovers each day. At 0 the village would change hands.">
+        <span className="loyalty" title="Loyalty recovers every game hour. At 0 the village would change hands.">
           <Icon name="loyalty" /> {village.loyalty}
         </span>
       )}
@@ -108,28 +110,9 @@ export function TopBar({ village }: { village: Village }) {
         ))}
       </nav>
       <div className="resources">
-        {RESOURCE_KEYS.map((k) => {
-          const full = village.resources[k] >= caps[k];
-          return (
-            <div
-              key={k}
-              className="res"
-              title={`${RESOURCE_INFO[k].name}: ${village.resources[k]} of ${caps[k]} stored, ${net[k] >= 0 ? '+' : ''}${net[k]} per day`}
-            >
-              <span className="res-icon"><Icon name={RESOURCE_INFO[k].icon} /></span>
-              <span className="res-text">
-                <span className={full ? 'res-amount full' : 'res-amount'}>{village.resources[k]}</span>
-                <span className={net[k] < 0 ? 'res-net neg' : 'res-net'}>
-                  {net[k] >= 0 ? '+' : ''}
-                  {net[k]}
-                </span>
-                <span className="res-fill">
-                  <span style={{ width: `${Math.min(100, (100 * village.resources[k]) / Math.max(1, caps[k]))}%` }} />
-                </span>
-              </span>
-            </div>
-          );
-        })}
+        {RESOURCE_KEYS.map((k) => (
+          <LiveResource key={k} village={village} k={k} net={net[k]} cap={caps[k]} />
+        ))}
       </div>
       <RelicBadge />
       <button className="ghost wiki-button" onClick={() => openWiki()} title="Wiki: how everything works (H)" aria-label="Open the wiki">
@@ -142,6 +125,32 @@ export function TopBar({ village }: { village: Village }) {
       )}
       <ClockControls />
     </header>
+  );
+}
+
+/** One resource, counting up live between engine syncs. The tooltip says when the store is full (or empty). */
+function LiveResource({ village, k, net, cap }: { village: Village; k: ResourceKey; net: number; cap: number }) {
+  const amount = useLiveStock(village, k);
+  const full = amount >= cap;
+  const rate = Math.round(net);
+  const hoursTo = net > 0 ? (cap - amount) / net : net < 0 ? amount / -net : Infinity;
+  const when = full ? 'The store is full: more is lost' : !Number.isFinite(hoursTo) ? 'Steady' : `${net > 0 ? 'Full' : 'Empty'} in ${hoursText(hoursTo)} of game time`;
+  return (
+    <div className="res" title={`${RESOURCE_INFO[k].name}: ${amount} of ${cap} stored, ${rate >= 0 ? '+' : ''}${rate} per game hour. ${when}.`}>
+      <span className="res-icon">
+        <Icon name={RESOURCE_INFO[k].icon} />
+      </span>
+      <span className="res-text">
+        <span className={full ? 'res-amount full' : 'res-amount'}>{amount}</span>
+        <span className={rate < 0 ? 'res-net neg' : 'res-net'}>
+          {rate >= 0 ? '+' : ''}
+          {rate}/h
+        </span>
+        <span className="res-fill">
+          <span style={{ width: `${Math.min(100, (100 * amount) / Math.max(1, cap))}%` }} />
+        </span>
+      </span>
+    </div>
   );
 }
 
@@ -158,9 +167,9 @@ function RelicBadge() {
     <button
       className={racer ? (me ? 'relic-badge good' : 'relic-badge bad') : 'relic-badge'}
       onClick={() => setView('tribes')}
-      title={racer ? `${me ? 'You hold' : `${ownerName(game, racer)} holds`} 3 relics: ${left} days until ${me ? 'your' : 'their'} victory` : `You hold ${mine} relic${mine > 1 ? 's' : ''}`}
+      title={racer ? `${me ? 'You hold' : `${ownerName(game, racer)} holds`} 3 relics: ${hoursText(left ?? 0)} until ${me ? 'your' : 'their'} victory` : `You hold ${mine} relic${mine > 1 ? 's' : ''}`}
     >
-      <Icon name="relic" /> {mine}/5{racer && <span> · {me ? 'victory' : ownerName(game, racer)} in {left}d</span>}
+      <Icon name="relic" /> {mine}/5{racer && <span> · {me ? 'victory' : ownerName(game, racer)} in {Math.ceil(left ?? 0)}h</span>}
     </button>
   );
 }

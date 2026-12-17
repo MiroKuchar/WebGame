@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DIFFICULTIES } from '../data/tribes';
 import { villagesOf } from './diplomacy';
 import { newGame } from './newGame';
-import { resolveTurn } from './turn';
+import { advance } from './time';
 import { worldNews } from './news';
 
 describe('observer mode', () => {
@@ -19,8 +19,8 @@ describe('observer mode', () => {
 
   it('runs without a player: no defeat, no chronicle, the clans play on', () => {
     const s = newGame(5, 'hard', 'norse', { observer: true });
-    for (let d = 0; d < 90; d++) resolveTurn(s);
-    expect(s.turn).toBe(91);
+    for (let d = 0; d < 90; d++) advance(s, Math.floor(s.time + 1e-6) + 1);
+    expect(s.time).toBe(90);
     expect(s.outcome).toBeUndefined();
     expect(s.stats.history).toHaveLength(0);
     // The clans have grown and fought.
@@ -58,7 +58,7 @@ describe('world news', () => {
     let count = 0;
     for (let d = 0; d < 120; d++) {
       const prev = structuredClone(s);
-      resolveTurn(s);
+      advance(s, Math.floor(s.time + 1e-6) + 1);
       count += worldNews(prev, s).length;
     }
     expect(count).toBeGreaterThan(0);

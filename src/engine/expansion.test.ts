@@ -1,18 +1,18 @@
 import { FIELD_PRODUCTION } from '../data/fields';
 import { describe, expect, it } from 'vitest';
-import { EXCHANGE_RATE, MERCHANT_SPEED } from '../data/buildings';
+import { EXCHANGE_RATE } from '../data/buildings';
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
 import { freeExpansionSlots, ownedTroops } from './army';
 import { predictBattle } from './combat/predict';
-import { LOYALTY_REGEN, morale, UNREST_TURNS } from './conquest';
+import { LOYALTY_REGEN, morale, UNREST_HOURS } from './conquest';
 import { estimateLoyalty } from './intel';
 import { newGame } from './newGame';
-import { withoutRivals } from './testing';
+import { withoutRivals, nextHour, setTime } from './testing';
 import type { BattleReport, GameAction, GameState, Village } from './types';
 import { playerVillages, storageCaps } from './village';
-import { distance, isExplored, travelTurns } from './world';
+import { distance, isExplored, travelHours } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -21,7 +21,7 @@ const run = (state: GameState, action: GameAction): GameState => {
   return r.state;
 };
 const endTurns = (s: GameState, n: number) => {
-  for (let i = 0; i < n; i++) s = run(s, { type: 'endTurn' });
+  for (let i = 0; i < n; i++) s = run(s, nextHour(s));
   return s;
 };
 
@@ -39,7 +39,9 @@ const nearestCamp = (s: GameState): Village =>
     .map((id) => s.villages[id])
     .filter((v) => v.owner === 'barbarian' && !v.oasis && !v.relic && isExplored(s.world, v.x, v.y))
     .sort((a, b) => distance(a, s.villages.v1) - distance(b, s.villages.v1))[0];
-const travelOf = (s: GameState, to: Village, speed: number) => travelTurns(distance(s.villages.v1, to), speed);
+const travelOf = (s: GameState, to: Village, speed: number) => travelHours(distance(s.villages.v1, to), speed);
+/** Moves the clock to the moment the next movement arrives. */
+const untilArrival = (s: GameState) => run(s, { type: 'advance', to: Math.min(...s.movements.map((m) => m.arriveAt)) });
 
 /** Gives the player a second village by flipping the nearest camp. */
 function withSecondVillage(s: GameState): Village {
@@ -80,10 +82,10 @@ describe('conquest', () => {
     expect(r.loyalty!.after).toBeLessThanOrEqual(80);
     expect(r.loyalty!.after).toBeGreaterThanOrEqual(65);
     expect(r.captured).toBe(false);
-    // Unrest: no recovery for UNREST_TURNS turns (counting the turn of the battle), then 3 a turn.
+    // Unrest: no recovery for UNREST_HOURS turns (counting the turn of the battle), then 3 a turn.
     expect(s.villages[camp.id].loyalty).toBe(r.loyalty!.after);
-    expect(estimateLoyalty(s, camp.id, UNREST_TURNS - 1)).toBe(r.loyalty!.after);
-    s = endTurns(s, UNREST_TURNS - 1);
+    expect(estimateLoyalty(s, camp.id, UNREST_HOURS - 1)).toBe(r.loyalty!.after);
+    s = endTurns(s, UNREST_HOURS - 1);
     expect(s.villages[camp.id].loyalty).toBe(r.loyalty!.after);
     s = endTurns(s, 2);
     expect(s.villages[camp.id].loyalty).toBe(Math.min(100, r.loyalty!.after + 2 * LOYALTY_REGEN));
@@ -150,28 +152,31 @@ describe('several villages', () => {
     s = run(s, { type: 'sendResources', fromId: 'v1', toId: second.id, resources: goods });
     expect(s.villages.v1.resources.timber).toBe(12000 - 600);
     expect(applyAction(s, { type: 'sendResources', fromId: 'v1', toId: second.id, resources: { ...goods, timber: 1000 } }).ok).toBe(false);
-    const travel = travelTurns(distance(s.villages.v1, second), MERCHANT_SPEED);
-    s = endTurns(s, travel);
+    s = untilArrival(s);
     expect(s.villages[second.id].resources.timber).toBeGreaterThanOrEqual(600);
     expect(s.movements.some((m) => m.merchants && m.kind === 'return')).toBe(true);
-    s = endTurns(s, travel);
+    s = untilArrival(s);
     expect(s.movements).toHaveLength(0);
   });
 
   it('goods that do not fit come back with the merchants', () => {
     let s = richGame();
-    s.turn = 31; // summer: no seasonal change to wood
+    setTime(s, 31); // summer: no seasonal change to wood
     const second = withSecondVillage(s);
     const cap = storageCaps(second).timber;
     second.resources = { timber: cap - 100, clay: 0, ore: 0, grain: 0 };
     s = run(s, { type: 'sendResources', fromId: 'v1', toId: second.id, resources: { timber: 500, clay: 0, ore: 0, grain: 0 } });
     const after = s.villages.v1.resources.timber;
     Object.assign(s.villages.v1.fields, { timber: 0, clay: 0, ore: 0, grain: 20 });
-    const travel = travelTurns(distance(s.villages.v1, second), MERCHANT_SPEED);
-    s = endTurns(s, travel);
+    const start = s.time;
+    s = untilArrival(s);
     expect(s.villages[second.id].resources.timber).toBe(cap);
-    s = endTurns(s, travel);
-    expect(s.villages.v1.resources.timber).toBe(after + 400 + FIELD_PRODUCTION[0] * 2 * travel);
+    // About 400 did not fit (a little less room by now: the second village makes wood too).
+    const back = s.movements.find((m) => m.merchants && m.kind === 'return')!.loot.timber;
+    expect(back).toBeGreaterThan(390);
+    expect(back).toBeLessThanOrEqual(400 + 1e-9 + FIELD_PRODUCTION[0]);
+    s = untilArrival(s);
+    expect(s.villages.v1.resources.timber).toBeCloseTo(after + back + FIELD_PRODUCTION[0] * (s.time - start), 6);
   });
 
   it('traders swap resources at a loss, up to a limit per turn', () => {
@@ -192,7 +197,7 @@ describe('captured camps', () => {
     camp.loyalty = 10;
     s.movements.push({
       id: 'mWP', kind: 'raid', plan: defaultPlan('raid'), homeId: camp.id, fromId: camp.id, toId: 'v1',
-      troops: units({ axe: 3 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 50,
+      troops: units({ axe: 3 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 1, arriveAt: 50,
     });
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ noble: 1, lightCav: 40 }), mission: 'assault' });
     s = endTurns(s, travelOf(s, camp, UNITS.noble.speed));
@@ -205,21 +210,25 @@ describe('loyalty estimate', () => {
   it('projects recovery until the army arrives', async () => {
     const { estimateLoyalty } = await import('./intel');
     const s = newGame(8);
-    s.intel.b1 = { traits: [], traitsComplete: false, loyalty: { turn: s.turn - 2, value: 30 } };
+    setTime(s, 10);
+    s.intel.b1 = { traits: [], traitsComplete: false, loyalty: { at: 8, value: 30 } };
     expect(estimateLoyalty(s, 'b1')).toBe(30 + 2 * LOYALTY_REGEN);
     expect(estimateLoyalty(s, 'b1', 3)).toBe(30 + 4 * LOYALTY_REGEN);
     expect(estimateLoyalty(s, 'b2')).toBe(100);
   });
 
-  it('matches what a Noble really meets on arrival', () => {
+  it('matches what a Noble really meets on arrival', async () => {
     let s = richGame({ noble: 1, lightCav: 40 });
     const camp = nearestCamp(s);
     camp.loyalty = 50;
-    s.intel[camp.id] = { traits: [], traitsComplete: false, loyalty: { turn: s.turn, value: 50 } };
+    s.intel[camp.id] = { traits: [], traitsComplete: false, loyalty: { at: s.time, value: 50 } };
     const travel = travelOf(s, camp, UNITS.noble.speed);
+    const { estimateLoyalty } = await import('./intel');
+    const expected = estimateLoyalty(s, camp.id, travel);
+    expect(expected).toBe(Math.min(100, 50 + LOYALTY_REGEN * (Math.ceil(travel) - 1)));
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ noble: 1, lightCav: 40 }), mission: 'assault' });
     s = endTurns(s, travel);
     const r = s.reports.find((x) => x.kind === 'battle') as BattleReport;
-    expect(r.loyalty!.before).toBe(Math.min(100, 50 + LOYALTY_REGEN * (travel - 1)));
+    expect(r.loyalty!.before).toBe(expected);
   });
 });

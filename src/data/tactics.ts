@@ -54,7 +54,7 @@ export const APPROACHES: Record<ApproachId, OptionDef> = {
   siege: {
     name: 'Siege',
     icon: 'tent',
-    description: 'Encircle first, then storm: your Rams batter the wall twice as hard. Arrives 1 day later.',
+    description: 'Encircle first, then storm: your Rams batter the wall twice as hard. Arrives 1 hour later (at 1× marching).',
     needs: 'At least 1 Ram',
   },
 };

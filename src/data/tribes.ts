@@ -12,7 +12,7 @@ export interface PersonalityDef {
   name: string;
   icon: string;
   description: string;
-  /** Share of the stores spent on troops each day. */
+  /** Share of the stores spent on troops each game hour. */
   troopShare: number;
   /** Win chance (from its own forecast) the tribe wants before it attacks. */
   minWin: number;
@@ -98,7 +98,7 @@ export interface DifficultyDef {
   /** Production multiplier of rival tribes. */
   production: number;
   /** Rivals leave the player alone until today. */
-  peaceTurns: number;
+  peaceHours: number;
   /** Field level of rival capitals at the start. */
   startFields: number;
   /** From today, rival tribes mass their armies to take relic shrines. */
@@ -109,30 +109,30 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
   easy: {
     id: 'easy',
     name: 'Easy',
-    description: '20 rival clans. They grow slowly and leave you alone for the first 40 days.',
+    description: '20 rival clans. They grow slowly and leave you alone for the first 40 hours.',
     rivals: 20,
     production: 0.9,
-    peaceTurns: 40,
+    peaceHours: 40,
     startFields: 1,
     relicStart: 140,
   },
   normal: {
     id: 'normal',
     name: 'Normal',
-    description: '22 rival clans. Peace for the first 30 days.',
+    description: '22 rival clans. Peace for the first 30 hours.',
     rivals: 22,
     production: 1.1,
-    peaceTurns: 30,
+    peaceHours: 30,
     startFields: 2,
     relicStart: 90,
   },
   hard: {
     id: 'hard',
     name: 'Hard',
-    description: '24 rival clans with richer lands. Peace for the first 20 days.',
+    description: '24 rival clans with richer lands. Peace for the first 20 hours.',
     rivals: 24,
     production: 1.35,
-    peaceTurns: 20,
+    peaceHours: 20,
     startFields: 2,
     relicStart: 60,
   },
@@ -147,8 +147,8 @@ export const TRIBE_COLORS: string[] = Array.from({ length: 24 }, (_, i) => {
 export const PLAYER_COLOR = '#e0893a';
 
 /** How long a pact lasts. */
-export const PACT_TURNS = 30;
-/** Turns between two pact offers to the same tribe. */
+export const PACT_HOURS = 30;
+/** Game hours between two pact offers to the same tribe. */
 export const PACT_COOLDOWN = 5;
 /** Attitude lost by a tribe when it is attacked. */
 export const GRIEVANCE = { raid: 12, assault: 20, capture: 40 } as const;

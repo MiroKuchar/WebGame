@@ -10,7 +10,7 @@ import {
 } from '../data/buildings';
 import { fieldOutput } from '../data/fields';
 import { RESOURCE_INFO } from '../data/resources';
-import { trainingPointsPerTurn } from '../data/units';
+import { trainingPointsPerHour } from '../data/units';
 import { researchCap } from '../data/research';
 import { oasisSlots } from '../engine/oasis';
 import type { ConstructionTarget } from '../engine/types';
@@ -18,7 +18,7 @@ import type { ConstructionTarget } from '../engine/types';
 /** What a field or building does at a given level. */
 export function effectAt(target: ConstructionTarget, level: number): string {
   if (target.type === 'field') {
-    return `${fieldOutput(target.kind, level)} ${RESOURCE_INFO[target.kind].name.toLowerCase()} per day`;
+    return `${fieldOutput(target.kind, level)} ${RESOURCE_INFO[target.kind].name.toLowerCase()} per hour`;
   }
   switch (target.id) {
     case 'hall':
@@ -34,15 +34,15 @@ export function effectAt(target: ConstructionTarget, level: number): string {
     case 'barracks':
     case 'stable':
     case 'workshop':
-      return level === 0 ? 'Not built' : `${trainingPointsPerTurn(level)} training points per day`;
+      return level === 0 ? 'Not built' : `${trainingPointsPerHour(level)} training points per hour`;
     case 'market':
-      return level === 0 ? 'No merchants' : `${merchantsFor(level)} merchants · trade up to ${level * EXCHANGE_PER_LEVEL} a day`;
+      return level === 0 ? 'No merchants' : `${merchantsFor(level)} merchants · trade up to ${level * EXCHANGE_PER_LEVEL} an hour`;
     case 'cellar':
       return level === 0 ? 'Nothing hidden' : `Hides ${cellarCapacity(level)} of each resource from raiders`;
     case 'smithy':
       return level === 0 ? 'Not built' : `Research up to level ${researchCap(level)} · ${Math.round((1 - Math.pow(0.96, level - 1)) * 100)}% faster`;
     case 'lodge':
-      return level === 0 ? 'Not built' : `${expansionSlots(level)} Noble slot${expansionSlots(level) > 1 ? 's' : ''} · ${trainingPointsPerTurn(level)} training points per day`;
+      return level === 0 ? 'Not built' : `${expansionSlots(level)} Noble slot${expansionSlots(level) > 1 ? 's' : ''} · ${trainingPointsPerHour(level)} training points per hour`;
   }
 }
 

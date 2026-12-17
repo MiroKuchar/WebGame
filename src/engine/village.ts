@@ -1,4 +1,5 @@
 import { seasonOf } from '../data/seasons';
+import { factorOf } from '../data/speed';
 import { BUILDINGS, BUILDING_IDS, storageCapacity } from '../data/buildings';
 import { fieldOutput, FIELD_POP_PER_LEVEL } from '../data/fields';
 import { mapResources, RESOURCE_KEYS, zeroResources, type Resources } from '../data/resources';
@@ -8,7 +9,7 @@ import { oasisBonus } from './oasis';
 import { relicProduction } from './realm';
 import type { ConstructionTarget, GameState, Village } from './types';
 
-/** Gross output per turn from the resource fields. */
+/** Gross output per game hour from the resource fields, at 1× resources. */
 export function grossProduction(v: Village): Resources {
   // Oases are wild land: nothing is farmed there.
   if (v.oasis) return zeroResources();
@@ -29,7 +30,7 @@ export function population(v: Village): number {
   return pop;
 }
 
-/** Grain eaten per turn: people plus every troop the village owns, home or away. Barbarians eat nothing. */
+/** Grain eaten per game hour: people plus every troop the village owns, home or away. Barbarians eat nothing. */
 export function grainUpkeep(state: GameState, v: Village): number {
   if (v.owner === 'barbarian') return 0;
   return population(v) + unitsUpkeep(ownedTroops(state, v));
@@ -39,17 +40,18 @@ export function grainUpkeep(state: GameState, v: Village): number {
 export const productionBonus = (state: GameState, v: Village): number =>
   v.owner === 'player' || v.owner === 'barbarian' ? 1 : DIFFICULTIES[state.difficulty].production;
 
-/** Net change per turn (grain already has upkeep subtracted). */
 /**
- * What a village makes per day after grain upkeep. With `season` false the season is left out:
- * the year's average, used for long-term checks such as whether upkeep can grow.
+ * What a village makes per game hour after grain upkeep, at this world's resource speed. With
+ * `season` false the season is left out: the year's average, used for long-term checks such as
+ * whether upkeep can grow.
  */
 export function netProduction(state: GameState, v: Village, season = true): Resources {
   const bonus = productionBonus(state, v) * relicProduction(state, v.owner);
   const oases = oasisBonus(state, v);
-  const s = season ? seasonOf(state.turn).production : null;
+  const s = season ? seasonOf(state.time).production : null;
   const gross = mapResources(grossProduction(v), (x, k) => Math.round(x * bonus * (1 + oases[k]) * (s ? s[k] : 1)));
-  return { ...gross, grain: gross.grain - grainUpkeep(state, v) };
+  const f = factorOf(state.speed, 'produce');
+  return mapResources({ ...gross, grain: gross.grain - grainUpkeep(state, v) }, (x) => x * f);
 }
 
 export function storageCaps(v: Village): Resources {

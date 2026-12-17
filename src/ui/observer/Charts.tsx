@@ -7,7 +7,7 @@ import { Icon } from '../icons/Icon';
 
 /*
  * Charts over time: pick one measure and up to 8 clans, drawn in the clans' own colours on one axis,
- * named at the line ends and in a legend. History is recorded every 5 days.
+ * named at the line ends and in a legend. History is recorded every 5 game hours.
  */
 
 const MAX_CLANS = 8;
@@ -47,7 +47,7 @@ export function Charts({ game }: { game: GameState }) {
   const hist = game.clanHistory ?? {};
   const series = clans
     .filter((id) => (hist[id]?.length ?? 0) > 0)
-    .map((id) => ({ id, label: game.tribes[id].name, color: game.tribes[id].color, points: hist[id]!.map((p) => ({ turn: p.turn, value: m.pick(p) })) }));
+    .map((id) => ({ id, label: game.tribes[id].name, color: game.tribes[id].color, points: hist[id]!.map((p) => ({ at: p.at, value: m.pick(p) })) }));
   const toggle = (id: TribeId) => {
     const now = picked ?? top;
     setPicked(now.includes(id) ? now.filter((x) => x !== id) : now.length >= MAX_CLANS ? now : [...now, id]);
@@ -62,7 +62,7 @@ export function Charts({ game }: { game: GameState }) {
       <section className="panel charts-main">
         <div className="panel-title">
           <h2>Over time</h2>
-          <span className="muted small">a point every 5 days</span>
+          <span className="muted small">a point every 5 game hours</span>
         </div>
         <div className="measure-picker" role="group" aria-label="Measure">
           {MEASURES.map((x) => (
@@ -72,7 +72,7 @@ export function Charts({ game }: { game: GameState }) {
           ))}
         </div>
         {series.length === 0 || series.every((s) => s.points.length < 2) ? (
-          <p className="muted">History builds up every 5 days. Let a few days pass.</p>
+          <p className="muted">History builds up every 5 game hours. Let a few hours pass.</p>
         ) : (
           <LineChart unit={m.unit} series={series} caption={<><Icon name={m.icon} /> {m.label}</>} className="big-chart" />
         )}

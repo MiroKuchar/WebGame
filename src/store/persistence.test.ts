@@ -1,3 +1,4 @@
+import { nextHour } from '../engine/testing';
 import { describe, expect, it } from 'vitest';
 import { newGame } from '../engine/newGame';
 import { applyAction } from '../engine/actions';
@@ -6,7 +7,7 @@ import { createSaveService, exportGame, importGame, ironSlot, isCompatible, memo
 
 const game = (ironman = false, id = 'gA') => newGame(7, 'normal', 'slavs', { ironman, gameId: id });
 const endTurn = (g: GameState) => {
-  const r = applyAction(g, { type: 'endTurn' });
+  const r = applyAction(g, nextHour(g));
   if (!r.ok) throw new Error(r.error);
   return r.state;
 };
@@ -18,7 +19,7 @@ describe('save slots', () => {
     await saves.autosave(g);
     const list = await saves.list();
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ slot: 'auto', gameId: 'gA', culture: 'slavs', day: g.turn, ironman: false, version: SAVE_VERSION });
+    expect(list[0]).toMatchObject({ slot: 'auto', gameId: 'gA', culture: 'slavs', day: g.time, ironman: false, version: SAVE_VERSION });
     expect((await saves.latest())?.slot).toBe('auto');
   });
 
@@ -30,7 +31,7 @@ describe('save slots', () => {
     const later = endTurn(endTurn(g));
     await saves.autosave(later);
     const back = await saves.load('slot2');
-    expect(back.ok && back.value.turn).toBe(g.turn);
+    expect(back.ok && back.value.time).toBe(g.time);
     expect((await saves.list()).map((m) => m.slot).sort()).toEqual(['auto', 'slot2']);
   });
 
@@ -69,12 +70,12 @@ describe('ironman', () => {
     const saves = createSaveService(memoryStorage());
     const g = game(true, 'gIron');
     await saves.autosave(g);
-    await saves.autosave({ ...g, outcome: { kind: 'defeat', turn: g.turn } });
+    await saves.autosave({ ...g, outcome: { kind: 'defeat', at: g.time } });
     expect(await saves.list()).toEqual([]);
     expect((await saves.load(ironSlot('gIron'))).ok).toBe(false);
 
     const won = game(true, 'gWin');
-    await saves.autosave({ ...won, outcome: { kind: 'dominion', turn: won.turn } });
+    await saves.autosave({ ...won, outcome: { kind: 'dominion', at: won.time } });
     expect((await saves.list()).map((m) => m.slot)).toEqual([ironSlot('gWin')]);
   });
 
@@ -94,7 +95,7 @@ describe('export and import', () => {
     const back = importGame(file.ok ? file.value : '');
     expect(back.ok).toBe(true);
     if (back.ok) {
-      expect(back.value.turn).toBe(g.turn);
+      expect(back.value.time).toBe(g.time);
       expect(back.value.villageOrder).toEqual(g.villageOrder);
       expect(back.value.ironman).toBe(false);
     }

@@ -1,5 +1,6 @@
+import { whenText } from './calendar';
 import { RESOURCE_KEYS, hasResources, mapResources, type Resources } from '../data/resources';
-import { BETRAYAL, GRIEVANCE, PACT_COOLDOWN, PACT_TURNS, PERSONALITIES, PLAYER_COLOR } from '../data/tribes';
+import { BETRAYAL, GRIEVANCE, PACT_COOLDOWN, PACT_HOURS, PERSONALITIES, PLAYER_COLOR } from '../data/tribes';
 import { UNIT_IDS, UNITS } from '../data/units';
 import { ownedTroops } from './army';
 import type { GameEvent, GameState, Owner, Pact, Tribe, TribeId, Village } from './types';
@@ -37,7 +38,7 @@ export const hasPact = (state: GameState, a: Owner, b: Owner): boolean => !!find
 
 function makePact(state: GameState, a: Owner, b: Owner): void {
   state.pacts = state.pacts.filter((p) => !pactBetween(p, a, b));
-  state.pacts.push({ a, b, until: state.turn + PACT_TURNS });
+  state.pacts.push({ a, b, until: state.time + PACT_HOURS });
 }
 
 // ---------- attitude ----------
@@ -103,8 +104,8 @@ export function pactAnswer(state: GameState, tribeId: TribeId): Check & { needed
   const fail = (reason: string) => ({ ok: false as const, reason, needed, have });
   if (!tribe || tribe.fallen !== undefined) return fail('That tribe is gone');
   if (hasPact(state, 'player', tribeId)) return fail('You already have a pact');
-  if (tribe.lastProposal !== undefined && state.turn - tribe.lastProposal < PACT_COOLDOWN) {
-    return fail(`They will hear a new offer on day ${tribe.lastProposal + PACT_COOLDOWN}`);
+  if (tribe.lastProposal !== undefined && state.time - tribe.lastProposal < PACT_COOLDOWN) {
+    return fail(`They will hear a new offer on ${whenText(tribe.lastProposal + PACT_COOLDOWN)}`);
   }
   if (have < needed) {
     return fail(`${tribe.chieftain} does not trust you enough (attitude ${have}, needs ${needed}${leading ? ': you are the strongest tribe, and they fear you' : ''})`);
@@ -116,10 +117,10 @@ export function proposePact(state: GameState, tribeId: TribeId, events: GameEven
   const answer = pactAnswer(state, tribeId);
   if (!answer.ok) throw new Error(answer.reason);
   const tribe = state.tribes[tribeId];
-  tribe.lastProposal = state.turn;
+  tribe.lastProposal = state.time;
   makePact(state, 'player', tribeId);
   adjustAttitude(tribe, 'player', 5);
-  events.push({ turn: state.turn, kind: 'diplomacy', text: `${tribe.name} swore a pact with you until day ${state.turn + PACT_TURNS}.` });
+  events.push({ at: state.time, kind: 'diplomacy', text: `${tribe.name} swore a pact with you until ${whenText(state.time + PACT_HOURS)}.` });
 }
 
 export function checkBreakPact(state: GameState, tribeId: TribeId): Check {
@@ -130,7 +131,7 @@ export function checkBreakPact(state: GameState, tribeId: TribeId): Check {
 export function breakPact(state: GameState, tribeId: TribeId, events: GameEvent[]): void {
   state.pacts = state.pacts.filter((p) => !pactBetween(p, 'player', tribeId));
   for (const t of aliveTribes(state)) adjustAttitude(t, 'player', -(t.id === tribeId ? BETRAYAL.victim : BETRAYAL.others));
-  events.push({ turn: state.turn, kind: 'diplomacy', text: `You broke your pact with ${state.tribes[tribeId].name}. Word of it spreads.` });
+  events.push({ at: state.time, kind: 'diplomacy', text: `You broke your pact with ${state.tribes[tribeId].name}. Word of it spreads.` });
 }
 
 export const tributeTotal = (r: Resources): number => RESOURCE_KEYS.reduce((s, k) => s + r[k], 0);
@@ -164,7 +165,7 @@ export function payTribute(state: GameState, villageId: string, tribeId: TribeId
   const gain = tributeGain(tribe, r);
   adjustAttitude(tribe, 'player', gain);
   events.push({
-    turn: state.turn,
+    at: state.time,
     kind: 'diplomacy',
     villageId,
     text: `${tribe.name} accepted your tribute of ${tributeTotal(r)} resources (attitude +${Math.round(gain)}).`,
@@ -178,7 +179,7 @@ export const COALITION_INTERVAL = 10;
 export const COALITION_START = 20;
 
 /**
- * Each turn: attitudes drift back towards each tribe's nature and old pacts run out.
+ * Every game hour: attitudes drift back towards each tribe's nature and old pacts run out.
  * Every few turns the tribes look at who is far ahead and band together against them.
  */
 export function diplomacyTurn(state: GameState, events: GameEvent[]): void {
@@ -191,16 +192,16 @@ export function diplomacyTurn(state: GameState, events: GameEvent[]): void {
     }
   }
 
-  const ended = state.pacts.filter((p) => p.until <= state.turn);
-  state.pacts = state.pacts.filter((p) => p.until > state.turn);
+  const ended = state.pacts.filter((p) => p.until <= state.time);
+  state.pacts = state.pacts.filter((p) => p.until > state.time);
   for (const p of ended) {
     if (p.a === 'player' || p.b === 'player') {
       const other = p.a === 'player' ? p.b : p.a;
-      events.push({ turn: state.turn, kind: 'diplomacy', text: `Your pact with ${ownerName(state, other)} has ended.` });
+      events.push({ at: state.time, kind: 'diplomacy', text: `Your pact with ${ownerName(state, other)} has ended.` });
     }
   }
 
-  if (state.turn < COALITION_START || state.turn % COALITION_INTERVAL !== 0) return;
+  if (state.time < COALITION_START || state.time % COALITION_INTERVAL !== 0) return;
   const leader = dominantOwner(state);
   if (!leader) return;
   const others = tribes.filter((t) => t.id !== leader);
@@ -212,7 +213,7 @@ export function diplomacyTurn(state: GameState, events: GameEvent[]): void {
       if (hasPact(state, a.id, b.id) || attitude(a, b.id) < -10 || attitude(b, a.id) < -10) continue;
       makePact(state, a.id, b.id);
       events.push({
-        turn: state.turn,
+        at: state.time,
         kind: leader === 'player' ? 'warning' : 'diplomacy',
         text: `${a.name} and ${b.name} swore a pact against ${leader === 'player' ? 'you' : ownerName(state, leader)}.`,
       });

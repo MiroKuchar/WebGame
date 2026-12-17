@@ -7,7 +7,7 @@ import type { BattleReport, ClanPoint, ClanTotals, GameState, Owner, TribeId, Wo
 import { grainUpkeep, netProduction, population, storageCaps } from './village';
 
 /**
- * What an observer can follow over time: battle tallies per owner, and every few days a point of
+ * What an observer can follow over time: battle tallies per owner, and every few game hours a point of
  * history for each clan and for the land as a whole. Only observer worlds keep these.
  */
 
@@ -72,26 +72,26 @@ export function clanPoint(state: GameState, owner: Owner): ClanPoint {
   }
   const levels = state.research[owner]?.levels ?? {};
   const research = UNIT_IDS.reduce((n, u) => n + (levels[u] ?? 0), 0);
-  return { turn: state.turn, people, army, villages: vs.length, production, stores, research };
+  return { at: state.time, people, army, villages: vs.length, production, stores, research };
 }
 
 /**
- * Every STAT_EVERY days in an observer world: a point for each living clan and one for the land, with the
+ * Every STAT_EVERY game hours in an observer world: a point for each living clan and one for the land, with the
  * battles, loot and captures since the last point (read from the day reports of the period).
  */
 export function recordWorld(state: GameState, turn: number): void {
   if (!state.observer || turn % STAT_EVERY !== 0) return;
   const hist = (state.clanHistory ??= {});
-  let world: WorldPoint = { turn, people: 0, army: 0, production: zeroResources(), stores: zeroResources(), battles: 0, loot: 0, captures: 0 };
+  let world: WorldPoint = { at: turn, people: 0, army: 0, production: zeroResources(), stores: zeroResources(), battles: 0, loot: 0, captures: 0 };
   for (const id of state.tribeOrder) {
     if (state.tribes[id].fallen !== undefined) continue;
-    const p = { ...clanPoint(state, id), turn };
+    const p = { ...clanPoint(state, id), at: turn };
     hist[id] = [...(hist[id] ?? []), p].slice(-MAX_HISTORY);
     world = { ...world, people: world.people + p.people, army: world.army + p.army, production: addResources(world.production, p.production), stores: addResources(world.stores, p.stores) };
   }
   const since = turn - STAT_EVERY;
   for (const r of state.reports) {
-    if (r.kind !== 'battle' || r.turn <= since || r.turn > turn) continue;
+    if (r.kind !== 'battle' || r.at <= since || r.at > turn) continue;
     world.battles += 1;
     world.loot += sum(r.loot);
     if (r.captured) world.captures += 1;
@@ -100,7 +100,7 @@ export function recordWorld(state: GameState, turn: number): void {
 }
 
 /**
- * How many days of output the land holds in store, per resource: low means it is spent as fast as it is
+ * How many hours of output the land holds in store, per resource: low means it is spent as fast as it is
  * made (scarce), high means it piles up. A resource made at a loss (grain eaten faster than grown) is 0.
  */
 export function stockDays(production: Resources, stores: Resources): Resources {

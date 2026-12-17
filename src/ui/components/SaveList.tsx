@@ -32,7 +32,7 @@ export function SaveList({ onLoad }: { onLoad?: () => void }) {
                   {m.name}
                 </strong>
                 <span className="muted small">
-                  {slotLabel(m)} · {CULTURES[m.culture]?.name ?? '?'} · {DIFFICULTIES[m.difficulty]?.name ?? '?'} · day {m.day} ·{' '}
+                  {slotLabel(m)} · {CULTURES[m.culture]?.name ?? '?'} · {DIFFICULTIES[m.difficulty]?.name ?? '?'} · day {m.day}{m.speed ? ` · ${m.speed}` : ''} ·{' '}
                   {m.villages} village{m.villages === 1 ? '' : 's'} · {when(m.savedAt)}
                 </span>
               </span>

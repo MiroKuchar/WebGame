@@ -1,4 +1,5 @@
-import { RELICS_TO_WIN, RELIC_HOLD_TURNS } from '../../data/relics';
+import { whenText } from '../../engine/calendar';
+import { RELICS_TO_WIN, RELIC_HOLD_HOURS } from '../../data/relics';
 import { isTribe, ownerName, rankings, villagesOf } from '../../engine/diplomacy';
 import { peopleShare, relicsOf } from '../../engine/realm';
 import { RELICS } from '../../data/relics';
@@ -25,10 +26,10 @@ export function EndScreen() {
     relicLoss: 'Another tribe rules the land',
   }[o.kind];
   const line = {
-    relicWin: `On day ${o.turn} your tribe had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_TURNS} days. Every hearth in the land now pays you homage.`,
-    dominion: `On day ${o.turn}, ${Math.round((100 * mine) / Math.max(1, total))}% of all people in the land lived under your banner. None can stand against you.`,
-    defeat: `On day ${o.turn} your last village fell.`,
-    relicLoss: `On day ${o.turn}, ${o.by ? ownerName(game, o.by) : 'a rival'} had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_TURNS} days and claimed the land.`,
+    relicWin: `On ${whenText(o.at)} your tribe had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours. Every hearth in the land now pays you homage.`,
+    dominion: `On ${whenText(o.at)}, ${Math.round((100 * mine) / Math.max(1, total))}% of all people in the land lived under your banner. None can stand against you.`,
+    defeat: `On ${whenText(o.at)} your last village fell.`,
+    relicLoss: `On ${whenText(o.at)}, ${o.by ? ownerName(game, o.by) : 'a rival'} had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours and claimed the land.`,
   }[o.kind];
 
   return (

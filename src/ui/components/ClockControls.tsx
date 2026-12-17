@@ -1,71 +1,84 @@
-import { daysToNextSeason, nextSeason, seasonOf } from '../../data/seasons';
+import { hoursToNextSeason, nextSeason, seasonOf } from '../../data/seasons';
+import { speedLabel } from '../../data/speed';
 import { useEffect } from 'react';
-import { running, SPEEDS, useClock, type Speed } from '../../store/clock';
+import { clockOf, dayOf, hoursText } from '../../engine/calendar';
+import { useClock, WATCH_SPEEDS } from '../../store/clock';
 import { useGame } from '../../store/gameStore';
 import { useWiki } from '../../wiki/store';
 import { Icon } from '../icons/Icon';
 
-/** Day counter with a progress ring, pause and speed buttons, and "next day". */
-export function ClockControls({ speeds = SPEEDS }: { speeds?: Speed[] }) {
-  const turn = useGame((s) => s.game?.turn ?? 0);
-  const speed = useClock((s) => s.speed);
-  // The ring moves in 1/120 steps (under a pixel), so the bar re-renders a few times a second, not every frame.
-  const progress = useClock((s) => Math.round(s.progress * 120) / 120);
-  const live = useClock(running);
-  const held = useClock((s) => s.holds > 0);
-  const { setSpeed, toggle, nextDay } = useClock.getState();
+/**
+ * The world's clock: day and time of day, the season, the world's speed, and pause (never in Ironman).
+ * An observer also gets watch speeds on top of the world's own.
+ */
+export function ClockControls() {
+  const game = useGame((s) => s.game);
+  // Whole game minutes: the clock re-renders when the minute changes, not every frame.
+  const minute = useClock((c) => Math.floor(c.now * 60));
+  const watch = useClock((c) => c.watch);
+  const catchingUp = useClock((c) => !!c.catchUp);
+  const { togglePause, setWatch } = useClock.getState();
+  const canPause = !!game && !game.ironman;
 
-  // Space pauses or resumes, + and - change speed, E ends the day now.
+  // Space pauses or resumes; + and − change an observer's watch speed.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       if (useWiki.getState().open || useGame.getState().menuOpen || document.querySelector('.modal-backdrop')) return;
       const c = useClock.getState();
+      const g = useGame.getState().game;
       if (e.key === ' ') {
         e.preventDefault();
-        c.toggle();
-      } else if (e.key === '+' || e.key === '=') c.setSpeed(speeds[Math.min(speeds.length - 1, speeds.indexOf(c.lastSpeed) + 1)]);
-      else if (e.key === '-') c.setSpeed(speeds[Math.max(0, speeds.indexOf(c.lastSpeed) - 1)]);
-      else if (e.key.toLowerCase() === 'e') c.nextDay();
+        c.togglePause();
+      } else if (g?.observer && (e.key === '+' || e.key === '=')) c.setWatch(WATCH_SPEEDS[Math.min(WATCH_SPEEDS.length - 1, WATCH_SPEEDS.indexOf(c.watch) + 1)]);
+      else if (g?.observer && e.key === '-') c.setWatch(WATCH_SPEEDS[Math.max(0, WATCH_SPEEDS.indexOf(c.watch) - 1)]);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [speeds]);
+  }, []);
 
-  const season = seasonOf(turn);
-  const left = daysToNextSeason(turn);
+  if (!game) return null;
+  const now = minute / 60;
+  const paused = !!game.paused;
+  const season = seasonOf(now);
+  const left = hoursToNextSeason(now);
+  const hourOfDay = now % 24;
   const r = 15;
   const len = 2 * Math.PI * r;
   return (
-    <div className={live ? 'clock live' : 'clock'}>
-      <div className="clock-day" title={held ? 'Time stands still while this window is open' : live ? 'Time is passing' : 'Paused (Space)'}>
+    <div className={paused ? 'clock' : 'clock live'}>
+      <div className="clock-day" title={paused ? 'Paused (Space to resume)' : `The world runs at ${speedLabel(game.speed)}: a game hour every ${hoursText(1 / game.speed.world)} of real time.`}>
         <svg viewBox="0 0 36 36" className="clock-ring" aria-hidden>
           <circle cx="18" cy="18" r={r} className="clock-track" />
-          <circle cx="18" cy="18" r={r} className="clock-fill" strokeDasharray={len} strokeDashoffset={len * (1 - progress)} />
+          <circle cx="18" cy="18" r={r} className="clock-fill" strokeDasharray={len} strokeDashoffset={len * (1 - hourOfDay / 24)} />
         </svg>
         <span className="clock-label">
           <span className="clock-word">Day</span>
-          <strong>{turn}</strong>
+          <strong>{dayOf(now)}</strong>
         </span>
+        <span className="clock-time">{clockOf(now)}</span>
       </div>
-      <div className={`clock-season ${season.id}`} title={`${season.name}: ${season.description} ${nextSeason(season).name} in ${left} day${left > 1 ? 's' : ''}.`}>
+      <div className={`clock-season ${season.id}`} title={`${season.name}: ${season.description} ${nextSeason(season).name} in ${hoursText(left)}.`}>
         <Icon name={season.icon} />
-        <span>{left}d</span>
+        <span>{Math.ceil(left)}h</span>
       </div>
-      <div className="clock-speeds" role="group" aria-label="Game speed">
-        <button className={speed === 0 ? 'active' : ''} onClick={toggle} title={speed === 0 ? 'Resume (Space)' : 'Pause (Space)'} aria-label={speed === 0 ? 'Resume' : 'Pause'}>
-          {speed === 0 ? <Icon name="forward" /> : <span className="pause-glyph" />}
-        </button>
-        {speeds.map((s) => (
-          <button key={s} className={speed === s ? 'active' : ''} onClick={() => setSpeed(s)} title={`${s}× speed: a day every ${(10 / s).toLocaleString('en')} s`}>
-            {s}×
+      <span className="speed-badge" title={`World speed ${speedLabel(game.speed)}${game.speed.preset === 'custom' ? `: building ${game.speed.build}×, training ${game.speed.train}×, resources ${game.speed.produce}×, marching ${game.speed.march}×` : ''}. Fixed for this world.`}>
+        {speedLabel(game.speed)}
+      </span>
+      {(canPause || game.observer) && (
+        <div className="clock-speeds" role="group" aria-label="Time">
+          <button className={paused ? 'active' : ''} onClick={togglePause} disabled={catchingUp} title={paused ? 'Resume (Space)' : 'Pause (Space)'} aria-label={paused ? 'Resume' : 'Pause'}>
+            {paused ? <Icon name="forward" /> : <span className="pause-glyph" />}
           </button>
-        ))}
-      </div>
-      <button className="end-turn" onClick={nextDay} title="End this day now (E)">
-        Next day <Icon name="endTurn" />
-      </button>
+          {game.observer &&
+            WATCH_SPEEDS.map((s) => (
+              <button key={s} className={watch === s && !paused ? 'active' : ''} onClick={() => setWatch(s)} title={`Watch ${s}× faster than the world's own speed (+ and −)`}>
+                {s}×
+              </button>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

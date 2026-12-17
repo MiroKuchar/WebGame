@@ -126,6 +126,7 @@ export function makeVillage(opts: {
     trainProgress: { barracks: 0, stable: 0, workshop: 0, lodge: 0 },
     loyalty: 100,
     exchangeUsed: 0,
+    settledAt: 0,
     traits: [],
     doctrine: 'hold',
   };

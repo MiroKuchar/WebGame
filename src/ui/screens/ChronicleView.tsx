@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { whenText } from '../../engine/calendar';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../../data/achievements';
 import { statPoint } from '../../engine/chronicle';
 import type { StatPoint, StatTotals } from '../../engine/types';
@@ -42,8 +43,8 @@ function HistoryTable({ points }: { points: StatPoint[] }) {
         </thead>
         <tbody>
           {paged.items.map((p) => (
-            <tr key={p.turn}>
-              <td>{p.turn}</td>
+            <tr key={p.at}>
+              <td>{whenText(p.at)}</td>
               {MEASURES.map((m) => (
                 <td key={m.id}>{fmt(p[m.id])}</td>
               ))}
@@ -111,7 +112,7 @@ export function ChronicleView() {
   const [asTable, setAsTable] = useState(false);
   const history = game.stats.history;
   const now = statPoint(game);
-  const points = history.length && history[history.length - 1].turn === now.turn ? history : [...history, now];
+  const points = history.length && history[history.length - 1].at === now.at ? history : [...history, now];
   const t = game.stats.totals;
   return (
     <main className="chronicle-view">
@@ -140,7 +141,7 @@ export function ChronicleView() {
                     <Icon name={m.icon} /> {m.label}
                   </>
                 }
-                series={[{ id: m.id, label: m.label, points: points.map((p) => ({ turn: p.turn, value: p[m.id] })) }]}
+                series={[{ id: m.id, label: m.label, points: points.map((p) => ({ at: p.at, value: p[m.id] })) }]}
               />
             ))}
           </div>

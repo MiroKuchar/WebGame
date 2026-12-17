@@ -1,12 +1,14 @@
 /**
  * Headless simulation for balancing and AI testing.
  *
- *   npm run sim -- --turns 300 --seed 42 --difficulty normal [--bot] [--every 25]
+ *   npm run sim -- --hours 300 --seed 42 --difficulty normal [--bot] [--every 25]
+ *
+ * Plays the world hour by hour (game hours: one game hour at 1× is one real hour).
  *
  * --bot lets a simple builder AI play the player's side (it raids barbarians, and its Hero
  * clears oases, claims them and spends points);
  * without it the player does nothing at all.
- * Fails loudly on broken invariants (negative or non-integer stock, NaN, bad troop counts).
+ * Fails loudly on broken invariants (negative or NaN stock, bad troop counts).
  */
 import { RESOURCE_KEYS } from '../src/data/resources';
 import { DIFFICULTY_IDS, PERSONALITIES, type Difficulty } from '../src/data/tribes';
@@ -32,7 +34,7 @@ const arg = (name: string, fallback: string) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
-const turns = Number(arg('turns', '200'));
+const hours = Number(arg('hours', arg('turns', '200')));
 const seed = Number(arg('seed', '1'));
 const every = Number(arg('every', '25'));
 const difficulty = arg('difficulty', 'normal') as Difficulty;
@@ -43,30 +45,30 @@ function checkInvariants(s: GameState): void {
   for (const id of s.villageOrder) {
     const v = s.villages[id];
     for (const k of RESOURCE_KEYS) {
-      if (!Number.isInteger(v.resources[k]) || v.resources[k] < 0) throw new Error(`Day ${s.turn}: ${v.name} has ${k} = ${v.resources[k]}`);
+      if (!Number.isFinite(v.resources[k]) || v.resources[k] < 0) throw new Error(`Hour ${s.time}: ${v.name} has ${k} = ${v.resources[k]}`);
     }
     for (const u of UNIT_IDS) {
-      if (!Number.isInteger(v.troops[u]) || v.troops[u] < 0) throw new Error(`Day ${s.turn}: ${v.name} has ${u} = ${v.troops[u]}`);
+      if (!Number.isInteger(v.troops[u]) || v.troops[u] < 0) throw new Error(`Hour ${s.time}: ${v.name} has ${u} = ${v.troops[u]}`);
     }
   }
   for (const m of s.movements) {
-    for (const u of UNIT_IDS) if (!Number.isInteger(m.troops[u]) || m.troops[u] < 0) throw new Error(`Day ${s.turn}: movement ${m.id} has ${u} = ${m.troops[u]}`);
-    if (!s.villages[m.homeId]) throw new Error(`Day ${s.turn}: movement ${m.id} has no home`);
+    for (const u of UNIT_IDS) if (!Number.isInteger(m.troops[u]) || m.troops[u] < 0) throw new Error(`Hour ${s.time}: movement ${m.id} has ${u} = ${m.troops[u]}`);
+    if (!s.villages[m.homeId]) throw new Error(`Hour ${s.time}: movement ${m.id} has no home`);
   }
   for (const id of s.villageOrder) {
     const o = s.villages[id].oasis;
     if (!o) continue;
     const v = s.villages[id];
-    if (v.owner !== 'barbarian') throw new Error(`Day ${s.turn}: oasis ${v.name} is owned by ${v.owner}`);
-    for (const u of UNIT_IDS) if (v.troops[u] > o.beasts[u]) throw new Error(`Day ${s.turn}: oasis ${v.name} has ${v.troops[u]} ${u}, above ${o.beasts[u]}`);
-    if (o.holder && s.villages[o.holder]?.owner !== 'player') throw new Error(`Day ${s.turn}: oasis ${v.name} held by ${o.holder}, not a player village`);
+    if (v.owner !== 'barbarian') throw new Error(`Hour ${s.time}: oasis ${v.name} is owned by ${v.owner}`);
+    for (const u of UNIT_IDS) if (v.troops[u] > o.beasts[u]) throw new Error(`Hour ${s.time}: oasis ${v.name} has ${v.troops[u]} ${u}, above ${o.beasts[u]}`);
+    if (o.holder && s.villages[o.holder]?.owner !== 'player') throw new Error(`Hour ${s.time}: oasis ${v.name} held by ${o.holder}, not a player village`);
   }
   const w = s.warlord;
   if (!s.villages[w.homeId] || s.villages[w.homeId].owner !== 'player') {
-    if (s.villageOrder.some((id) => s.villages[id].owner === 'player')) throw new Error(`Day ${s.turn}: the Hero lives in ${w.homeId}, not a player village`);
+    if (s.villageOrder.some((id) => s.villages[id].owner === 'player')) throw new Error(`Hour ${s.time}: the Hero lives in ${w.homeId}, not a player village`);
   }
-  if (w.health < 0 || w.health > 100 || !Number.isInteger(w.health)) throw new Error(`Day ${s.turn}: Hero health ${w.health}`);
-  if (w.away !== s.movements.some((m) => m.warlord)) throw new Error(`Day ${s.turn}: Hero away=${w.away} but no march carries the Hero`);
+  if (w.health < 0 || w.health > 100 || !Number.isInteger(w.health)) throw new Error(`Hour ${s.time}: Hero health ${w.health}`);
+  if (w.away !== s.movements.some((m) => m.warlord)) throw new Error(`Hour ${s.time}: Hero away=${w.away} but no march carries the Hero`);
 }
 
 const attacks = new Map<string, number>();
@@ -81,7 +83,7 @@ const owners = new Map<string, Owner>();
 const captures: string[] = [];
 
 function summary() {
-  console.log(`\n=== Day ${s.turn} ===`);
+  console.log(`\n=== Hour ${s.time} (day ${Math.floor(s.time / 24) + 1}) ===`);
   for (const r of rankings(s)) {
     const t = r.owner === 'player' || r.owner === 'barbarian' ? null : s.tribes[r.owner];
     const label = t ? `${t.name} (${PERSONALITIES[t.personality].name})` : 'Player';
@@ -91,8 +93,8 @@ function summary() {
     const h = relicHolder(s, r);
     return `${RELICS[r].icon} ${h && h.owner !== 'barbarian' ? ownerName(s, h.owner) : '—'}`;
   });
-  console.log('Relics:', relics.join('  '), s.relicRace ? `· race: ${ownerName(s, s.relicRace.owner)} since day ${s.relicRace.since}` : '');
-  if (s.pacts.length) console.log('Pacts:', s.pacts.map((p) => `${ownerName(s, p.a)} + ${ownerName(s, p.b)} (to day ${p.until})`).join('; '));
+  console.log('Relics:', relics.join('  '), s.relicRace ? `· race: ${ownerName(s, s.relicRace.owner)} since hour ${s.relicRace.since}` : '');
+  if (s.pacts.length) console.log('Pacts:', s.pacts.map((p) => `${ownerName(s, p.a)} + ${ownerName(s, p.b)} (to hour ${p.until})`).join('; '));
 }
 
 const warlordLog = { lairs: 0, claimed: 0 };
@@ -133,7 +135,7 @@ function botWarlord(): void {
 }
 
 const dayMs: number[] = [];
-for (let i = 0; i < turns && !s.outcome; i++) {
+for (let i = 0; i < hours && !s.outcome; i++) {
   if (bot) {
     for (const v of villagesOf(s, 'player')) {
       aiBuild(s, v, PERSONALITIES.builder);
@@ -143,7 +145,7 @@ for (let i = 0; i < turns && !s.outcome; i++) {
     botWarlord();
   }
   const t0 = performance.now();
-  const r = applyAction(s, { type: 'endTurn' });
+  const r = applyAction(s, { type: 'advance', to: Math.floor(s.time + 1e-6) + 1 });
   dayMs.push(performance.now() - t0);
   if (!r.ok) throw new Error(r.error);
   s = r.state;
@@ -151,7 +153,7 @@ for (let i = 0; i < turns && !s.outcome; i++) {
   for (const id of s.villageOrder) {
     const o = s.villages[id].owner;
     if (owners.get(id) !== o) {
-      if (owners.has(id)) captures.push(`day ${s.turn}: ${s.villages[id].name} ${ownerName(s, owners.get(id)!)} → ${ownerName(s, o)}`);
+      if (owners.has(id)) captures.push(`hour ${s.time}: ${s.villages[id].name} ${ownerName(s, owners.get(id)!)} → ${ownerName(s, o)}`);
       owners.set(id, o);
     }
   }
@@ -161,16 +163,16 @@ for (let i = 0; i < turns && !s.outcome; i++) {
     const from = s.villages[m.homeId].owner;
     const to = s.villages[m.toId].owner;
     count(`${kindOf(from)} → ${kindOf(to)} (${m.kind})`);
-    if (to === 'player' && from !== 'barbarian' && firstAttackOnPlayer === null) firstAttackOnPlayer = s.turn;
+    if (to === 'player' && from !== 'barbarian' && firstAttackOnPlayer === null) firstAttackOnPlayer = s.time;
   }
-  if (s.turn % every === 0) summary();
+  if (Math.round(s.time) % every === 0) summary();
 }
 
 summary();
 console.log('\nAttacks launched:');
 for (const [k, n] of [...attacks.entries()].sort()) console.log(`  ${k.padEnd(34)} ${n}`);
-console.log(`First tribe attack on the player: ${firstAttackOnPlayer ? `day ${firstAttackOnPlayer}` : 'none'}`);
-console.log(s.outcome ? `Game over on day ${s.outcome.turn}: ${s.outcome.kind}${s.outcome.by ? ` (${ownerName(s, s.outcome.by)})` : ''}` : 'No winner yet');
+console.log(`First tribe attack on the player: ${firstAttackOnPlayer ? `hour ${firstAttackOnPlayer}` : 'none'}`);
+console.log(s.outcome ? `Game over on hour ${s.outcome.at}: ${s.outcome.kind}${s.outcome.by ? ` (${ownerName(s, s.outcome.by)})` : ''}` : 'No winner yet');
 console.log(`Captures: ${captures.length}`);
 if (bot) {
   const w = s.warlord;
@@ -179,9 +181,9 @@ if (bot) {
   );
 }
 for (const c of captures) console.log(`  ${c}`);
-console.log(`${turns} turns in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+console.log(`${hours} hours in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 {
   const sorted = [...dayMs].sort((a, b) => a - b);
   const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))].toFixed(1);
-  console.log(`Day resolution (ms): median ${q(0.5)}, p95 ${q(0.95)}, max ${q(1)} · ${s.villageOrder.length} villages, ${s.tribeOrder.length} clans`);
+  console.log(`Hour resolution (ms): median ${q(0.5)}, p95 ${q(0.95)}, max ${q(1)} · ${s.villageOrder.length} villages, ${s.tribeOrder.length} clans`);
 }

@@ -15,9 +15,8 @@ export const researchCap = (smithy: number): number => RESEARCH_SMITHY.filter((n
 export const researchCost = (unit: UnitId, toLevel: number): Resources =>
   mapResources(UNITS[unit].cost, (x) => Math.round((x * [12, 30, 60][toLevel - 1]) / 10) * 10);
 
-/** Days a research level takes. A bigger Smithy works faster. */
-export const researchDays = (toLevel: number, smithy: number): number =>
-  Math.max(2, Math.ceil([3, 6, 10][toLevel - 1] * Math.pow(0.96, Math.max(0, smithy - 1))));
+/** Game hours a research level takes at 1× building. A bigger Smithy works faster. */
+export const researchHours = (toLevel: number, smithy: number): number => Math.max(2, [3, 6, 10][toLevel - 1] * Math.pow(0.96, Math.max(0, smithy - 1)));
 
 /** Attack and defense multiplier for a research level. */
 export const researchFactor = (level: number): number => 1 + RESEARCH_STEP * level;

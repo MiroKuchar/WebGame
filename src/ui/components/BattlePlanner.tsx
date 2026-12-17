@@ -212,6 +212,12 @@ export function PredictionPanel({
           <PredTile icon="loyalty" label="Capture" main={pct(p.captureChance)} range={`loyalty ~${loyalty} on arrival; ${nobles} Noble${nobles > 1 ? 's' : ''}, 20–35 each`} />
         )}
       </div>
+      {p.winChance >= 0.5 && p.attackerLossUnits.p90 > 0 && (
+        <p className="muted small">
+          Even a win costs troops: every defender who fights takes some of yours with them
+          {p.attackerLossUnits.p10 > 0 ? ` (at least ~${p.attackerLossUnits.p10} here)` : ''}. Only an empty village is free.
+        </p>
+      )}
       {p.morale < 1 && <p className="bad small">Your troops fight at {pct(p.morale)}: the target is much smaller than your realm.</p>}
       <ul className="outcomes" aria-label="How the simulated battles ended">
         {results.map(([k, v]) => (

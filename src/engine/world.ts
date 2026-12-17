@@ -1,3 +1,5 @@
+import { seasonTravel } from '../data/seasons';
+import { factorOf } from '../data/speed';
 import type { GameState, Terrain, Village, World } from './types';
 
 const TERRAIN_CODES: Record<string, Terrain> = { p: 'plains', f: 'forest', h: 'hills', l: 'lake', m: 'mountain' };
@@ -11,8 +13,18 @@ export const isExplored = (w: World, x: number, y: number): boolean => w.explore
 export const distance = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
   Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Whole turns needed to cover a distance at a speed (tiles per turn). At least 1. */
-export const travelTurns = (dist: number, speed: number): number => Math.max(1, Math.ceil(dist / speed));
+/** Game hours to cover a distance at a speed (tiles per game hour), at 1× marching. */
+export const travelHours = (dist: number, speed: number): number => dist / speed;
+
+/** No march is shorter than this (game hours at 1× marching): three minutes to muster and set out. */
+export const MIN_MARCH_HOURS = 0.05;
+
+/**
+ * How long a march that sets out now takes, in game hours: the road, any extra hours (battle plans,
+ * talents), winter, all at this world's marching speed.
+ */
+export const marchHours = (state: GameState, dist: number, speed: number, extra = 0): number =>
+  Math.max(MIN_MARCH_HOURS, travelHours(dist, speed) + extra + seasonTravel(state.time)) / factorOf(state.speed, 'march');
 
 /** Base sight radius around each player village. */
 export const VILLAGE_SIGHT = 7;

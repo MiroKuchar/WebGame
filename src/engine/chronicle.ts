@@ -6,7 +6,7 @@ import { relicsOf } from './realm';
 import type { GameEvent, GameState, StatPoint, Stats, StatTotals } from './types';
 import { netProduction, population } from './village';
 
-/** A history point every this many days. */
+/** A history point every this many game hours. */
 export const STAT_EVERY = 5;
 /** History points kept (oldest dropped). */
 export const MAX_HISTORY = 400;
@@ -39,16 +39,16 @@ export function statPoint(state: GameState): StatPoint {
     production += RESOURCE_KEYS.reduce((t, k) => t + Math.max(0, net[k]), 0);
   }
   for (const m of state.movements) if (state.villages[m.homeId]?.owner === 'player') army += totalUnits(m.troops);
-  return { turn: state.turn, people, army, villages: mine.length, production };
+  return { at: state.time, people, army, villages: mine.length, production };
 }
 
 const sum = (r: Record<string, number>) => Object.values(r).reduce((t, x) => t + x, 0);
 
-/** Adds what today's reports tell about the player's battles. */
-function countReports(state: GameState, turn: number): void {
+/** Adds what the last hour's reports tell about the player's battles. */
+function countReports(state: GameState, hour: number): void {
   const t = state.stats.totals;
   for (const r of state.reports) {
-    if (r.turn !== turn) continue;
+    if (r.at <= hour - 1 || r.at > hour) continue;
     if (r.kind === 'scout') {
       if (r.seen) t.scouted += 1;
       continue;
@@ -120,25 +120,25 @@ function earned(state: GameState, id: AchievementId, now: StatPoint): boolean {
     case 'hero':
       return state.warlord.level >= 10;
     case 'winter':
-      return state.turn > 120 && now.villages > 0;
+      return state.time > 120 && now.villages > 0;
   }
 }
 
 /**
- * The end of a day for the chronicle: count today's battles, take a history point every few days,
- * and award new achievements. `turn` is the day that just ended. Mutates the state.
+ * Every whole game hour: count the hour's battles, take a history point every few hours, and award
+ * new achievements. `hour` is the hour just reached. Mutates the state.
  */
-export function updateChronicle(state: GameState, turn: number, events: GameEvent[]): void {
-  countReports(state, turn);
+export function updateChronicle(state: GameState, hour: number, events: GameEvent[]): void {
+  countReports(state, hour);
   const now = statPoint(state);
   const s = state.stats;
-  if (turn % STAT_EVERY === 0 || s.history.length === 0) {
-    const kept = s.history.filter((p) => p.turn !== now.turn);
+  if (hour % STAT_EVERY === 0 || s.history.length === 0) {
+    const kept = s.history.filter((p) => p.at !== now.at);
     s.history = [...kept, now].slice(-MAX_HISTORY);
   }
   for (const id of ACHIEVEMENT_IDS) {
     if (s.achievements[id] !== undefined || !earned(state, id, now)) continue;
-    s.achievements[id] = turn;
-    events.push({ turn, kind: 'achievement', text: `Achievement: ${ACHIEVEMENTS[id].name}. ${ACHIEVEMENTS[id].description}` });
+    s.achievements[id] = hour;
+    events.push({ at: hour, kind: 'achievement', text: `Achievement: ${ACHIEVEMENTS[id].name}. ${ACHIEVEMENTS[id].description}` });
   }
 }

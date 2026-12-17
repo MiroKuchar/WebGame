@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { whenText } from '../../engine/calendar';
 import { CULTURES } from '../../data/cultures';
 import { RELICS } from '../../data/relics';
 import { PERSONALITIES } from '../../data/tribes';
@@ -9,7 +10,6 @@ import type { NewsItem } from '../../engine/news';
 import { relicsOf } from '../../engine/realm';
 import type { GameState, Owner, TribeId } from '../../engine/types';
 import { villageAt } from '../../engine/world';
-import { OBSERVER_SPEEDS, useClock } from '../../store/clock';
 import { useGame, useGameState } from '../../store/gameStore';
 import { useWiki } from '../../wiki/store';
 import { fmt } from '../charts/chartUtils';
@@ -43,10 +43,9 @@ export function ObserverView() {
   const tab = useObserver((s) => s.tab);
   const setTab = useObserver((s) => s.setTab);
 
-  // A watched world starts running at 2×; H opens the wiki and 1–5 switch screens.
+  // H opens the wiki and 1–5 switch screens.
   useEffect(() => {
     syncObserver(game.gameId, game.tribeOrder.length);
-    useClock.setState({ speed: 2, lastSpeed: 2 });
     // Only when a new world opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.gameId]);
@@ -83,14 +82,14 @@ export function ObserverView() {
         </nav>
         {game.outcome?.by && (
           <span className="observer-winner">
-            <Icon name="trophy" /> {ownerName(game, game.outcome.by)} won on day {game.outcome.turn}
+            <Icon name="trophy" /> {ownerName(game, game.outcome.by)} won on {whenText(game.outcome.at)}
           </span>
         )}
         <span className="spacer" />
         <button className="ghost icon-btn" onClick={() => openWiki('topic:observer')} title="About observer mode (H opens the wiki)" aria-label="About observer mode">
           <Icon name="wiki" />
         </button>
-        <ClockControls speeds={OBSERVER_SPEEDS} />
+        <ClockControls />
       </header>
       {tab === 'map' && <MapPage game={game} />}
       {tab === 'ledger' && <Ledger game={game} />}

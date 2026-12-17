@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cellarCapacity } from '../data/buildings';
 import { RESEARCH_MAX, researchCost, researchFactor } from '../data/research';
 import { RESOURCE_KEYS } from '../data/resources';
-import { daysToNextSeason, SEASON_DAYS, SEASON_IDS, SEASONS, seasonOf } from '../data/seasons';
+import { hoursToNextSeason, SEASON_HOURS, SEASON_IDS, SEASONS, seasonOf } from '../data/seasons';
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
@@ -12,7 +12,7 @@ import { checkSend } from './movement';
 import { newGame } from './newGame';
 import { researchLevel, researchMods } from './research';
 import { createRng } from './rng';
-import { withoutRivals } from './testing';
+import { withoutRivals, nextHour } from './testing';
 import type { GameAction, GameState } from './types';
 import { netProduction } from './village';
 
@@ -23,7 +23,7 @@ const run = (state: GameState, action: GameAction): GameState => {
   return r.state;
 };
 const endTurns = (s: GameState, n: number) => {
-  for (let i = 0; i < n; i++) s = run(s, { type: 'endTurn' });
+  for (let i = 0; i < n; i++) s = run(s, nextHour(s));
   return s;
 };
 
@@ -121,14 +121,14 @@ describe('hiding place', () => {
 });
 
 describe('seasons', () => {
-  it('turn every 30 days, starting in spring', () => {
-    expect(seasonOf(1).id).toBe('spring');
-    expect(seasonOf(SEASON_DAYS).id).toBe('spring');
-    expect(seasonOf(SEASON_DAYS + 1).id).toBe('summer');
-    expect(seasonOf(SEASON_DAYS * 3 + 1).id).toBe('winter');
-    expect(seasonOf(SEASON_DAYS * 4 + 1).id).toBe('spring');
-    expect(daysToNextSeason(1)).toBe(SEASON_DAYS);
-    expect(daysToNextSeason(SEASON_DAYS)).toBe(1);
+  it('turn every game day, starting in spring', () => {
+    expect(seasonOf(0).id).toBe('spring');
+    expect(seasonOf(SEASON_HOURS - 0.01).id).toBe('spring');
+    expect(seasonOf(SEASON_HOURS).id).toBe('summer');
+    expect(seasonOf(SEASON_HOURS * 3 + 1).id).toBe('winter');
+    expect(seasonOf(SEASON_HOURS * 4 + 1).id).toBe('spring');
+    expect(hoursToNextSeason(0)).toBe(SEASON_HOURS);
+    expect(hoursToNextSeason(SEASON_HOURS - 1)).toBe(1);
   });
 
   it('leave a year of grain within 3% of a year without seasons', () => {
@@ -137,23 +137,23 @@ describe('seasons', () => {
     const s = richGame();
     let withSeasons = 0;
     let without = 0;
-    for (let day = 1; day <= SEASON_DAYS * 4; day++) {
-      s.turn = day;
+    for (let day = 1; day <= SEASON_HOURS * 4; day++) {
+      s.time = day;
       withSeasons += netProduction(s, s.villages.v1).grain + 1000;
       without += netProduction(s, s.villages.v1, false).grain + 1000;
     }
     expect(Math.abs(withSeasons / without - 1)).toBeLessThanOrEqual(0.03);
   });
 
-  it('slow anything that sets out in winter by a day', () => {
+  it('slow anything that sets out in winter by an hour', () => {
     const s = richGame();
     s.villages.v1.troops = units({ axe: 10 });
     const camp = Object.values(s.villages).find((v) => v.owner === 'barbarian' && !v.oasis && !v.relic)!;
-    s.turn = 40;
+    s.time = 40;
     const summer = checkSend(s, 'v1', camp.id, units({ axe: 10 }), 'raid', defaultPlan('raid')).travel;
-    s.turn = SEASON_DAYS * 3 + 5;
+    s.time = SEASON_HOURS * 3 + 5;
     const winter = checkSend(s, 'v1', camp.id, units({ axe: 10 }), 'raid', defaultPlan('raid')).travel;
-    expect(winter).toBe(summer + 1);
+    expect(winter).toBeCloseTo(summer + 1, 9);
   });
 });
 

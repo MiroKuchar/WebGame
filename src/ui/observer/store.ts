@@ -69,7 +69,7 @@ useGame.subscribe((s, prev) => {
     useObserver.setState(fresh(a.gameId, a.tribeOrder.length));
     return;
   }
-  if (a.turn === b.turn) return;
+  if (Math.floor(a.time) === Math.floor(b.time)) return;
   const items = worldNews(b, a);
   if (items.length) useObserver.setState((o) => ({ news: [...o.news, ...items].slice(-MAX_NEWS) }));
 });

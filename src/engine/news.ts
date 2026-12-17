@@ -1,4 +1,5 @@
-import { RELICS, RELIC_HOLD_TURNS, RELICS_TO_WIN } from '../data/relics';
+import { whenText } from './calendar';
+import { RELICS, RELIC_HOLD_HOURS, RELICS_TO_WIN } from '../data/relics';
 import { ownerName } from './diplomacy';
 import type { GameState, Owner, VillageId } from './types';
 
@@ -23,7 +24,7 @@ const pactKey = (a: Owner, b: Owner) => (a < b ? `${a}|${b}` : `${b}|${a}`);
  * so the engine needs no news of its own.
  */
 export function worldNews(before: GameState, after: GameState): NewsItem[] {
-  const turn = before.turn;
+  const turn = before.time;
   const name = (o: Owner) => ownerName(after, o);
   const out: NewsItem[] = [];
 
@@ -53,7 +54,7 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
   const had = new Map(before.pacts.map((p) => [pactKey(p.a, p.b), p]));
   const has = new Map(after.pacts.map((p) => [pactKey(p.a, p.b), p]));
   for (const [k, p] of has) {
-    if (!had.has(k)) out.push({ turn, kind: 'pact', text: `${name(p.a)} and ${name(p.b)} swore a pact until day ${p.until}.`, owners: [p.a, p.b] });
+    if (!had.has(k)) out.push({ turn, kind: 'pact', text: `${name(p.a)} and ${name(p.b)} swore a pact until ${whenText(p.until)}.`, owners: [p.a, p.b] });
   }
   for (const [k, p] of had) {
     const gone = (o: Owner) => o !== 'player' && o !== 'barbarian' && after.tribes[o]?.fallen !== undefined;
@@ -70,11 +71,11 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
   // The relic race, and its end.
   const racer = after.relicRace?.owner;
   if (racer !== before.relicRace?.owner) {
-    if (racer) out.push({ turn, kind: 'race', text: `${name(racer)} holds ${RELICS_TO_WIN} relics: ${RELIC_HOLD_TURNS} days and it rules the land.`, owners: [racer] });
+    if (racer) out.push({ turn, kind: 'race', text: `${name(racer)} holds ${RELICS_TO_WIN} relics: ${RELIC_HOLD_HOURS} hours and it rules the land.`, owners: [racer] });
     else if (before.relicRace) out.push({ turn, kind: 'race', text: `${name(before.relicRace.owner)} lost its hold on the relics. The race is open again.`, owners: [before.relicRace.owner] });
   }
   if (after.outcome && !before.outcome && after.outcome.by) {
-    out.push({ turn, kind: 'victory', text: `${name(after.outcome.by)} has won: it held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_TURNS} days.`, owners: [after.outcome.by] });
+    out.push({ turn, kind: 'victory', text: `${name(after.outcome.by)} has won: it held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours.`, owners: [after.outcome.by] });
   }
   return out;
 }

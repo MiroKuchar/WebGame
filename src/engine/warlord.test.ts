@@ -7,12 +7,12 @@ import { applyAction } from './actions';
 import { applyLeader, planEffects } from './combat/modifiers';
 import { checkSend } from './movement';
 import { newGame } from './newGame';
-import { OASIS_QUIET_TURNS, OASIS_RANGE } from './oasis';
-import { withoutRivals } from './testing';
+import { OASIS_QUIET_HOURS, OASIS_RANGE } from './oasis';
+import { withoutRivals, nextHour } from './testing';
 import type { BattleReport, GameAction, GameEvent, GameState, Village } from './types';
 import { grossProduction, netProduction } from './village';
 import { leaderBonus, xpForKills } from './warlord';
-import { distance, reveal, travelTurns } from './world';
+import { distance, reveal, travelHours } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -21,7 +21,7 @@ const run = (state: GameState, action: GameAction): GameState => {
   return r.state;
 };
 const endTurns = (s: GameState, n: number) => {
-  for (let i = 0; i < n; i++) s = run(s, { type: 'endTurn' });
+  for (let i = 0; i < n; i++) s = run(s, nextHour(s));
   return s;
 };
 const battles = (s: GameState) => s.reports.filter((r) => r.kind === 'battle') as BattleReport[];
@@ -63,7 +63,7 @@ describe('the Hero', () => {
         expect(s.warlord.away).toBe(true);
         expect(checkSend(s, 'v1', camp.id, units({ axe: 1 }), 'raid', undefined, true).ok).toBe(false);
       }
-      for (let i = 0; i < 20 && (s.warlord.away || battles(s).length === 0); i++) s = run(s, { type: 'endTurn' });
+      for (let i = 0; i < 20 && (s.warlord.away || battles(s).length === 0); i++) s = run(s, nextHour(s));
       return s;
     };
     const led = attack(true);
@@ -106,13 +106,13 @@ describe('the Hero', () => {
     expect(e.all.defClass.ranged).toBeCloseTo(0.9);
   });
 
-  it('Quartermaster: armies the Hero leads arrive a turn sooner', () => {
+  it('Quartermaster: armies the Hero leads march 25% faster', () => {
     const s = game({ axe: 10 });
     const camp = nearestCamp(s);
     const normal = checkSend(s, 'v1', camp.id, units({ axe: 10 }), 'raid', undefined, true).travel;
     s.warlord.talents.push('quartermaster');
     const quick = checkSend(s, 'v1', camp.id, units({ axe: 10 }), 'raid', undefined, true).travel;
-    expect(quick).toBe(Math.max(1, normal - 1));
+    expect(quick).toBeCloseTo(normal * 0.75, 9);
   });
 
   it('when the army is wiped out the Hero escapes alone, badly hurt, and heals at home', () => {
@@ -120,7 +120,7 @@ describe('the Hero', () => {
     const camp = nearestCamp(s);
     camp.troops = units({ spear: 200 });
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ axe: 2 }), mission: 'assault', warlord: true });
-    for (let i = 0; i < 10 && battles(s).length === 0; i++) s = run(s, { type: 'endTurn' });
+    for (let i = 0; i < 10 && battles(s).length === 0; i++) s = run(s, nextHour(s));
     const r = battles(s)[0];
     expect(r.warlord?.escaped).toBe(true);
     const back = s.movements.find((m) => m.warlord);
@@ -128,7 +128,7 @@ describe('the Hero', () => {
     expect(back && Object.values(back.troops).every((n) => n === 0)).toBe(true);
     expect(s.warlord.health).toBeLessThan(MIN_HEALTH_TO_LEAD + 20);
     s.warlord.health = 10;
-    while (s.warlord.away) s = run(s, { type: 'endTurn' });
+    while (s.warlord.away) s = run(s, nextHour(s));
     expect(checkSend(s, 'v1', camp.id, units({}), 'reinforce', undefined, true).ok).toBe(false);
     const h = s.warlord.health;
     s = endTurns(s, 2);
@@ -142,7 +142,7 @@ describe('the Hero', () => {
       const camp = nearestCamp(s);
       s.movements.push({
         id: 'mX', kind: 'raid', plan: defaultPlan('raid'), homeId: camp.id, fromId: camp.id, toId: 'v1',
-        troops: units({ axe: 40 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 2,
+        troops: units({ axe: 40 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 0, arriveAt: 1,
       });
       s = endTurns(s, 1);
       return battles(s)[0];
@@ -159,7 +159,7 @@ describe('the Hero', () => {
     other.owner = 'player';
     other.barbarian = undefined;
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: other.id, troops: units({}), mission: 'reinforce', warlord: true });
-    while (s.warlord.away) s = run(s, { type: 'endTurn' });
+    while (s.warlord.away) s = run(s, nextHour(s));
     expect(s.warlord.homeId).toBe(other.id);
   });
 
@@ -172,7 +172,7 @@ describe('the Hero', () => {
     s.villages.v1.loyalty = 5;
     s.movements.push({
       id: 'mX', kind: 'assault', plan: defaultPlan('assault'), homeId: enemy.id, fromId: enemy.id, toId: 'v1',
-      troops: units({ axe: 60, noble: 1 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departTurn: 1, arriveTurn: 2,
+      troops: units({ axe: 60, noble: 1 }), loot: { timber: 0, clay: 0, ore: 0, grain: 0 }, departAt: 0, arriveAt: 1,
     });
     // A camp has no Nobles of its own, so pretend a tribe sent them.
     s.tribes = { t9: { id: 't9', name: 'Test Tribe', chieftain: 'X', color: '#fff', personality: 'aggressor', culture: 'norse', attitude: {} } };
@@ -219,7 +219,7 @@ describe('oases', () => {
     const o = nearestOasis(s);
     expect(applyAction(s, { type: 'claimOasis', villageId: 'v1', oasisId: o.id }).ok).toBe(false); // beasts still there
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: o.id, troops: units({ lightCav: 40 }), mission: 'assault' });
-    s = endTurns(s, travelTurns(distance(s.villages.v1, o), 7));
+    s = endTurns(s, travelHours(distance(s.villages.v1, o), 7));
     const r = battles(s)[0];
     expect(r.attackerWon).toBe(true);
     expect(r.spoils).toBeGreaterThan(0);
@@ -233,7 +233,7 @@ describe('oases', () => {
     expect(after - before).toBe(Math.round(fieldsOut * (1 + o.oasis!.bonus)) - fieldsOut);
 
     // Held: the beasts never come back.
-    s = endTurns(s, OASIS_QUIET_TURNS + 3);
+    s = endTurns(s, OASIS_QUIET_HOURS + 3);
     expect(Object.values(s.villages[o.id].troops).every((n) => n === 0)).toBe(true);
     // Released: they return.
     s = run(s, { type: 'releaseOasis', oasisId: o.id });
@@ -266,7 +266,7 @@ describe('oases', () => {
 });
 
 describe('a Hero campaign (rivals present)', () => {
-  it('120 days (through a winter) of clearing oases: levels, talents, a claimed oasis, and the state stays consistent', () => {
+  it('120 hours (through a winter) of clearing oases: levels, talents, a claimed oasis, and the state stays consistent', () => {
     let s = newGame(5);
     const home = s.villages[s.warlord.homeId];
     Object.assign(home.buildings, { hall: 5, barracks: 5, warehouse: 12, granary: 12, wall: 5 });
@@ -278,7 +278,7 @@ describe('a Hero campaign (rivals present)', () => {
         .sort((a, b) => distance(st.villages[st.warlord.homeId], a) - distance(st.villages[st.warlord.homeId], b));
     let sent = 0;
     let claimed = 0;
-    for (let day = 0; day < 120 && !s.outcome; day++) {
+    for (let hour = 0; hour < 160 && !s.outcome; hour++) {
       const w = s.warlord;
       const at = s.villages[w.homeId];
       while (s.warlord.points > 0) s = run(s, { type: 'spendPoint', stat: 'might' });
@@ -301,7 +301,7 @@ describe('a Hero campaign (rivals present)', () => {
           sent++;
         }
       }
-      s = run(s, { type: 'endTurn' });
+      s = run(s, nextHour(s));
       // Invariants.
       expect(s.warlord.away).toBe(s.movements.some((m) => m.warlord));
       expect(s.warlord.health).toBeGreaterThanOrEqual(0);

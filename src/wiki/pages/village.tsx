@@ -1,10 +1,13 @@
+import { useGame } from '../../store/gameStore';
+import { formatEta } from '../../store/clock';
+import { DEFAULT_SPEED } from '../../data/speed';
 import type { ReactNode } from 'react';
 import { BUILDING_IDS, BUILDINGS, type BuildingId } from '../../data/buildings';
 import { FIELD_NAMES, FIELD_POP_PER_LEVEL, GRAIN_FIELD_BONUS, MAX_FIELD_LEVEL } from '../../data/fields';
 import { RESOURCE_INFO, RESOURCE_KEYS, type ResourceKey } from '../../data/resources';
 import { TRAINABLE_IDS, UNITS } from '../../data/units';
 import { RESEARCH_SMITHY, RESEARCH_STEP } from '../../data/research';
-import { levelCost, levelTurns } from '../../engine/construction';
+import { levelCost, levelHours } from '../../engine/construction';
 import type { ConstructionTarget } from '../../engine/types';
 import { playerVillages } from '../../engine/village';
 import { effectAt } from '../../ui/effects';
@@ -14,18 +17,25 @@ import type { WikiPage } from '../types';
 const FIELD_ICON: Record<ResourceKey, string> = { timber: 'wood', clay: 'clay', ore: 'iron', grain: 'grain' };
 const BUILDING_ICON = (id: BuildingId): string => id;
 
+/** Real time a span of game building hours takes at the open world's speed (25× with no game open). */
+function BuildTime({ hours }: { hours: number }) {
+  const speed = useGame((s) => s.game?.speed) ?? DEFAULT_SPEED;
+  return <>{formatEta((hours * 3_600_000) / speed.build)}</>;
+}
+
 /** Cost, time and effect of every level. Time is shown with a level-1 Main Building. */
 function LevelTable({ target, max }: { target: ConstructionTarget; max: number }) {
   const rows = Array.from({ length: max }, (_, i) => {
     const level = i + 1;
-    return [level, <Res key="cost" r={levelCost(target, level)} />, levelTurns(target, level, 1), effectAt(target, level)];
+    return [level, <Res key="cost" r={levelCost(target, level)} />, <BuildTime key="t" hours={levelHours(target, level, 1)} />, effectAt(target, level)];
   });
-  return <Table head={['Level', 'Cost', 'Days', 'Effect']} rows={rows} />;
+  return <Table head={['Level', 'Cost', 'Time', 'Effect']} rows={rows} />;
 }
 
 const levelsNote = (
   <p className="muted small">
-    Days are with a level-1 <L to="building:hall">Main Building</L>; each Main Building level makes building 5% faster. <L to="culture:franks">Franks</L> build 10% faster, and{' '}
+    Times are real time at this world's speed (at 25× with no game open), with a level-1 <L to="building:hall">Main Building</L>; each Main Building
+    level makes building 5% faster. <L to="culture:franks">Franks</L> build 10% faster, and{' '}
     <L to="culture:slavs">Slavs</L> pay 20% less for the Wall.
   </p>
 );
@@ -59,7 +69,7 @@ const NOTES: Record<BuildingId, () => ReactNode> = {
   barracks: () => (
     <ul>
       <li>Trains {TRAINABLE_IDS.filter((u) => UNITS[u].building === 'barracks').map((u, i) => <span key={u}>{i > 0 && ', '}<L to={`unit:${u}`}>{UNITS[u].name}</L></span>)}.</li>
-      <li>Training points per day grow with the level; each unit needs a set number of points.</li>
+      <li>Training points per hour grow with the level; each unit needs a set number of points.</li>
     </ul>
   ),
   stable: () => (
@@ -133,7 +143,7 @@ function buildingPage(id: BuildingId): WikiPage {
                   requires.length ? requires.map(([r, l], i) => <span key={r}>{i > 0 && ', '}<L to={`building:${r}`}>{BUILDINGS[r].name}</L> {l}</span>) : 'nothing',
                 ],
                 ['Max level', b.maxLevel],
-                ['People', `+${b.popPerLevel} per level (each eats 1 grain a day)`],
+                ['People', `+${b.popPerLevel} per level (each eats 1 grain an hour)`],
                 ['Level 1 costs', <Res key="cost" r={levelCost(target, 1)} />],
               ]}
             />
