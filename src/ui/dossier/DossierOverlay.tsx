@@ -23,7 +23,7 @@ import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 import { OASIS_NAME, TERRAIN_NAME, TIER_NAME } from '../map/mapDraw';
 import { ClanLink, VillageLink } from './Links';
-import { openReportAnywhere, showOnMap, useDossier } from './store';
+import { enterVillage, openReportAnywhere, showOnMap, useDossier } from './store';
 
 /*
  * The details window: one village or one clan, opened from any name in the game. It shows only what the
@@ -105,6 +105,11 @@ function VillageDossier({ id }: { id: string }) {
           </p>
         </div>
         <div className="dossier-actions">
+          {game.observer && !v.oasis && (
+            <button className="primary" onClick={() => enterVillage(v.id)}>
+              <Icon name="village" /> Open village
+            </button>
+          )}
           {v.owner === 'player' && (
             <button
               onClick={() => {
@@ -418,7 +423,12 @@ function VillageTroops({ facts }: { facts: VillageFacts }) {
 }
 
 /** Does a report concern this village? */
-const about = (r: Report, id: string) => (r.kind === 'scout' ? r.targetVillageId === id : r.defenderVillageId === id || r.attackerVillageId === id);
+const about = (r: Report, id: string) => (r.kind === 'scout' ? r.targetVillageId === id || r.attackerVillageId === id : r.defenderVillageId === id || r.attackerVillageId === id);
+
+/** Every report about one village: the Battles tab of an observed village screen. */
+export function VillageReports({ game, id }: { game: GameState; id: string }) {
+  return <ReportList game={game} filter={(r) => about(r, id)} empty="No reports about this village yet." />;
+}
 
 /** Reports matching a filter, newest first; click one to read it. */
 function ReportList({ game, filter, empty }: { game: GameState; filter: (r: Report) => boolean; empty: string }) {

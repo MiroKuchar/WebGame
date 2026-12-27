@@ -1,32 +1,37 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CULTURES } from '../../data/cultures';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
-import type { GameState, TribeId } from '../../engine/types';
+import { PHASE_NAME } from '../../engine/aiPlan';
+import type { GameState, TribeId, VillageRole } from '../../engine/types';
 import { ledgerRow, type LedgerRow } from '../../engine/worldStats';
 import { fmt } from '../charts/chartUtils';
 import { Pager } from '../components/Pager';
-import { ClanLink } from '../dossier/Links';
+import { ClanLink, VillageLink } from '../dossier/Links';
 import { openClan } from '../dossier/store';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 
 /*
- * The ledger: every living clan in one sortable table, in three views (economy, military, battles) so it
+ * The ledger: every living clan in one sortable table, in four views (economy, military, battles, plans) so it
  * fits the window. Click a column to sort by it, a row to open the clan's details.
  */
 
-type View = 'economy' | 'military' | 'battles';
+type View = 'economy' | 'military' | 'battles' | 'plans';
 interface Column {
   id: string;
   head: ReactNode;
   title: string;
-  value: (r: LedgerRow) => number;
-  show?: (r: LedgerRow) => ReactNode;
+  value: (r: LedgerRow, game: GameState) => number;
+  show?: (r: LedgerRow, game: GameState) => ReactNode;
 }
 
 const sum = (r: Record<string, number>) => Object.values(r).reduce((n, x) => n + x, 0);
 const pct = (a: number, b: number) => (b > 0 ? Math.round((100 * a) / b) : 0);
 const signed = (n: number) => `${n >= 0 ? '+' : ''}${fmt(n)}`;
+
+const PHASE_ORDER = Object.keys(PHASE_NAME);
+const withRole = (g: GameState, id: TribeId, role: VillageRole) => Object.values(g.tribes[id].ai?.roles ?? {}).filter((x) => x === role).length;
+const VIEW_LABEL: Record<View, string> = { economy: 'Economy', military: 'Military', battles: 'Battles', plans: 'Plans' };
 
 const COLUMNS: Record<View, Column[]> = {
   economy: [
@@ -34,7 +39,7 @@ const COLUMNS: Record<View, Column[]> = {
       (k): Column => ({
         id: k,
         head: <Icon name={RESOURCE_INFO[k].icon} />,
-        title: `${RESOURCE_INFO[k].name} a day${k === 'grain' ? ', after upkeep' : ''}`,
+        title: `${RESOURCE_INFO[k].name} an hour${k === 'grain' ? ', after upkeep' : ''}`,
         value: (r) => r.production[k],
         show: (r) => <span className={r.production[k] < 0 ? 'bad' : ''}>{signed(r.production[k])}</span>,
       }),
@@ -47,7 +52,7 @@ const COLUMNS: Record<View, Column[]> = {
       value: (r) => pct(sum(r.stores), sum(r.caps)),
       show: (r) => `${pct(sum(r.stores), sum(r.caps))}%`,
     },
-    { id: 'upkeep', head: 'Upkeep', title: 'Grain eaten a day by people and troops', value: (r) => r.upkeep },
+    { id: 'upkeep', head: 'Upkeep', title: 'Grain eaten an hour by people and troops', value: (r) => r.upkeep },
   ],
   military: [
     { id: 'might', head: <Icon name="attack" />, title: 'Might: the strength of its troops', value: (r) => r.might },
@@ -66,6 +71,33 @@ const COLUMNS: Record<View, Column[]> = {
     { id: 'robbed', head: 'Robbed', title: 'Resources lost to raiders', value: (r) => r.totals.lootLost },
     { id: 'taken', head: 'Taken', title: 'Villages captured', value: (r) => r.totals.captured },
   ],
+  plans: [
+    {
+      id: 'phase',
+      head: 'Phase',
+      title: 'How far the clan has come: opening, farming, building up, expanding',
+      value: (r, g) => PHASE_ORDER.indexOf(g.tribes[r.id].ai?.phase ?? 'opening'),
+      show: (r, g) => PHASE_NAME[g.tribes[r.id].ai?.phase ?? 'opening'],
+    },
+    { id: 'offense', head: 'Offense', title: 'Villages that build attack armies', value: (r, g) => withRole(g, r.id, 'offense') },
+    { id: 'defense', head: 'Defense', title: 'Villages that keep the clan safe', value: (r, g) => withRole(g, r.id, 'defense') },
+    { id: 'seen', head: <Icon name="scout" />, title: 'Villages of others its Scouts or armies have seen in the last three days', value: (r, g) => Object.keys(g.tribes[r.id].ai?.sightings ?? {}).length },
+    {
+      id: 'operation',
+      head: 'Joint strike',
+      title: 'Armies timed to land together',
+      value: (r, g) => g.tribes[r.id].ai?.operation?.waves.length ?? 0,
+      show: (r, g) => {
+        const op = g.tribes[r.id].ai?.operation;
+        if (!op) return <span className="muted">none</span>;
+        return (
+          <>
+            {op.waves.length} armies on <VillageLink id={op.targetId} />
+          </>
+        );
+      },
+    },
+  ],
 };
 
 const BASE: Column[] = [
@@ -79,7 +111,7 @@ export function Ledger({ game }: { game: GameState }) {
   const rows = useMemo(() => game.tribeOrder.filter((id) => game.tribes[id].fallen === undefined).map((id) => ledgerRow(game, id)), [game]);
   const columns = [...BASE, ...COLUMNS[view]];
   const col = columns.find((c) => c.id === sort.id) ?? BASE[1];
-  const sorted = [...rows].sort((a, b) => (sort.desc ? col.value(b) - col.value(a) : col.value(a) - col.value(b)));
+  const sorted = [...rows].sort((a, b) => (sort.desc ? 1 : -1) * (col.value(b, game) - col.value(a, game)));
   const [ref, fit] = useFit<HTMLDivElement>(30, 4);
   const paged = usePaged(sorted, Math.max(1, fit - 1));
   const by = (id: string) => setSort((s) => ({ id, desc: s.id === id ? !s.desc : true }));
@@ -94,9 +126,9 @@ export function Ledger({ game }: { game: GameState }) {
             {rows.length} standing{fallen > 0 ? `, ${fallen} fallen` : ''} · click a heading to sort, a clan for its details
           </span>
           <div className="seg" role="group" aria-label="Columns">
-            {(['economy', 'military', 'battles'] as View[]).map((v) => (
+            {(Object.keys(VIEW_LABEL) as View[]).map((v) => (
               <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>
-                {v === 'economy' ? 'Economy' : v === 'military' ? 'Military' : 'Battles'}
+                {VIEW_LABEL[v]}
               </button>
             ))}
           </div>
@@ -127,7 +159,7 @@ export function Ledger({ game }: { game: GameState }) {
                     <Icon name={CULTURES[game.tribes[r.id].culture].icon} /> {CULTURES[game.tribes[r.id].culture].name}
                   </td>
                   {columns.map((c) => (
-                    <td key={c.id}>{c.show ? c.show(r) : fmt(c.value(r))}</td>
+                    <td key={c.id}>{c.show ? c.show(r, game) : fmt(c.value(r, game))}</td>
                   ))}
                 </tr>
               ))}

@@ -31,6 +31,77 @@ export interface Tribe {
   lastProposal?: number;
   /** Game hour the tribe lost its last village. */
   fallen?: number;
+  /** What the clan knows and intends. Made when it first takes its turn. */
+  ai?: ClanPlan;
+}
+
+/** How far along a clan is, the way strong players pace a game. It only moves forward. */
+export type ClanPhase = 'opening' | 'farming' | 'buildup' | 'expansion';
+/** What a clan village is for. */
+export type VillageRole = 'offense' | 'defense' | 'hybrid';
+
+/** What a clan last saw of another clan's (or the player's) village, from Scouts or a battle. */
+export interface ClanSighting {
+  at: number;
+  troops: UnitCounts;
+  wall: number;
+  loyalty: number;
+  resources?: Resources;
+  buildings?: Partial<Record<BuildingId, number>>;
+  /** No Scout came back at this hour: next time more go. */
+  failedAt?: number;
+}
+
+/** What a clan remembers of a barbarian camp it farms. */
+export interface FarmRecord {
+  /** Last raid that reached it (or is about to). */
+  hitAt: number;
+  /** Stores left behind by that raid. */
+  left: number;
+  /** The biggest garrison met there. */
+  garrison?: UnitCounts;
+  /** A raid cost more than it brought: leave the camp alone until this hour. */
+  restUntil?: number;
+}
+
+/** One army of a joint strike. */
+export interface OperationWave {
+  villageId: VillageId;
+  kind: 'clear' | 'noble';
+  troops: UnitCounts;
+  plan: BattlePlan;
+  departAt: number;
+  landAt: number;
+  sent?: boolean;
+}
+
+/** Several armies timed to land together: clearing waves first, Nobles last. */
+export interface Operation {
+  targetId: VillageId;
+  /** Who held the target when it was planned; if it changes hands, the operation is off. */
+  targetOwner: Owner;
+  landAt: number;
+  waves: OperationWave[];
+}
+
+/** Defenders lent to a threatened village of the same clan. They go home when the danger has passed. */
+export interface Loan {
+  fromId: VillageId;
+  toId: VillageId;
+  troops: UnitCounts;
+  until: number;
+}
+
+export interface ClanPlan {
+  phase: ClanPhase;
+  plannedAt: number;
+  roles: Record<VillageId, VillageRole>;
+  sightings: Record<VillageId, ClanSighting>;
+  farms: Record<VillageId, FarmRecord>;
+  operation?: Operation;
+  loans: Loan[];
+  /** When each owner last attacked this clan. */
+  attackedBy: Partial<Record<Owner, number>>;
 }
 
 /** A non-aggression pact: neither side may attack the other until it ends. */
@@ -163,6 +234,8 @@ export interface Movement {
   spotted?: boolean;
   /** The Warlord marches with this army. */
   warlord?: boolean;
+  /** Part of a joint strike. */
+  wave?: WaveTag;
   /** The village that owns these troops (they come back here). */
   homeId: VillageId;
   fromId: VillageId;
@@ -173,6 +246,13 @@ export interface Movement {
   /** Game hours. */
   departAt: number;
   arriveAt: number;
+}
+
+/** Which army of a joint strike this is. */
+export interface WaveTag {
+  n: number;
+  of: number;
+  noble: boolean;
 }
 
 export type BattleResult =
@@ -221,6 +301,8 @@ export interface BattleReport {
   siege?: { wall?: { before: number; after: number }; building?: { id: BuildingId; before: number; after: number } };
   /** Part of the loot that came from slain beasts. */
   spoils?: number;
+  /** The attack was one army of a joint strike. */
+  wave?: WaveTag;
   attackerVillageId: VillageId;
   defenderVillageId: VillageId;
   attackerOwner: Owner;
@@ -262,12 +344,18 @@ export interface ScoutReport {
   targetVillageId: VillageId;
   sent: number;
   lost: number;
-  /** null when no scout came back. */
+  /** null when no scout came back (or when foreign Scouts saw a player's village: what they saw is theirs). */
   seen: IntelSnapshot | null;
+  /** Another clan's Scouts at a village of the player. */
+  foreign?: boolean;
   read: boolean;
 }
 
 export type Report = BattleReport | ScoutReport;
+
+/** Wars, the everyday raids on barbarian camps, and scouting. */
+export const reportClass = (r: Report): 'war' | 'farming' | 'scouting' =>
+  r.kind === 'scout' ? 'scouting' : r.mission === 'raid' && (r.defenderOwner === 'barbarian' || r.attackerOwner === 'barbarian') ? 'farming' : 'war';
 
 /** What the player knows about a village. */
 export interface Intel {

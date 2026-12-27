@@ -5,7 +5,7 @@ import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_HOURS, RELIC_IDS, RELICS_T
 import { UNIT_IDS, UNITS, type TrainingBuilding, type UnitClass, type UnitId } from '../data/units';
 import type { BattleEffects } from './combat/modifiers';
 import { aliveTribes, ownerName, villagesOf } from './diplomacy';
-import type { GameEvent, GameState, Owner, Village } from './types';
+import type { GameEvent, GameState, Owner, Village, VillageId } from './types';
 import { researchMods } from './research';
 import { population } from './village';
 
@@ -36,10 +36,21 @@ export const scoutPower = (state: GameState, owner: Owner): number => cultureOf(
 
 // ---------- relics ----------
 
+/** Which villages are shrines never changes, so each world state's list is looked up once. */
+const shrineCache = new WeakMap<VillageId[], VillageId[]>();
+function shrines(state: GameState): VillageId[] {
+  let list = shrineCache.get(state.villageOrder);
+  if (!list || list.some((id) => !state.villages[id]?.relic)) {
+    list = state.villageOrder.filter((id) => state.villages[id].relic);
+    shrineCache.set(state.villageOrder, list);
+  }
+  return list;
+}
+
 /** Relics an owner holds: the shrines it owns. */
 export function relicsOf(state: GameState, owner: Owner): RelicId[] {
   const out: RelicId[] = [];
-  for (const id of state.villageOrder) {
+  for (const id of shrines(state)) {
     const v = state.villages[id];
     if (v.relic && v.owner === owner) out.push(v.relic);
   }

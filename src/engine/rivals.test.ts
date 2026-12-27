@@ -4,7 +4,8 @@ import { RESOURCE_KEYS } from '../data/resources';
 import { BETRAYAL, DIFFICULTIES, GRIEVANCE, PACT_HOURS, PERSONALITIES } from '../data/tribes';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
-import { aiMilitary } from './ai';
+import { planOf } from './aiIntel';
+import { planStrike } from './aiWar';
 import { ownedTroops } from './army';
 import { attitude, COALITION_START, diplomacyTurn, hasPact, pactAnswer, tributeGain, villagesOf } from './diplomacy';
 import { checkSend } from './movement';
@@ -79,31 +80,34 @@ describe('rival tribes: growth and war', () => {
     }
   });
 
-  it('a warlike tribe goes for a rich, undefended player once the peace is over', () => {
-    const s = newGame(4);
+  /** A warlike clan, its peace with the player over, with an army at home and the player's village freshly scouted. */
+  const warReady = (s: GameState) => {
     const t = tribeWith(s, 'aggressor');
     const cap = capitalOf(s, t);
     setTime(s, DIFFICULTIES.normal.peaceHours);
-    cap.troops = units({ axe: 60, spear: 20 });
+    cap.troops = units({ axe: 150, spear: 20 });
+    // Next door, whatever the seed made of the map.
+    cap.x = s.villages.v1.x + 8;
+    cap.y = s.villages.v1.y;
     s.villages.v1.resources = { timber: 3000, clay: 3000, ore: 3000, grain: 3000 };
-    s.villages.v1.buildings.warehouse = 10;
-    s.villages.v1.buildings.granary = 10;
     s.tribes[t].attitude.player = -80;
-    const target = aiMilitary(s, cap, PERSONALITIES.aggressor);
-    expect(target?.id).toBe('v1');
+    const plan = planOf(s.tribes[t]);
+    plan.sightings.v1 = { at: s.time, troops: { ...s.villages.v1.troops }, wall: 0, loyalty: 100, resources: { ...s.villages.v1.resources } };
+    return { t, cap, plan, strike: () => planStrike(s, s.tribes[t], plan, PERSONALITIES.aggressor) };
+  };
+
+  it('a warlike tribe goes for a rich, weak player once the peace is over', () => {
+    const s = newGame(4);
+    const { cap, strike } = warReady(s);
+    expect(strike()?.id).toBe('v1');
     expect(s.movements.some((m) => m.homeId === cap.id && m.toId === 'v1')).toBe(true);
   });
 
   it('a pact keeps a tribe away, and the player cannot attack a pact partner either', () => {
     const s = newGame(4);
-    const t = tribeWith(s, 'aggressor');
-    const cap = capitalOf(s, t);
-    setTime(s, DIFFICULTIES.normal.peaceHours);
-    cap.troops = units({ axe: 60, spear: 20 });
-    s.villages.v1.resources = { timber: 3000, clay: 3000, ore: 3000, grain: 3000 };
-    s.tribes[t].attitude.player = -80;
+    const { t, cap, strike } = warReady(s);
     s.pacts.push({ a: 'player', b: t, until: s.time + PACT_HOURS });
-    expect(aiMilitary(s, cap, PERSONALITIES.aggressor)?.id).not.toBe('v1');
+    expect(strike()?.id).not.toBe('v1');
 
     s.villages.v1.troops = units({ axe: 10 });
     reveal(s.world, cap.x, cap.y, 1);

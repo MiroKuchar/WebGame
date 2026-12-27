@@ -12,20 +12,20 @@ export interface PersonalityDef {
   name: string;
   icon: string;
   description: string;
-  /** Share of the stores spent on troops each game hour. */
+  /** Share of the income spent on troops (half as much again once the opening is over). */
   troopShare: number;
   /** Win chance (from its own forecast) the tribe wants before it attacks. */
   minWin: number;
   /** Largest expected share of the strike force it accepts to lose. */
   maxLoss: number;
+  /** Attack ÷ defense it wants, going by its Scouts, before it strikes a clan. */
+  strikeOdds: number;
+  /** Offensive villages for every defensive one. */
+  offensePerDefense: number;
   /** Starting attitude towards everyone, and where attitude drifts back to. */
   baseAttitude: number;
   /** Attacks tribes it feels worse than this about. */
   hostility: number;
-  /** How much more it likes hitting an enemy than raiding a camp for the same loot. */
-  warlust: number;
-  /** How much the army should be made of each unit. */
-  armyMix: Partial<Record<UnitId, number>>;
   /** Desired building level per average field level (slope), plus an offset. */
   build: Partial<Record<BuildingId, [slope: number, offset: number]>>;
   /** Wants Envoys and new villages. */
@@ -45,10 +45,10 @@ export const PERSONALITIES: Record<Personality, PersonalityDef> = {
     troopShare: 0.5,
     minWin: 0.6,
     maxLoss: 0.4,
+    strikeOdds: 1.6,
+    offensePerDefense: 3,
     baseAttitude: -25,
     hostility: 10,
-    warlust: 3,
-    armyMix: { axe: 40, lightCav: 22, spear: 18, sword: 6, mountedArcher: 6, ram: 5, scout: 3 },
     build: { hall: [0.8, 1], barracks: [0.9, 1], stable: [0.6, -1], workshop: [0.4, -1], wall: [0.4, 0], watchtower: [0.2, 0], market: [0.3, 0], lodge: [0.2, 0], smithy: [0.45, -1], cellar: [0.2, 0] },
     expands: true,
     tributeValue: 0.6,
@@ -62,10 +62,10 @@ export const PERSONALITIES: Record<Personality, PersonalityDef> = {
     troopShare: 0.22,
     minWin: 0.85,
     maxLoss: 0.2,
+    strikeOdds: 2.5,
+    offensePerDefense: 1,
     baseAttitude: 25,
     hostility: -40,
-    warlust: 1,
-    armyMix: { spear: 28, sword: 22, archer: 25, axe: 10, lightCav: 8, heavyCav: 2, scout: 5 },
     build: { hall: [1, 1], barracks: [0.5, 0], stable: [0.3, -1], wall: [0.8, 0], watchtower: [0.4, 0], market: [0.4, 0], lodge: [0.4, -1], smithy: [0.35, -1], cellar: [0.5, 0] },
     expands: true,
     tributeValue: 1,
@@ -79,15 +79,25 @@ export const PERSONALITIES: Record<Personality, PersonalityDef> = {
     troopShare: 0.35,
     minWin: 0.7,
     maxLoss: 0.3,
+    strikeOdds: 2,
+    offensePerDefense: 2,
     baseAttitude: 0,
     hostility: -5,
-    warlust: 1.8,
-    armyMix: { axe: 26, lightCav: 32, spear: 16, sword: 6, archer: 8, mountedArcher: 5, ram: 2, scout: 5 },
     build: { hall: [0.9, 1], barracks: [0.7, 0], stable: [0.5, -1], workshop: [0.25, -1], wall: [0.5, 0], watchtower: [0.3, 0], market: [0.4, 0], lodge: [0.3, 0], smithy: [0.4, -1], cellar: [0.35, 0] },
     expands: true,
     tributeValue: 1.5,
     pactThreshold: 20,
   },
+};
+
+/**
+ * What each kind of village trains, by upkeep share. The offensive village is the classic full attack army
+ * (about two Axemen to one rider, some Rams); the defensive one mixes spears, swords and archers 1:2:2.
+ */
+export const ROLE_MIX: Record<'offense' | 'defense' | 'hybrid', Partial<Record<UnitId, number>>> = {
+  offense: { axe: 58, lightCav: 30, mountedArcher: 3, ram: 5, scout: 4 },
+  defense: { spear: 19, sword: 38, archer: 38, scout: 5 },
+  hybrid: { axe: 34, lightCav: 20, ram: 2, spear: 16, sword: 12, archer: 12, scout: 4 },
 };
 
 export interface DifficultyDef {
@@ -103,6 +113,14 @@ export interface DifficultyDef {
   startFields: number;
   /** From today, rival tribes mass their armies to take relic shrines. */
   relicStart: number;
+  /** Share of an attack army a clan commits against the player. */
+  commit: number;
+  /** Most villages that join one strike. */
+  coordinate: number;
+  /** Raiding parties a clan village keeps out farming camps. */
+  farmGroups: number;
+  /** Most villages that send help to a threatened one. */
+  support: number;
 }
 
 export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
@@ -115,6 +133,10 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     peaceHours: 40,
     startFields: 1,
     relicStart: 140,
+    commit: 0.6,
+    coordinate: 2,
+    farmGroups: 4,
+    support: 2,
   },
   normal: {
     id: 'normal',
@@ -125,6 +147,10 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     peaceHours: 30,
     startFields: 2,
     relicStart: 90,
+    commit: 1,
+    coordinate: 3,
+    farmGroups: 6,
+    support: 3,
   },
   hard: {
     id: 'hard',
@@ -135,6 +161,10 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     peaceHours: 20,
     startFields: 2,
     relicStart: 60,
+    commit: 1,
+    coordinate: 8,
+    farmGroups: 8,
+    support: 4,
   },
 };
 

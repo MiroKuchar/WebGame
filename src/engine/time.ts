@@ -3,17 +3,18 @@ import { mapResources } from '../data/resources';
 import { emptyUnits, TRAINING_BUILDINGS, UNIT_IDS, UNITS } from '../data/units';
 import { describeUnits, nextUnitHours, totalUnits, trainFor } from './army';
 import { aiTurn } from './ai';
+import { nextWaveAt, sendDueWaves } from './aiWar';
 import { barbarianTurn, spotIncoming } from './barbarians';
 import { regenLoyalty } from './conquest';
 import { completeConstruction, nextBuildAt } from './construction';
 import { checkVictory } from './realm';
 import { regrowBeasts } from './oasis';
 import { healWarlord } from './warlord';
-import { aliveTribes, diplomacyTurn, villagesOf } from './diplomacy';
+import { aliveTribes, diplomacyTurn } from './diplomacy';
 import { resolveArrival } from './movement';
 import { createRng, type Rng } from './rng';
 import { recordWorld } from './worldStats';
-import type { GameEvent, GameState, Village } from './types';
+import { reportClass, type GameEvent, type GameState, type Report, type Village } from './types';
 import { netProduction, storageCaps } from './village';
 import { completeResearch, nextResearchAt } from './research';
 import { updateChronicle } from './chronicle';
@@ -22,6 +23,8 @@ export const MAX_LOG = 200;
 export const MAX_REPORTS = 300;
 /** An observer sees every battle in the land, so keeps more. */
 export const OBSERVER_MAX_REPORTS = 600;
+/** Of those, at most this many raids on camps, and as many scoutings. */
+export const OBSERVER_MAX_MINOR = 150;
 /** Share of a barbarian village's normal garrison that comes back each game hour (at least 1 of each type). */
 export const BARBARIAN_REGEN = 0.15;
 /** At most this share of the home army deserts in one hour of famine. */
@@ -29,9 +32,9 @@ export const MAX_DESERTION = 0.1;
 /** Two moments closer than this (in game hours, about 4 ms) are the same moment. */
 export const EPS = 1e-9;
 
-/** The moment the next timed thing happens anywhere in the world: a build, research or an arrival. */
+/** The moment the next timed thing happens anywhere in the world: a build, research, a joint strike setting out or an arrival. */
 export function nextEventAt(state: GameState): number {
-  let t = nextResearchAt(state);
+  let t = Math.min(nextResearchAt(state), nextWaveAt(state));
   for (const id of state.villageOrder) {
     const v = state.villages[id];
     if (v.queue.length) t = Math.min(t, nextBuildAt(v));
@@ -119,7 +122,15 @@ export function advance(state: GameState, to: number): void {
 function finishEvents(state: GameState, events: GameEvent[]): void {
   events.sort((a, b) => a.at - b.at);
   state.log = [...state.log, ...events].slice(-MAX_LOG);
-  state.reports = state.reports.slice(-(state.observer ? OBSERVER_MAX_REPORTS : MAX_REPORTS));
+  state.reports = state.observer ? trimWorldReports(state.reports) : state.reports.slice(-MAX_REPORTS);
+}
+
+/** Clans raid camps and scout all day long: those reports have limits of their own, so they never push out the wars. */
+export function trimWorldReports(reports: Report[]): Report[] {
+  const left = { farming: OBSERVER_MAX_MINOR, scouting: OBSERVER_MAX_MINOR, war: OBSERVER_MAX_REPORTS - 2 * OBSERVER_MAX_MINOR };
+  const kept: Report[] = [];
+  for (let i = reports.length - 1; i >= 0; i--) if (left[reportClass(reports[i])]-- > 0) kept.push(reports[i]);
+  return kept.reverse();
 }
 
 /** Everything due at the current moment: finished builds and research, then arrivals in order. */
@@ -132,6 +143,7 @@ function resolveDue(state: GameState, rng: Rng, events: GameEvent[]): void {
     completeConstruction(v, now, v.owner === 'player' ? events : []);
   }
   completeResearch(state, events);
+  if (nextWaveAt(state) <= now + EPS) sendDueWaves(state);
   const arriving = state.movements
     .filter((m) => m.arriveAt <= now + EPS)
     .sort((a, b) => a.arriveAt - b.arriveAt || Number(a.id.slice(1)) - Number(b.id.slice(1)));
@@ -208,13 +220,14 @@ function desert(v: Village, deficit: number, at: number, events: GameEvent[]): v
 
 /** Tribes without villages are gone; a player without villages has lost. */
 export function checkFallen(state: GameState, events: GameEvent[]): void {
+  const landed = new Set(state.villageOrder.map((id) => state.villages[id].owner));
   for (const t of aliveTribes(state)) {
-    if (villagesOf(state, t.id).length > 0) continue;
+    if (landed.has(t.id)) continue;
     t.fallen = state.time;
     state.pacts = state.pacts.filter((p) => p.a !== t.id && p.b !== t.id);
     events.push({ at: state.time, kind: 'conquest', text: `${t.name} is no more: their last village has fallen.` });
   }
-  if (!state.observer && state.outcome?.kind !== 'defeat' && villagesOf(state, 'player').length === 0) {
+  if (!state.observer && state.outcome?.kind !== 'defeat' && !landed.has('player')) {
     state.outcome = { kind: 'defeat', at: state.time };
     state.playOn = undefined;
     events.push({ at: state.time, kind: 'warning', text: 'Your last village has fallen. Your tribe is scattered.' });

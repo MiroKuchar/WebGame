@@ -27,6 +27,7 @@ export function WorldMap({
   activeId = '',
   selection,
   onSelect,
+  onOpen,
   hint,
   showYou = true,
   focus,
@@ -40,6 +41,8 @@ export function WorldMap({
   activeId?: string;
   selection: Tile | null;
   onSelect: (tile: Tile | null) => void;
+  /** A double click on a tile. */
+  onOpen?: (tile: Tile) => void;
   /** Shown in the hover line while the pointer is off the map. */
   hint: ReactNode;
   showYou?: boolean;
@@ -54,7 +57,8 @@ export function WorldMap({
   const [box, setBox] = useState({ w: 600, h: 600 });
   // The view: zoom (1 = whole map) and the tile at the centre.
   const [view, setView] = useState(() =>
-    home ? { zoom: 3, cx: home.x + 0.5, cy: home.y + 0.5 } : { zoom: 1, cx: game.world.width / 2, cy: game.world.height / 2 },
+    // “Show on map” from another screen opens the map right there.
+    focus ? { zoom: 3, cx: focus.x + 0.5, cy: focus.y + 0.5 } : home ? { zoom: 3, cx: home.x + 0.5, cy: home.y + 0.5 } : { zoom: 1, cx: game.world.width / 2, cy: game.world.height / 2 },
   );
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
@@ -230,6 +234,10 @@ export function WorldMap({
             const moved = drag.current?.moved;
             drag.current = null;
             if (!moved) onSelect(tileFromEvent(e));
+          }}
+          onDoubleClick={(e) => {
+            const tile = tileFromEvent(e);
+            if (tile) onOpen?.(tile);
           }}
         />
         <canvas

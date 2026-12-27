@@ -46,6 +46,14 @@ export function showOnMap(x: number, y: number): void {
   }
 }
 
+/** Walks an observer into a village's own screen. Only observed worlds allow it: a player's rivals keep their secrets. */
+export function enterVillage(id: VillageId): void {
+  const game = useGame.getState().game;
+  if (!game?.observer || !game.villages[id] || game.villages[id].oasis) return;
+  useDossier.getState().close();
+  useObserver.getState().enter(id);
+}
+
 /** Opens a report on the reports screen of whichever mode is on. */
 export function openReportAnywhere(id: string): void {
   useDossier.getState().close();

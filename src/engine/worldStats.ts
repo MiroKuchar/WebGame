@@ -116,11 +116,11 @@ export interface LedgerRow {
   people: number;
   might: number;
   score: number;
-  /** Net per day (grain after upkeep). */
+  /** Net per hour (grain after upkeep). */
   production: Resources;
   stores: Resources;
   caps: Resources;
-  /** Grain eaten a day by people and troops. */
+  /** Grain eaten an hour by people and troops. */
   upkeep: number;
   troopsHome: number;
   troopsAway: number;

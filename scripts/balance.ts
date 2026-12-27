@@ -5,8 +5,12 @@
  *
  * Prints the combat table (what each culture's bonuses are worth in battle) and an AI-only tournament
  * (how each culture fares over whole games), then checks both against the balance targets.
+ * The games are shared out over a few processes; which process plays a game doesn't change its result.
  */
-import { combatTable, popSpread, SIDES, tournament } from '../src/engine/balance';
+import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { combatTable, playAiGame, popSpread, SIDES, summarize, type TribeResult } from '../src/engine/balance';
 
 const args = process.argv.slice(2);
 const arg = (name: string, fallback: number) => {
@@ -16,6 +20,46 @@ const arg = (name: string, fallback: number) => {
 const seeds = arg('seeds', 60);
 const turns = arg('hours', arg('turns', 300));
 const samples = arg('samples', 2000);
+
+// A helper process: plays every nth game and hands the results back.
+const helper = args.indexOf('--helper');
+if (helper >= 0) {
+  const [first, step] = args[helper + 1].split('/').map(Number);
+  for (let s = first; s < seeds; s += step) console.log(JSON.stringify([s, playAiGame(s, turns)]));
+  process.exit(0);
+}
+
+/** Plays all the games in several processes, leaving some of the computer free. */
+async function playAll(): Promise<TribeResult[][]> {
+  const workers = Math.max(1, Math.min(seeds, 8, availableParallelism() - 3));
+  const games: TribeResult[][] = [];
+  let done = 0;
+  await Promise.all(
+    Array.from(
+      { length: workers },
+      (_, i) =>
+        new Promise<void>((resolve, reject) => {
+          const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), '--helper', `${i}/${workers}`, '--seeds', `${seeds}`, '--hours', `${turns}`], {
+            stdio: ['ignore', 'pipe', 'inherit'],
+          });
+          let rest = '';
+          child.stdout.on('data', (chunk: Buffer) => {
+            const lines = (rest + chunk.toString()).split('\n');
+            rest = lines.pop()!;
+            for (const line of lines) {
+              const [s, result] = JSON.parse(line) as [number, TribeResult[]];
+              games[s] = result;
+              process.stdout.write(++done % 10 === 0 ? `${done}` : '.');
+            }
+          });
+          child.on('error', reject);
+          child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`A helper process stopped with code ${code}`))));
+        }),
+    ),
+  );
+  return games;
+}
+
 const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
 const pad = (s: string | number, n: number) => String(s).padStart(n);
 let failures = 0;
@@ -50,7 +94,7 @@ for (const r of combat.rows.filter((r) => r.side !== 'neutral')) {
 
 console.log(`\n== Tournament: ${seeds} AI-only games of ${turns} game hours (Normal), cultures and natures rotated over the tribes`);
 const t1 = Date.now();
-const t = tournament(seeds, turns, (s) => process.stdout.write(s % 10 === 9 ? `${s + 1}` : '.'));
+const t = summarize(await playAll(), turns);
 console.log(` (${((Date.now() - t1) / 1000).toFixed(0)}s)\n`);
 const days = Object.keys(t.summary[0].pop).map(Number);
 console.log(`culture    games ${days.map((d) => `pop h${d}`.padStart(9)).join('')}  villages  relics  fallen  wins`);

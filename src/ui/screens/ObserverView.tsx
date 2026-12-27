@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { whenText } from '../../engine/calendar';
+import { clockOf, dayOf, whenText } from '../../engine/calendar';
 import { CULTURES } from '../../data/cultures';
 import { RELICS } from '../../data/relics';
 import { PERSONALITIES } from '../../data/tribes';
@@ -16,7 +16,7 @@ import { fmt } from '../charts/chartUtils';
 import { ClockControls } from '../components/ClockControls';
 import { Pager } from '../components/Pager';
 import { ClanLink, VillageLink } from '../dossier/Links';
-import { openVillage } from '../dossier/store';
+import { enterVillage, openVillage } from '../dossier/store';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 import { WorldMap } from '../map/WorldMap';
@@ -24,16 +24,18 @@ import { Charts } from '../observer/Charts';
 import { Ledger } from '../observer/Ledger';
 import { OVERLAY_INFO, overlayHalo, overlayValues } from '../observer/overlay';
 import { OBSERVER_TABS, OVERLAYS, syncObserver, useObserver, type ObserverTab } from '../observer/store';
+import { Villages } from '../observer/Villages';
+import { VillageScreen } from '../observer/VillageScreen';
 import { World } from '../observer/World';
 import { ReportsView } from './ReportsView';
 
 const isClan = (o: Owner): o is TribeId => o !== 'player' && o !== 'barbarian';
 
-const TAB_LABEL: Record<ObserverTab, string> = { map: 'Map', ledger: 'Ledger', charts: 'Charts', reports: 'Reports', world: 'World' };
+const TAB_LABEL: Record<ObserverTab, string> = { map: 'Map', villages: 'Villages', ledger: 'Ledger', charts: 'Charts', reports: 'Reports', world: 'World' };
 
 /**
- * Observer mode: a world of AI clans, watched rather than played. Five screens: the map (with overlays,
- * standings, the followed clan and the news), the ledger of every clan, charts over time, every battle's
+ * Observer mode: a world of AI clans, watched rather than played. Six screens: the map (with overlays,
+ * standings, the followed clan and the news), every village (each opens its own screen), the ledger of every clan, charts over time, every battle's
  * report, and the land as a whole. Any village or clan name opens its details. Nothing here changes the world.
  */
 export function ObserverView() {
@@ -42,8 +44,9 @@ export function ObserverView() {
   const openWiki = useWiki((s) => s.openWiki);
   const tab = useObserver((s) => s.tab);
   const setTab = useObserver((s) => s.setTab);
+  const inside = useObserver((s) => (s.villageId ? game.villages[s.villageId] : undefined));
 
-  // H opens the wiki and 1–5 switch screens.
+  // H opens the wiki and 1–6 switch screens.
   useEffect(() => {
     syncObserver(game.gameId, game.tribeOrder.length);
     // Only when a new world opens.
@@ -92,6 +95,7 @@ export function ObserverView() {
         <ClockControls />
       </header>
       {tab === 'map' && <MapPage game={game} />}
+      {tab === 'villages' && (inside ? <VillageScreen game={game} village={inside} /> : <Villages game={game} />)}
       {tab === 'ledger' && <Ledger game={game} />}
       {tab === 'charts' && <Charts game={game} />}
       {tab === 'reports' && <ReportsView />}
@@ -151,7 +155,11 @@ function MapPage({ game }: { game: GameState }) {
             const v = tile ? villageAt(game, tile.x, tile.y) : undefined;
             if (v && isClan(v.owner)) useObserver.setState({ followed: v.owner });
           }}
-          hint="Click a village to follow its clan; Details shows everything about it. Drag to move, scroll to zoom."
+          onOpen={(tile) => {
+            const v = villageAt(game, tile.x, tile.y);
+            if (v) enterVillage(v.id);
+          }}
+          hint="Click a village to follow its clan, double-click to walk in. Drag to move, scroll to zoom."
           showYou={false}
         />
       </div>
@@ -176,9 +184,16 @@ function Selected({ game }: { game: GameState }) {
         <h2>
           <VillageLink id={v.id} />
         </h2>
-        <button onClick={() => openVillage(v.id)}>
-          <Icon name="eye" /> Details
-        </button>
+        <span className="card-actions">
+          {!v.oasis && (
+            <button className="primary" onClick={() => enterVillage(v.id)}>
+              <Icon name="village" /> Open
+            </button>
+          )}
+          <button onClick={() => openVillage(v.id)}>
+            <Icon name="eye" /> Details
+          </button>
+        </span>
       </div>
       <p className="small">
         <ClanLink owner={v.owner} /> · ({v.x}, {v.y}) · <Icon name="defense" /> {fmt(totalUnits(v.troops))} at home
@@ -298,6 +313,7 @@ function ClanCard({ game, id, onClose }: { game: GameState; id: TribeId; onClose
 }
 
 const NEWS_ICON: Record<NewsItem['kind'], string> = {
+  phase: 'banner',
   capture: 'noble',
   march: 'assault',
   pact: 'tribes',
@@ -338,8 +354,10 @@ function NewsFeed({ game }: { game: GameState }) {
         {paged.items.map((n, i) => {
           const v = n.villageId ? game.villages[n.villageId] : undefined;
           return (
-            <li key={`${n.turn}-${i}-${n.text}`} className={`${n.kind}${v ? ' clickable' : ''}`} onClick={v ? () => show(v.x, v.y) : undefined} title={v ? 'Show on the map' : undefined}>
-              <span className="news-day muted">{n.turn}</span>
+            <li key={`${n.at}-${i}-${n.text}`} className={`${n.kind}${v ? ' clickable' : ''}`} onClick={v ? () => show(v.x, v.y) : undefined} title={v ? 'Show on the map' : undefined}>
+              <span className="news-when muted" title={whenText(n.at)}>
+                <b>day {dayOf(n.at)}</b> {clockOf(n.at)}
+              </span>
               <Icon name={NEWS_ICON[n.kind]} />
               <span className="news-text">
                 {n.owners[0] && isClan(n.owners[0]) && game.tribes[n.owners[0]] && <i className="swatch-dot" style={{ background: game.tribes[n.owners[0]].color }} />} {n.text}

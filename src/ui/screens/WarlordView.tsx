@@ -41,7 +41,7 @@ export function WarlordView() {
             {w.xp} / {xpToNext(w.level)}
           </span>
         </div>
-        <div className="bar-row" title={`Heals ${healPerHour(w)} a day at home`}>
+        <div className="bar-row" title={`Heals ${healPerHour(w)} an hour at home`}>
           <span>Health</span>
           <div className="meter">
             <div className={w.health < MIN_HEALTH_TO_LEAD ? 'meter-fill hurt' : 'meter-fill health'} style={{ width: `${w.health}%` }} />

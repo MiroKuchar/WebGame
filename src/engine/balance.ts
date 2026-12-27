@@ -204,14 +204,18 @@ export interface CultureSummary {
 }
 
 export function tournament(seeds: number, turns = 300, onGame?: (s: number) => void): { summary: CultureSummary[]; games: number; wins: number } {
-  const all: TribeResult[] = [];
-  let wins = 0;
+  const games: TribeResult[][] = [];
   for (let s = 0; s < seeds; s++) {
-    const r = playAiGame(s, turns);
-    all.push(...r);
-    if (r.some((t) => t.won)) wins++;
+    games.push(playAiGame(s, turns));
     onGame?.(s);
   }
+  return summarize(games, turns);
+}
+
+/** Adds up finished games by culture. */
+export function summarize(games: TribeResult[][], turns: number): { summary: CultureSummary[]; games: number; wins: number } {
+  const all = games.flat();
+  const wins = games.filter((g) => g.some((t) => t.won)).length;
   const summary = CULTURE_IDS.map((c) => {
     const mine = all.filter((r) => r.culture === c);
     const avg = (f: (r: TribeResult) => number) => mine.reduce((s, r) => s + f(r), 0) / Math.max(1, mine.length);
@@ -225,7 +229,7 @@ export function tournament(seeds: number, turns = 300, onGame?: (s: number) => v
       wins: mine.filter((r) => r.won).length,
     };
   });
-  return { summary, games: seeds, wins };
+  return { summary, games: games.length, wins };
 }
 
 /** Best over worst average population at a checkpoint. */

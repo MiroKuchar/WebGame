@@ -8,6 +8,7 @@ import { applyLeader, planEffects, planProblems } from './combat/modifiers';
 import { catapultDamage, ramDamage, simulateBattle, takeLoot } from './combat/simulate';
 import { captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_HOURS } from './conquest';
 import { hasPact, ownerName, recordGrievance } from './diplomacy';
+import { recordClanBattle, recordClanScouting } from './aiIntel';
 import { DEFENDING_SCOUT_STRENGTH, observe, recordBattleIntel, recordSnapshot, tierForSurvivors } from './intel';
 import { deliverGoods } from './market';
 import { tallyBattle } from './worldStats';
@@ -229,10 +230,16 @@ function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent
   const survivors = sent - lost;
   const tier = tierForSurvivors(survivors);
   const seen = tier > 0 ? observe(target, tier as 1 | 2 | 3, state.time, rng) : null;
-  if (seen) {
+  const mine = home.owner === 'player';
+  if (!mine) recordClanScouting(state, home.owner, target, seen);
+  else if (seen) {
     recordSnapshot(state, target.id, seen);
     reveal(state.world, target.x, target.y, ARMY_SIGHT);
   }
+  sendHome(state, m, target, home, { ...emptyUnits(), scout: survivors });
+  // Foreign Scouts are only noticed where someone keeps watch: Scouts at home or a Watchtower.
+  const noticed = target.owner === 'player' && (defense > 0 || target.buildings.watchtower > 0);
+  if (!mine && !noticed && !state.observer) return;
 
   const report: ScoutReport = {
     kind: 'scout',
@@ -242,10 +249,22 @@ function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent
     targetVillageId: target.id,
     sent,
     lost,
-    seen,
-    read: false,
+    // What foreign Scouts saw of a player's village stays their secret.
+    seen: noticed && !mine ? null : seen,
+    ...(noticed && !mine ? { foreign: true } : {}),
+    read: !!state.observer,
   };
   state.reports.push(report);
+  if (noticed && !mine) {
+    events.push({
+      at: state.time,
+      kind: 'warning',
+      villageId: target.id,
+      reportId: report.id,
+      text: `Scouts of ${ownerName(state, home.owner)} from ${home.name} were seen at ${target.name}${lost ? `: ${lost === sent ? 'all' : lost} of ${sent} caught` : ''}.`,
+    });
+  }
+  if (!mine) return;
   events.push({
     at: state.time,
     kind: 'scout',
@@ -255,7 +274,6 @@ function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent
       ? `Scouts reached ${target.name} (intel tier ${tier}${lost ? `, ${lost} lost` : ''}).`
       : `No scout came back from ${target.name}.`,
   });
-  sendHome(state, m, target, home, { ...emptyUnits(), scout: survivors });
 }
 
 function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEvent[]): void {
@@ -358,6 +376,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
     if (target.barbarian) target.barbarian.grudge += mission === 'assault' ? 1.5 : 1;
   }
   recordGrievance(state, home.owner, target.owner, captured ? 'capture' : mission);
+  recordClanBattle(state, home.owner, target, target.owner, defenders, loot, outcome.attackerLosses);
   const attackerOwner = home.owner;
 
   if (!involvesPlayer && !state.observer) {
@@ -384,6 +403,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
     warlord: warlordNote,
     siege,
     spoils: spoils || undefined,
+    wave: m.wave,
     attackerVillageId: home.id,
     defenderVillageId: target.id,
     attackerOwner: home.owner,

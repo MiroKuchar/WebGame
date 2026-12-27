@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 import { worldNews, type NewsItem } from '../../engine/news';
-import type { TribeId } from '../../engine/types';
+import type { TribeId, VillageId } from '../../engine/types';
 import { useGame } from '../../store/gameStore';
 
-/** The observer's screens: keys 1–5. */
-export const OBSERVER_TABS = ['map', 'ledger', 'charts', 'reports', 'world'] as const;
+/** The observer's screens: keys 1–6. */
+export const OBSERVER_TABS = ['map', 'villages', 'ledger', 'charts', 'reports', 'world'] as const;
 export type ObserverTab = (typeof OBSERVER_TABS)[number];
 
 /** What the map's halos measure. */
@@ -18,6 +18,8 @@ interface ObserverUi {
   /** The observed world this screen state belongs to. */
   gameId: string | null;
   tab: ObserverTab;
+  /** The village whose own screen is open on the Villages tab; null shows the list. */
+  villageId: VillageId | null;
   followed: TribeId | null;
   selection: { x: number; y: number } | null;
   /** A tile the map should pan to; `key` changes for every new request. */
@@ -25,7 +27,10 @@ interface ObserverUi {
   overlay: Overlay;
   news: NewsItem[];
   onlyFollowed: boolean;
+  /** Goes to a screen; the Villages tab always starts at its list. */
   setTab(tab: ObserverTab): void;
+  /** Opens a village's own screen. */
+  enter(id: VillageId): void;
   follow(id: TribeId | null): void;
   select(tile: { x: number; y: number } | null): void;
   /** Selects a tile and pans the map to it. */
@@ -34,20 +39,22 @@ interface ObserverUi {
   setOnlyFollowed(b: boolean): void;
 }
 
-const fresh = (gameId: string | null, clans: number): Pick<ObserverUi, 'gameId' | 'tab' | 'followed' | 'selection' | 'focus' | 'overlay' | 'news' | 'onlyFollowed'> => ({
+const fresh = (gameId: string | null, clans: number): Pick<ObserverUi, 'gameId' | 'tab' | 'villageId' | 'followed' | 'selection' | 'focus' | 'overlay' | 'news' | 'onlyFollowed'> => ({
   gameId,
   tab: 'map',
+  villageId: null,
   followed: null,
   selection: null,
   focus: null,
   overlay: 'none',
-  news: [{ turn: 1, kind: 'pact', text: `${clans} clans wake in a wide land.`, owners: [] }],
+  news: [{ at: 0, kind: 'pact', text: `${clans} clans wake in a wide land.`, owners: [] }],
   onlyFollowed: false,
 });
 
 export const useObserver = create<ObserverUi>((set) => ({
   ...fresh(null, 0),
-  setTab: (tab) => set({ tab }),
+  setTab: (tab) => set({ tab, villageId: null }),
+  enter: (villageId) => set({ tab: 'villages', villageId }),
   follow(id) {
     set({ followed: id });
     const game = useGame.getState().game;
@@ -60,7 +67,7 @@ export const useObserver = create<ObserverUi>((set) => ({
   setOnlyFollowed: (onlyFollowed) => set({ onlyFollowed }),
 }));
 
-// A new observed world starts a fresh screen; each day adds its news (from comparing the world before and after).
+// A new observed world starts a fresh screen; every step in time adds its news (from comparing the world before and after).
 useGame.subscribe((s, prev) => {
   const a = s.game;
   const b = prev.game;
@@ -69,7 +76,6 @@ useGame.subscribe((s, prev) => {
     useObserver.setState(fresh(a.gameId, a.tribeOrder.length));
     return;
   }
-  if (Math.floor(a.time) === Math.floor(b.time)) return;
   const items = worldNews(b, a);
   if (items.length) useObserver.setState((o) => ({ news: [...o.news, ...items].slice(-MAX_NEWS) }));
 });

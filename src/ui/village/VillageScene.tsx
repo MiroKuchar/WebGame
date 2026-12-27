@@ -330,9 +330,10 @@ export function VillageScene({
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const hoverAs = (key: string) => (on: boolean) => setHover((h) => (on ? key : h === key ? null : h));
-  const culture = CULTURES[village.owner === 'player' ? game.culture : 'norse'];
+  const clan = village.owner !== 'player' && village.owner !== 'barbarian' ? game.tribes[village.owner] : undefined;
+  const culture = CULTURES[village.owner === 'player' ? game.culture : (clan?.culture ?? 'norse')];
   const roof = roofMat(culture.roof);
-  const banner = '#c0392b';
+  const banner = clan?.color ?? '#c0392b';
   const seed = village.x * 131 + village.y * 7;
   const season = seasonOf(game.time).id;
   const hallLevel = village.buildings.hall;

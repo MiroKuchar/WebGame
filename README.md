@@ -19,7 +19,8 @@ npm run dev      # http://localhost:5173
 npm test         # engine tests (Vitest)
 npm run build
 npm run sim -- --hours 300 --seed 1 --difficulty hard --bot   # headless game for balancing
-npm run balance -- --seeds 60 --hours 300 --samples 2000      # culture backtest (about 10 minutes)
+npm run balance -- --seeds 60 --hours 300 --samples 2000      # culture backtest (about a minute, on 8 cores)
+npm run war-stats -- --seed 7 --hours 480                 # how AI clans wage war: army sizes, scouting, farming, captures
 ```
 
 `npm run sim` plays a game without the UI. It plays the world game hour by game hour, prints each tribe's standing every `--every` hours (25 by default), counts attacks and captures, times every hour (the median, 95th percentile and slowest), and fails on broken invariants. With `--bot` a simple AI also plays your side; without it you stay idle.
@@ -78,15 +79,15 @@ Targets: each speciality is worth +3% to +10%, and no culture is more than 3% ah
 
 | Culture | Pop. hour 100 | Pop. hour 200 | Pop. hour 300 | Villages | Relics | Wins |
 |---|---|---|---|---|---|---|
-| Norse | 165 | 303 | 459 | 2.57 | 0.09 | 0 |
-| Slavs | 164 | 294 | 442 | 2.45 | 0.11 | 0 |
-| Magyars | 161 | 291 | 430 | 2.40 | 0.09 | 0 |
-| Franks | 163 | 292 | 428 | 2.42 | 0.08 | 0 |
-| Celts | 161 | 290 | 432 | 2.44 | 0.07 | 0 |
+| Norse | 147 | 267 | 455 | 2.60 | 0.01 | 0 |
+| Slavs | 146 | 273 | 443 | 2.49 | 0.00 | 0 |
+| Magyars | 144 | 274 | 464 | 2.70 | 0.00 | 0 |
+| Franks | 148 | 274 | 461 | 2.70 | 0.00 | 0 |
+| Celts | 144 | 271 | 446 | 2.56 | 0.00 | 0 |
 
-Targets: the largest culture is at most 12% larger than the smallest at hour 200 (it is 4.3%), and no culture wins more than 1.5× its fair share. With 22 clans sharing the land, no clan wins within 300 game hours.
+Targets: the largest culture is at most 12% larger than the smallest at hour 200 (it is 2.6%), and no culture wins more than 1.5× its fair share. With 22 clans sharing the land, no clan wins within 300 game hours.
 
-**Pace in real time.** One game hour carries the weight one day had under turns, but clans grow about 20% faster per game hour than they did per day (about 295 people at hour 200 against about 240 at day 200). The quick early build levels are not the cause (the same pace without them): builds now take their exact time instead of being rounded up to whole days, and units step out of training as soon as they are paid for.
+**Pace.** Clans hold about 270 people at hour 200 and 450 at hour 300, a little less than in M13 (about 295 at hour 200) because more of their income goes into armies. The first barbarian villages are captured around hour 140 to 190. The first relic falls around hour 240 on Hard and 320 to 400 on Normal; from then on clans fight over them, and on some Hard worlds one of them wins the relic race around hour 500.
 
 **Other checks** (`src/engine/growth.test.ts` and the sims):
 
@@ -94,7 +95,9 @@ Targets: the largest culture is at most 12% larger than the smallest at hour 200
 - **Smithy research** is +3% attack and defense per level. In an even mirror battle, level 1 wins about 62%, level 2 76% and level 3 87%.
 - **Seasons** change the yearly grain by less than 3%: autumn's +25% and winter's −25% cancel out.
 - **Dominion** needs a quarter of all people. By hour 300 the largest AI clan holds about 7%, so it takes roughly 14 villages on Normal, a late-game goal next to the relic race.
-- **Speed:** on Hard (24 clans, about 270 villages) a game hour resolves in about 35 ms (median), 49 ms at the 95th percentile and 58 ms at worst. In play that is nothing (at 25× a game hour lasts 2 min 24 s); playing out 10 game days of time away takes about 8 s.
+- **Clan wars** (`npm run war-stats`, Normal, seeds 3, 7 and 11): from hour 288 on, a strike on another clan has a median of 150–220 troops and up to about 360 (it was 22–51 before M14), always after scouting, and 97–100% of them win. By hour 480 a clan owns about 850–970 troops (the largest about 1,300) in five or six villages. Farming parties have about 13–20 troops.
+- **The player** in simulated games of 480 hours, with a simple bot in charge (3 seeds each): no clan attacks on Easy, 0–1 on Normal, 1–6 on Hard, where one of the three games was lost.
+- **Speed:** on Hard (24 clans, about 270 villages) a game hour resolves in about 32 ms (median) and 64 ms at the 95th percentile over 480 hours, 84 ms at worst. In play that is nothing (at 25× a game hour lasts 2 min 24 s).
 
 ## Credits
 
@@ -122,3 +125,4 @@ In dev builds the store is on `window.__emberwild` (the wiki's on `window.__embe
 - [x] M11 Observer & polish: observer mode (a world of 21–25 AI clans and no player, watched at up to 16×, with standings, a followed clan and news of the land); reports laid out as two side cards, a rounds chart and the place's history; game-icons.net icons (CC BY 3.0) in place of the hand-drawn set; screens load on demand (main bundle 670 → 440 KB) and render without a flash once fetched; a calmer live clock and village redraw; faster battle maths; the interface grows with large windows; a Hero screen with a level road and its battles
 - [x] M12 Details & observer tools: a details window for every village and clan (fog of war kept: other villages show only what scouts and battles revealed, with the day seen); every village and clan name in reports, the Tribes screen and the Hero's battles opens it; report filters (kind, clan, village) and 300 reports kept; observers get a report for every battle (600 kept), an observer map with all armies and overlays (size, army, production, wealth, fighting), a clan ledger (economy, military, battles), charts over time for up to 8 clans, and a world page with totals, resource scarcity, leaders and trends
 - [x] M13 Real time: no more turns. Builds, training, research and marches finish at their own moment; resources and training run continuously; the world takes its turn every game hour and goes on while the game is closed (time away played out on Continue, up to 10 game days, with a summary). World speed at New game: 1×, 5×, 25×, 100× or Custom per part. Pause (not in Ironman), toasts for finished jobs, alerts and a flashing tab title for attacks, the next job in the tab title. Natural casualties: every defender who fights takes some of the winners with them (Travian's (loser ÷ winner)^1.5 rule), so only an empty village is free. Quartermaster is now +25% march speed. Reports open the newest report; travel shown in real time; wiki page Time and speed
+- [x] M14 Clans that play like people: AI clans go through phases (opening, farming, building up, expanding), give each village a job (attack, defense), farm barbarian camps with small right-sized parties, scout a rival before striking it and decide only by what the Scouts saw, strike with a whole attack army or not at all, time joint strikes and Noble trains to the minute, lend defenders to threatened villages, and send resources to their young villages. Difficulty scales what they commit against you. You are warned when foreign Scouts are caught or seen. Observers get a Villages tab and can walk into any village's own screen (read-only), see each clan's plan in the ledger, and filter farming apart from wars; the news shows proper times again. The behaviour follows guides by Tribal Wars players: the Tribal Wars Pocket Bible, Karmalot's guide, Openeye's farming guide and the InnoGames knowledge base

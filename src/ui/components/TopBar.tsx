@@ -129,7 +129,7 @@ export function TopBar({ village }: { village: Village }) {
 }
 
 /** One resource, counting up live between engine syncs. The tooltip says when the store is full (or empty). */
-function LiveResource({ village, k, net, cap }: { village: Village; k: ResourceKey; net: number; cap: number }) {
+export function LiveResource({ village, k, net, cap }: { village: Village; k: ResourceKey; net: number; cap: number }) {
   const amount = useLiveStock(village, k);
   const full = amount >= cap;
   const rate = Math.round(net);

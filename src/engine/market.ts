@@ -22,8 +22,8 @@ export function checkSendResources(state: GameState, fromId: VillageId, toId: Vi
   const merchants = merchantsNeeded(r);
   const travel = from && to ? marchHours(state, distance(from, to), MERCHANT_SPEED) : 0;
   const fail = (reason: string) => ({ ok: false as const, reason, travel, merchants });
-  if (!from || from.owner !== 'player') return fail('Unknown village');
-  if (!to || to.owner !== 'player' || to.id === from.id) return fail('Merchants only travel between your own villages');
+  if (!from || from.owner === 'barbarian') return fail('Unknown village');
+  if (!to || to.owner !== from.owner || to.id === from.id) return fail('Merchants only travel between your own villages');
   if (from.buildings.market < 1) return fail('Build a Marketplace first');
   if (!RESOURCE_KEYS.every((k) => Number.isInteger(r[k]) && r[k] >= 0)) return fail('Invalid amounts');
   if (merchants === 0) return fail('Choose what to send');
@@ -97,7 +97,7 @@ export function checkExchange(v: Village, give: ResourceKey, get: ResourceKey, a
   if (give === get) return { ok: false, reason: 'Choose two different resources' };
   if (!Number.isInteger(amount) || amount <= 0) return { ok: false, reason: 'Choose an amount' };
   if (amount > v.resources[give]) return { ok: false, reason: 'Not enough to trade' };
-  if (amount > exchangeLeft(v)) return { ok: false, reason: `Traders take at most ${exchangeLeft(v)} more today` };
+  if (amount > exchangeLeft(v)) return { ok: false, reason: `Traders take at most ${exchangeLeft(v)} more this hour` };
   return { ok: true };
 }
 

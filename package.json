@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "sim": "tsx scripts/sim.ts",
     "balance": "tsx scripts/balance.ts",
+    "war-stats": "tsx scripts/war-stats.ts",
     "icons": "tsx scripts/gen-icons.ts"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
 import { emptyUnits } from '../data/units';
+import { forgetVillage } from './aiIntel';
 import type { Rng } from './rng';
 import { releaseOasesOf } from './oasis';
 import { warlordFlees } from './warlord';
@@ -77,6 +78,7 @@ export function captureVillage(state: GameState, v: Village, newOwner: Owner, ga
   });
 
   delete state.intel[v.id];
+  forgetVillage(state, v.id);
   releaseOasesOf(state, v.id);
   if (oldOwner === 'player') warlordFlees(state, v, events);
   if (newOwner === 'player') {

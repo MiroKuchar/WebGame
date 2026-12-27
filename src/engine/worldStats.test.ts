@@ -4,9 +4,9 @@ import { STAT_EVERY, MAX_HISTORY } from './chronicle';
 import { villagesOf } from './diplomacy';
 import { applyAction } from './actions';
 import { newGame } from './newGame';
-import { MAX_REPORTS } from './time';
+import { MAX_REPORTS, OBSERVER_MAX_MINOR } from './time';
 import { advance } from './time';
-import type { BattleReport, GameState } from './types';
+import { reportClass, type BattleReport, type GameState } from './types';
 import { knownVillage } from './villageFacts';
 import { stockDays, zeroTotals } from './worldStats';
 
@@ -27,6 +27,11 @@ describe('world reports and tallies (observer)', () => {
 
   it('keeps tallies that agree with the reports', () => {
     const t = { won: 0, lost: 0, loot: 0 };
+    // Early on, while no report has been dropped yet, so the counts must match the reports exactly.
+    const s = run(newGame(8, 'hard', 'norse', { observer: true }), 60);
+    const battles = s.reports.filter((r): r is BattleReport => r.kind === 'battle');
+    expect(battles.length).toBeGreaterThan(10);
+    expect(battles.filter((r) => reportClass(r) === 'farming').length).toBeLessThan(OBSERVER_MAX_MINOR);
     for (const o of Object.values(s.clanTotals ?? {})) {
       t.won += o!.attacksWon;
       t.lost += o!.defensesLost;
@@ -34,11 +39,8 @@ describe('world reports and tallies (observer)', () => {
     }
     // Every attack won is a defense lost on the other side.
     expect(t.won).toBe(t.lost);
-    // While no report has been dropped yet, the counts match the reports exactly.
-    if (battles[0].at <= 1 || s.reports.length < 600) {
-      expect(t.won).toBe(battles.filter((r) => r.attackerWon).length);
-      expect(t.loot).toBe(battles.reduce((n, r) => n + r.loot.timber + r.loot.clay + r.loot.ore + r.loot.grain, 0));
-    }
+    expect(t.won).toBe(battles.filter((r) => r.attackerWon).length);
+    expect(t.loot).toBe(battles.reduce((n, r) => n + r.loot.timber + r.loot.clay + r.loot.ore + r.loot.grain, 0));
   });
 
   it('records history every few days for each living clan and the land', () => {

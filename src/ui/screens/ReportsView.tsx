@@ -5,7 +5,8 @@ import { APPROACHES, DOCTRINES, OPENINGS } from '../../data/tactics';
 import { TRAITS } from '../../data/traits';
 import { UNIT_IDS, UNITS } from '../../data/units';
 import { subUnits, totalUnits } from '../../engine/army';
-import type { BattleReport, BattleResult, GameState, Owner, Report, ScoutReport } from '../../engine/types';
+import { waveLabel } from '../../engine/aiIntel';
+import { reportClass, type BattleReport, type BattleResult, type GameState, type Owner, type Report, type ScoutReport } from '../../engine/types';
 import { useGame, useGameState } from '../../store/gameStore';
 import { useState } from 'react';
 import { ClanLink, VillageLink } from '../dossier/Links';
@@ -25,9 +26,13 @@ const RESULT_TEXT: Record<BattleResult, string> = {
   stalemate: 'Neither side gave way; the raiders withdrew.',
 };
 
+/** Scouts of another clan at one of the player's villages: the report tells the watchman's side. */
+const spiedOn = (game: GameState, r: ScoutReport): boolean => !game.observer && r.seen === null && r.foreign === true;
+
 /** Title and win/loss: from the player's side when they fought, else from the attacker's (observer). */
 function headline(game: GameState, r: Report): { title: string; good: boolean } {
   if (r.kind === 'scout') {
+    if (spiedOn(game, r)) return { title: `Foreign Scouts at ${game.villages[r.targetVillageId]?.name}`, good: r.lost === r.sent };
     return { title: `Scouting ${game.villages[r.targetVillageId]?.name}`, good: r.seen !== null };
   }
   const defender = game.villages[r.defenderVillageId]?.name ?? 'a ruined village';
@@ -40,11 +45,13 @@ function headline(game: GameState, r: Report): { title: string; good: boolean } 
 const involvesPlayer = (r: Report) => r.kind === 'scout' || r.attackerOwner === 'player' || r.defenderOwner === 'player';
 
 /** One line under a report's title: what it came to. */
-function summary(r: Report): string {
+function summary(game: GameState, r: Report): string {
+  if (r.kind === 'scout' && spiedOn(game, r)) return `from ${game.villages[r.attackerVillageId]?.name ?? 'a ruined village'} · ${r.lost} of ${r.sent} caught`;
   if (r.kind === 'scout') return r.seen ? `${r.sent - r.lost} of ${r.sent} Scouts back · ${r.seen.tier === 1 ? 'rough count' : 'exact count'}` : `All ${r.sent} Scouts caught`;
   if (!involvesPlayer(r)) {
     const loot = RESOURCE_KEYS.reduce((s, k) => s + r.loot[k], 0);
-    const parts = [`attackers lost ${totalUnits(r.attackerLosses)}`, `defenders ${totalUnits(r.defenderLosses)}`];
+    const n = (u: BattleReport['attackerTroops']) => totalUnits(u).toLocaleString('en');
+    const parts = [`${n(r.attackerTroops)} against ${n(r.defenderTroops)}`, `lost ${n(r.attackerLosses)} / ${n(r.defenderLosses)}`];
     if (loot > 0) parts.push(`loot ${loot.toLocaleString('en')}`);
     return parts.join(' · ');
   }
@@ -57,15 +64,24 @@ function summary(r: Report): string {
   return parts.join(' · ');
 }
 
-type ReportKind = 'all' | 'battles' | 'captures' | 'scouting';
-const KIND_LABEL: Record<ReportKind, string> = { all: 'All', battles: 'Battles', captures: 'Captures', scouting: 'Scouting' };
+type ReportKind = 'all' | 'battles' | 'farming' | 'captures' | 'scouting';
+const KIND_LABEL: Record<ReportKind, string> = { all: 'All', battles: 'Battles', farming: 'Farming', captures: 'Captures', scouting: 'Scouting' };
+
+const KIND_HELP: Record<ReportKind, string> = {
+  all: 'Everything',
+  battles: 'Attacks between clans, assaults and defenses',
+  farming: 'Everyday raids by and on barbarian villages',
+  captures: 'Villages that changed hands',
+  scouting: 'Scouting runs',
+};
 
 function matches(game: GameState, r: Report, kind: ReportKind, clan: string, text: string): boolean {
-  if (kind === 'battles' && r.kind !== 'battle') return false;
+  if (kind === 'battles' && reportClass(r) !== 'war') return false;
+  if (kind === 'farming' && reportClass(r) !== 'farming') return false;
   if (kind === 'captures' && !(r.kind === 'battle' && r.captured)) return false;
-  if (kind === 'scouting' && r.kind !== 'scout') return false;
+  if (kind === 'scouting' && reportClass(r) !== 'scouting') return false;
   if (clan) {
-    const owners = r.kind === 'battle' ? [r.attackerOwner, r.defenderOwner] : [game.villages[r.targetVillageId]?.owner];
+    const owners = r.kind === 'battle' ? [r.attackerOwner, r.defenderOwner] : [game.villages[r.attackerVillageId]?.owner, game.villages[r.targetVillageId]?.owner];
     if (!owners.includes(clan as Owner)) return false;
   }
   if (text) {
@@ -81,7 +97,7 @@ export function ReportsView() {
   const openId = useGame((s) => s.openReportId);
   const openReport = useGame((s) => s.openReport);
   const dispatch = useGame((s) => s.dispatch);
-  const [kind, setKind] = useState<ReportKind>('all');
+  const [kind, setKind] = useState<ReportKind>(game.observer ? 'battles' : 'all');
   const [clan, setClan] = useState('');
   const [text, setText] = useState('');
   const all = [...game.reports].reverse();
@@ -92,7 +108,7 @@ export function ReportsView() {
   const paged = usePaged(reports, rows);
   // Clans that appear in the reports (for the player), or every clan (observer).
   const clans = game.tribeOrder.filter(
-    (id) => game.observer || game.reports.some((r) => (r.kind === 'battle' ? r.attackerOwner === id || r.defenderOwner === id : game.villages[r.targetVillageId]?.owner === id)),
+    (id) => game.observer || game.reports.some((r) => (r.kind === 'battle' ? r.attackerOwner === id || r.defenderOwner === id : game.villages[r.targetVillageId]?.owner === id || game.villages[r.attackerVillageId]?.owner === id)),
   );
   const filtered = kind !== 'all' || clan !== '' || text.trim() !== '';
 
@@ -112,6 +128,7 @@ export function ReportsView() {
             {(Object.keys(KIND_LABEL) as ReportKind[]).map((k) => (
               <button
                 key={k}
+                title={KIND_HELP[k]}
                 className={kind === k ? 'active' : ''}
                 onClick={() => {
                   setKind(k);
@@ -154,7 +171,7 @@ export function ReportsView() {
         <ul ref={ref}>
           {reports.length === 0 && (
             <li className="muted small empty">
-              {filtered ? 'No reports match.' : game.observer ? 'No battles yet. The clans are still gathering their strength.' : 'No reports yet. Scout or attack a village from the map.'}
+              {game.observer && kind === 'battles' && !clan && !text ? 'No wars yet. The clans still farm barbarian villages and gather their strength.' : filtered ? 'No reports match.' : game.observer ? 'No battles yet.' : 'No reports yet. Scout or attack a village from the map.'}
             </li>
           )}
           {paged.items.map((r) => {
@@ -166,9 +183,16 @@ export function ReportsView() {
                 onClick={() => openReport(r.id)}
               >
                 <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? <Icon name="scout" /> : h.good ? '▲' : '▼'}</span>
-                <span className="report-title">{h.title}</span>
+                <span className="report-title">
+                  {h.title}
+                  {r.kind === 'battle' && r.wave && (
+                    <span className="wave-tag" title={waveLabel(r.wave)}>
+                      {r.wave.n}/{r.wave.of}
+                    </span>
+                  )}
+                </span>
                 <span className="muted small">{whenText(r.at)}</span>
-                <span className="report-sub muted small">{summary(r)}</span>
+                <span className="report-sub muted small">{summary(game, r)}</span>
               </li>
             );
           })}
@@ -201,16 +225,25 @@ function ShowOnMap({ x, y }: { x: number; y: number }) {
 function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport }) {
   const target = game.villages[r.targetVillageId];
   const s = r.seen;
+  const spied = spiedOn(game, r);
+  const from = game.villages[r.attackerVillageId];
   return (
     <section className="panel report-detail">
       <div className="row-between">
         <h2>
-          Scouting {target?.name} <span className="muted">{whenText(r.at)}</span>
+          {spied ? 'Foreign Scouts at' : 'Scouting'} {target?.name} <span className="muted">{whenText(r.at)}</span>
         </h2>
         {target && <ShowOnMap x={target.x} y={target.y} />}
       </div>
       <p className="report-who small">
-        Scouts from <VillageLink id={r.attackerVillageId} /> at <VillageLink id={r.targetVillageId} />
+        Scouts from <VillageLink id={r.attackerVillageId} />
+        {from && from.owner !== 'player' && (
+          <>
+            {' '}
+            (<ClanLink owner={from.owner} />)
+          </>
+        )}{' '}
+        at <VillageLink id={r.targetVillageId} />
         {target && (
           <>
             {' '}
@@ -218,7 +251,19 @@ function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport
           </>
         )}
       </p>
-      <p className={s ? 'banner win' : 'banner loss'}>
+      {spied && (
+        <>
+          <p className={r.lost === r.sent ? 'banner win' : 'banner loss'}>
+            {r.lost === r.sent ? `All ${r.sent} of them were caught: they learned nothing.` : `${r.lost} of ${r.sent} were caught. The others got away with what they saw.`}
+          </p>
+          <p>
+            A clan that sends Scouts is weighing an attack. Troops you bring in now are troops it has not seen. Scouts kept at home catch foreign ones; a{' '}
+            Watchtower makes them better at it.
+          </p>
+          {target && <History game={game} villageId={target.id} current={r.id} />}
+        </>
+      )}
+      <p className={s ? 'banner win' : 'banner loss'} hidden={spied}>
         {s ? `${r.sent - r.lost} of ${r.sent} Scouts returned with intel (tier ${s.tier}).` : `All ${r.sent} Scouts were caught.`}
       </p>
       {s && (
@@ -300,7 +345,7 @@ function ScoutDetail({ game, report: r }: { game: GameState; report: ScoutReport
 }
 
 /** Does a report concern this village? */
-const about = (r: Report, id: string) => (r.kind === 'scout' ? r.targetVillageId === id : r.defenderVillageId === id || r.attackerVillageId === id);
+const about = (r: Report, id: string) => (r.kind === 'scout' ? r.targetVillageId === id || r.attackerVillageId === id : r.defenderVillageId === id || r.attackerVillageId === id);
 
 /** Earlier reports about the same village, newest first, as many as fit. */
 function History({ game, villageId, current }: { game: GameState; villageId: string; current: string }) {
@@ -322,7 +367,7 @@ function History({ game, villageId, current }: { game: GameState; villageId: str
                 <span className={h.good ? 'win' : 'loss'}>{r.kind === 'scout' ? <Icon name="scout" /> : h.good ? '▲' : '▼'}</span>
                 <span className="report-title">{h.title}</span>
                 <span className="muted small">{whenText(r.at)}</span>
-                <span className="report-sub muted small">{summary(r)}</span>
+                <span className="report-sub muted small">{summary(game, r)}</span>
               </li>
             );
           })}
@@ -424,6 +469,11 @@ function BattleDetail({ game, report: r }: { game: GameState; report: BattleRepo
       )}
 
       <div className="chips">
+        {r.wave && (
+          <span className="wave-chip" title="Armies of one clan, timed to land together">
+            <Icon name={r.wave.noble ? 'noble' : 'assault'} /> {waveLabel(r.wave)}
+          </span>
+        )}
         <span title="Approach">
           <Icon name={APPROACHES[r.plan.approach].icon} /> {APPROACHES[r.plan.approach].name}
         </span>

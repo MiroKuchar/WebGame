@@ -14,7 +14,9 @@ import { RESOURCE_KEYS } from '../src/data/resources';
 import { DIFFICULTY_IDS, PERSONALITIES, type Difficulty } from '../src/data/tribes';
 import { UNIT_IDS } from '../src/data/units';
 import { applyAction } from '../src/engine/actions';
-import { aiBuild, aiMilitary, aiTrain } from '../src/engine/ai';
+import { aiBuild, aiTrain, DRAFT_EVERY } from '../src/engine/ai';
+import { newClanPlan } from '../src/engine/aiIntel';
+import { farmCamps } from '../src/engine/aiWar';
 import { ownerName, rankings, villagesOf } from '../src/engine/diplomacy';
 import { newGame } from '../src/engine/newGame';
 import type { GameState, Owner, Village } from '../src/engine/types';
@@ -135,12 +137,15 @@ function botWarlord(): void {
 }
 
 const dayMs: number[] = [];
+const botPlan = newClanPlan();
 for (let i = 0; i < hours && !s.outcome; i++) {
   if (bot) {
     for (const v of villagesOf(s, 'player')) {
-      aiBuild(s, v, PERSONALITIES.builder);
-      aiTrain(s, v, PERSONALITIES.builder);
-      aiMilitary(s, v, PERSONALITIES.builder);
+      // A careful player: grows, keeps a mixed army at home and lives off the nearest camps.
+      if (v.buildings.barracks >= 2) botPlan.phase = 'farming';
+      const saving = aiBuild(s, v, PERSONALITIES.builder, botPlan);
+      if (i % DRAFT_EVERY === 0) aiTrain(s, v, PERSONALITIES.builder, botPlan, saving);
+      farmCamps(s, v, botPlan);
     }
     botWarlord();
   }

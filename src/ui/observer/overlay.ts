@@ -10,7 +10,7 @@ export const OVERLAY_INFO: Record<Overlay, { label: string; icon: string; color:
   none: { label: 'None', icon: 'map', color: '#000000', unit: '', help: 'The plain map.' },
   people: { label: 'Size', icon: 'population', color: '#f0c040', unit: 'people', help: 'How many people live in each clan village.' },
   army: { label: 'Army', icon: 'attack', color: '#d8402a', unit: 'troops', help: 'Troops each clan village owns, at home or on the march.' },
-  production: { label: 'Production', icon: 'grain', color: '#58b848', unit: 'resources a day', help: 'What each clan village makes a day, after upkeep.' },
+  production: { label: 'Production', icon: 'grain', color: '#58b848', unit: 'resources an hour', help: 'What each clan village makes an hour, after upkeep.' },
   wealth: { label: 'Wealth', icon: 'crate', color: '#a26ae8', unit: 'resources in store', help: 'Resources each clan village keeps in store: a tempting target.' },
   fighting: { label: 'Fighting', icon: 'assault', color: '#ff6a1a', unit: 'battles in 10 hours', help: 'Battles at or from each village over the last 10 game hours.' },
 };

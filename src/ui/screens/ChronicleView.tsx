@@ -23,7 +23,7 @@ const MEASURES: { id: Measure; label: string; unit: string; icon: string }[] = [
   { id: 'people', label: 'People', unit: 'people', icon: 'population' },
   { id: 'army', label: 'Army', unit: 'soldiers', icon: 'spears' },
   { id: 'villages', label: 'Villages', unit: 'villages', icon: 'village' },
-  { id: 'production', label: 'Production', unit: 'resources a day', icon: 'grain' },
+  { id: 'production', label: 'Production', unit: 'resources an hour', icon: 'grain' },
 ];
 
 /** The same history as numbers, newest first. */

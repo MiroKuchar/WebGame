@@ -23,8 +23,8 @@ export const MIN_MARCH_HOURS = 0.05;
  * How long a march that sets out now takes, in game hours: the road, any extra hours (battle plans,
  * talents), winter, all at this world's marching speed.
  */
-export const marchHours = (state: GameState, dist: number, speed: number, extra = 0): number =>
-  Math.max(MIN_MARCH_HOURS, travelHours(dist, speed) + extra + seasonTravel(state.time)) / factorOf(state.speed, 'march');
+export const marchHours = (state: GameState, dist: number, speed: number, extra = 0, at = state.time): number =>
+  Math.max(MIN_MARCH_HOURS, travelHours(dist, speed) + extra + seasonTravel(at)) / factorOf(state.speed, 'march');
 
 /** Base sight radius around each player village. */
 export const VILLAGE_SIGHT = 7;

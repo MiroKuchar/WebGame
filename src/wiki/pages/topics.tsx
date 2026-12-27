@@ -365,7 +365,7 @@ export const TOPIC_PAGES: WikiPage[] = [
               </li>
               <li>You never see armies leave someone else's village, and only the attacks on you that your Watchtower has spotted.</li>
               <li>
-                <b>Reports</b> can be narrowed to battles, captures or scouting, to one clan, or to a village by name. Up to 300 are kept; the oldest go first.
+                <b>Reports</b> can be narrowed to battles, farming (raids on camps), captures or scouting, to one clan, or to a village by name. Up to 300 are kept; the oldest go first.
               </li>
             </ul>
           </Prose>
@@ -376,7 +376,7 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <>
             <Prose>
-              <p>Barbarian villages grow stronger the further they are from any clan's capital: the wilds between clans hold the toughest. Their garrisons regrow after you beat them. Raid them too often and they send war parties back (from day {WAR_PARTY_START_HOUR}).</p>
+              <p>Barbarian villages grow stronger the further they are from any clan's capital: the wilds between clans hold the toughest. Their garrisons regrow after you beat them. Raid them too often and they send war parties back (from game hour {WAR_PARTY_START_HOUR}).</p>
             </Prose>
             <Table
               head={['Strength', 'Garrison', 'Wall']}
@@ -490,7 +490,7 @@ export const TOPIC_PAGES: WikiPage[] = [
                 home and on the march, research, pacts and relics.
               </li>
               <li>
-                <b>News of the land</b> lists captures, assaults on clans and shrines, pacts made and ended, clans that fall and the race for the relics.
+                <b>News of the land</b> lists clans that turn to raiding, armies or conquest, captures, assaults on clans and shrines, pacts made and ended, clans that fall and the race for the relics.
                 Click a line to find the place on the map, or show only the followed clan's news.
               </li>
               <li>
@@ -506,22 +506,28 @@ export const TOPIC_PAGES: WikiPage[] = [
         heading: 'Tools for watching',
         body: () => (
           <Prose>
-            <p>Five tabs at the top, keys 1 to 5. Every clan and village name opens its details, where an observer sees everything.</p>
+            <p>Six tabs at the top, keys 1 to 6. Every clan and village name opens its details, where an observer sees everything.</p>
             <ul>
               <li>
                 <b>Map</b>: every army on the march in its clan's colour. An overlay draws a halo around each village by size, army, production, wealth (stores)
                 or fighting (battles in the last 10 game hours); the bigger the halo, the more of it.
               </li>
               <li>
-                <b>Ledger</b>: every clan in one table, in three views. Economy has each resource made an hour, stores and how full they are, and grain upkeep;
-                Military has troops at home and away, research and might; Battles has wins, losses, loot and captures. Click a heading to sort.
+                <b>Villages</b>: every village in one table, to sort and to filter by clan, role or name. Click one to walk in: you see the village as its ruler
+                does, with its buildings, live stores, queues, training and armies, what the clan uses it for and how far the clan's plan has come. The arrows
+                go to the clan's other villages. A double click on the map or <b>Open village</b> in the details leads there too.
+              </li>
+              <li>
+                <b>Ledger</b>: every clan in one table, in four views. Economy has each resource made an hour, stores and how full they are, and grain upkeep;
+                Military has troops at home and away, research and might; Battles has wins, losses, loot and captures; Plans has each clan's phase, its attack and defense villages, and a joint strike under way. Click a heading to sort.
               </li>
               <li>
                 <b>Charts</b>: people, army, villages, production, each resource, stores or research over time, a point every 5 game hours. Compare up to 8 clans;
                 hover for the values at a moment.
               </li>
               <li>
-                <b>Reports</b>: a report for every battle in the land (the last 600), with the same filters as in a game.
+                <b>Reports</b>: every battle and scouting in the land. It opens on the wars between clans; the everyday farming of barbarian camps and the scouting
+                have filters of their own. A number like 2/4 marks an army of a joint strike.
               </li>
               <li>
                 <b>World</b>: the land's totals, each resource made and kept with the scarcest marked (fewest hours of output in store), which clan leads in
@@ -661,6 +667,19 @@ export const TOPIC_PAGES: WikiPage[] = [
               </ul>
             </Prose>
           </>
+        ),
+      },
+      {
+        heading: 'Being scouted',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Rival clans scout you before they strike, and decide by what their Scouts saw. An empty village invites them; a strong one makes them look elsewhere.</li>
+              <li>You notice foreign Scouts only with Scouts at home or a <L to="building:watchtower">Watchtower</L>. Then a warning names the clan and the village they came from.</li>
+              <li>Scouts at home catch foreign ones. If none gets back, the clan learned nothing and has to try again.</li>
+              <li>What they saw grows old: troops you add afterwards are a surprise to them.</li>
+            </ul>
+          </Prose>
         ),
       },
     ],

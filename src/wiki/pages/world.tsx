@@ -16,6 +16,7 @@ import {
   xpToNext,
   type TalentId,
 } from '../../data/warlord';
+import { MAX_NOBLE_WAVES } from '../../engine/aiWar';
 import { relicHolder } from '../../engine/realm';
 import { ownerName } from '../../engine/diplomacy';
 import { pct } from '../format';
@@ -214,7 +215,9 @@ function naturePage(id: Personality): WikiPage {
             <Facts
               items={[
                 ['Behaviour', p.description],
-                ['Army', `${pct(p.troopShare)} of its stores go to troops`],
+                ['Army', `${pct(p.troopShare)} of what it makes goes to troops, more once its fields are grown`],
+                ['Villages', `${p.offensePerDefense} that attack for each that defends`],
+                ['Strikes at', `${p.strikeOdds}× the strength its Scouts saw`],
                 ['Attacks when', `its forecast says ${pct(p.minWin)} or better, with at most ${pct(p.maxLoss)} expected losses`],
                 ['Towards you', `starts at ${p.baseAttitude > 0 ? '+' : ''}${p.baseAttitude}; signs a pact at ${p.pactThreshold}+`],
                 ['Tribute', `+${p.tributeValue} attitude per 100 resources`],
@@ -250,7 +253,8 @@ function difficultyPage(id: Difficulty): WikiPage {
                 ['Their production', pct(d.production)],
                 ['Peace', `they leave you alone for the first ${d.peaceHours} game hours`],
                 ['Rival capitals', `start with fields at level ${d.startFields}`],
-                ['Relic campaigns', `rivals march on shrines from day ${d.relicStart}`],
+                ['Relic campaigns', `rivals march on shrines from game hour ${d.relicStart}`],
+                ['Against you', `clans send ${d.commit === 1 ? 'their whole attack army' : `${pct(d.commit)} of their attack army`}, up to ${d.coordinate} villages together`],
               ]}
             />
             <InYourGame render={(g) => (g.difficulty === id ? 'this is your difficulty.' : null)} />
@@ -278,6 +282,22 @@ export const RIVALS_TOPIC: WikiPage = {
             <li>They grow their villages, train armies, raid barbarians and each other, capture villages with Nobles, and attack you only when their own forecast says they will win.</li>
             <li>Difficulty sets how many there are and how fast they grow: {DIFFICULTY_IDS.map((d, i) => <span key={d}>{i > 0 && ', '}<L to={`difficulty:${d}`}>{DIFFICULTIES[d].name}</L></span>)}.</li>
             <li>A well-defended village is left alone. See <L to="topic:diplomacy">Diplomacy</L> for pacts and tribute.</li>
+          </ul>
+        </Prose>
+      ),
+    },
+    {
+      heading: 'How clans play',
+      body: () => (
+        <Prose>
+          <ul>
+            <li><b>Phases:</b> a clan opens with its fields, then lives off farming, builds up an army, and expands once it can train Nobles.</li>
+            <li><b>Farming:</b> small, fast parties raid barbarian camps, each just big enough to win and carry the loot. Camps that cost more than they bring are left alone for a while.</li>
+            <li><b>Villages with a job:</b> from its second village on, a clan keeps some for attack and some for defense. Grown villages send resources to young ones.</li>
+            <li><b>Scouting:</b> before it strikes another clan, or you, it sends <L to="topic:scouting">Scouts</L>. It doesn't bother with barbarians.</li>
+            <li><b>Strikes:</b> it waits until an attack army is nearly full, then sends all of it, or nothing when the target is too strong. When one army is not enough, several villages land theirs minutes apart.</li>
+            <li><b>Conquest:</b> an army clears the village, and up to {MAX_NOBLE_WAVES} <L to="unit:noble">Nobles</L> follow right behind.</li>
+            <li><b>Defense:</b> neighbours lend troops to a village under threat, and an attack army that cannot hold leaves before the blow.</li>
           </ul>
         </Prose>
       ),
