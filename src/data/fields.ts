@@ -11,8 +11,10 @@ export const FIELD_PRODUCTION = [24, 36, 48, 62, 76, 92, 108, 128, 148, 172, 196
 /** The farm feeds everyone: it yields a quarter more. */
 export const GRAIN_FIELD_BONUS = 1.25;
 
+const GRAIN_PRODUCTION = FIELD_PRODUCTION.map((x) => Math.round(x * GRAIN_FIELD_BONUS));
+
 export const fieldOutput = (kind: ResourceKey, level: number): number =>
-  Math.round(FIELD_PRODUCTION[Math.max(0, Math.min(MAX_FIELD_LEVEL, level))] * (kind === 'grain' ? GRAIN_FIELD_BONUS : 1));
+  (kind === 'grain' ? GRAIN_PRODUCTION : FIELD_PRODUCTION)[Math.max(0, Math.min(MAX_FIELD_LEVEL, level))];
 
 export const FIELD_NAMES: Record<ResourceKey, string> = {
   timber: 'Woodcutter',

@@ -1,40 +1,41 @@
-import { hoursText, whenText } from '../../engine/calendar';
+import { whenText } from '../../engine/calendar';
 import { useState } from 'react';
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type Resources } from '../../data/resources';
 import { attitudeLabel, DIFFICULTIES, PACT_HOURS, PERSONALITIES } from '../../data/tribes';
-import {
-  attitude,
-  checkTribute,
-  dominantOwner,
-  findPact,
-  ownerColor,
-  ownerName,
-  pactAnswer,
-  rankings,
-  tributeGain,
-  villagesOf,
-} from '../../engine/diplomacy';
+import { attitude, checkTribute, dominantOwner, findPact, ownerColor, pactAnswer, rankings, tributeGain } from '../../engine/diplomacy';
+import { villagesOf } from '../../engine/lookup';
 import type { GameState, Owner, Tribe, TribeId, Village } from '../../engine/types';
 import { distance, isExplored } from '../../engine/world';
 import { CULTURES } from '../../data/cultures';
-import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN } from '../../data/relics';
-import { peopleShare, relicCountdown, relicHolder, relicsOf } from '../../engine/realm';
+import { checkInvite, submissionAnswer } from '../../engine/aiAlliance';
+import { allianceOf, allied, sideOf } from '../../engine/alliance';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Modal } from '../components/Modal';
+import { AllianceTable, YourAlliance } from '../components/AllianceBoard';
+import { VictoryBoard } from '../components/VictoryBoard';
 import { Help } from '../components/Help';
 import { Icon } from '../icons/Icon';
 import { Pager } from '../components/Pager';
 import { useFit, usePaged } from '../hooks/useFit';
-import { VillageLink } from '../dossier/Links';
+import { ClanLink, VillageLink } from '../dossier/Links';
 import { openClan } from '../dossier/store';
 
 type SortKey = 'rank' | 'near';
+type Board = SortKey | 'alliances' | 'victory';
+const BOARDS: [Board, string][] = [
+  ['rank', 'By rank'],
+  ['near', 'Nearest'],
+  ['alliances', 'Alliances'],
+  ['victory', 'Victory'],
+];
 
 export function TribesView({ village }: { village: Village }) {
   const game = useGameState();
   const leader = dominantOwner(game);
   const peaceUntil = DIFFICULTIES[game.difficulty].peaceHours;
-  const [sort, setSort] = useState<SortKey>('rank');
+  const [board, setBoard] = useState<Board>('rank');
+  const sort: SortKey = board === 'near' ? 'near' : 'rank';
+  const list = board === 'rank' || board === 'near';
   const [selected, setSelected] = useState<TribeId | null>(null);
   const ranks = rankings(game);
   const rankOf = new Map(ranks.map((r, i) => [r.owner, i + 1]));
@@ -50,19 +51,20 @@ export function TribesView({ village }: { village: Village }) {
       <section className="panel standing">
         <div className="row-between">
           <h2>
-            The clans <span className="muted small">{ranks.length - 1} alive{fallen ? ` · ${fallen} fallen` : ''}</span>
-            <Help to="topic:diplomacy" label="About diplomacy" />
+            {board === 'victory' ? 'How to win' : board === 'alliances' ? 'Alliances' : 'The clans'} <span className="muted small">{ranks.length - 1} alive{fallen ? ` · ${fallen} fallen` : ''}</span>
+            <Help to={board === 'victory' ? 'topic:victory' : board === 'alliances' ? 'topic:alliances' : 'topic:diplomacy'} label="How this works" />
           </h2>
           <div className="segmented">
-            <button className={sort === 'rank' ? 'active' : ''} onClick={() => setSort('rank')}>
-              By rank
-            </button>
-            <button className={sort === 'near' ? 'active' : ''} onClick={() => setSort('near')}>
-              Nearest
-            </button>
+            {BOARDS.map(([b, label]) => (
+              <button key={b} className={board === b ? 'active' : ''} onClick={() => setBoard(b)}>
+                {label}
+              </button>
+            ))}
           </div>
         </div>
-        <div className="rank-fit" ref={ref}>
+        {board === 'victory' && <VictoryBoard game={game} />}
+        {board === 'alliances' && <AllianceTable game={game} />}
+        <div className="rank-fit" ref={ref} hidden={!list}>
           <table className="rank-table clans">
             <thead>
               <tr>
@@ -96,6 +98,7 @@ export function TribesView({ village }: { village: Village }) {
                         </span>
                       )}
                       {pact && <span className="rel ok">pact</span>}
+                      {t && allied(game, 'player', t.id) && <span className="rel ok">ally</span>}
                     </td>
                     <td>{t ? <Icon name={CULTURES[t.culture].icon} title={CULTURES[t.culture].name} /> : ''}</td>
                     <td>{r.owner === 'player' ? '–' : dist(r.owner)}</td>
@@ -109,15 +112,15 @@ export function TribesView({ village }: { village: Village }) {
             </tbody>
           </table>
         </div>
-        <Pager {...paged} />
-        <p className="muted small">
+        {list && <Pager {...paged} />}
+        <p className="muted small" hidden={!list}>
           {game.time < peaceUntil ? `The clans are busy settling in: they leave you alone until ${whenText(peaceUntil)}.` : 'The clans now raid whoever they dislike and can beat.'} A
           clan far ahead of the rest makes the others band together against it.
         </p>
       </section>
       <div className="tribes-col">
         {shown && <TribeCard key={shown.id} game={game} tribe={shown} village={village} />}
-        <VictoryPanel game={game} />
+        <YourAlliance game={game} />
       </div>
     </main>
   );
@@ -131,6 +134,11 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
   const pact = findPact(game, 'player', tribe.id);
   const feeling = Math.round(attitude(tribe, 'player'));
   const answer = pactAnswer(game, tribe.id);
+  const ally = allied(game, 'player', tribe.id);
+  const theirs = allianceOf(game, tribe.id);
+  const lead = allianceOf(game, 'player')?.members[0] === 'player';
+  const invite = checkInvite(game, tribe.id);
+  const yields = submissionAnswer(game, tribe.id, sideOf(game, 'player'));
 
   if (tribe.fallen !== undefined) {
     return (
@@ -196,8 +204,16 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
         )}
       </p>
 
+      {theirs && (
+        <p className="small">
+          <span className="muted">Alliance: </span>
+          <ClanLink owner={theirs.id} />
+          {ally && <span className="rel ok">yours</span>}
+        </p>
+      )}
+
       <div className="send-actions bottom">
-        {pact ? (
+        {ally ? null : pact ? (
           <button
             onClick={() => {
               if (confirm(`Break your pact with ${tribe.name}? They will be furious, and the other tribes will trust you less.`)) {
@@ -213,8 +229,18 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
           </button>
         )}
         <button onClick={() => setTributeOpen(true)}>Send tribute…</button>
+        {lead && !ally && !theirs && (
+          <button disabled={!invite.ok} title={invite.ok ? `${tribe.chieftain} would join` : invite.reason} onClick={() => dispatch({ type: 'inviteClan', tribeId: tribe.id })}>
+            Invite to alliance
+          </button>
+        )}
+        {!ally && (
+          <button disabled={!yields.ok} title={yields.ok ? 'They would give in and join your side' : yields.reason} onClick={() => dispatch({ type: 'demandSubmission', tribeId: tribe.id })}>
+            Demand submission
+          </button>
+        )}
       </div>
-      {!pact && <p className={answer.ok ? 'muted small' : 'reason small'}>{answer.ok ? `${tribe.chieftain} would accept.` : answer.reason}</p>}
+      {!pact && !ally && <p className={answer.ok ? 'muted small' : 'reason small'}>{answer.ok ? `${tribe.chieftain} would accept.` : answer.reason}</p>}
       {tributeOpen && <TributeDialog game={game} tribe={tribe} village={village} onClose={() => setTributeOpen(false)} />}
     </section>
   );
@@ -262,86 +288,5 @@ function TributeDialog({ game, tribe, village, onClose }: { game: GameState; tri
         </button>
       </div>
     </Modal>
-  );
-}
-
-/** The two roads to victory: relics and dominion. */
-function VictoryPanel({ game }: { game: GameState }) {
-  const selectTile = useGame((s) => s.selectTile);
-  const setView = useGame((s) => s.setView);
-  const left = relicCountdown(game);
-  const racer = game.relicRace?.owner;
-  const { mine, total } = peopleShare(game, 'player');
-  const share = total > 0 ? mine / total : 0;
-  const held = relicsOf(game, 'player').length;
-  return (
-    <section className="panel victory-panel">
-      <h2>
-        Relics &amp; victory <Help to="topic:victory" label="About victory" />
-      </h2>
-      {racer ? (
-        <p className={racer === 'player' ? 'banner win' : 'banner loss'}>
-          {racer === 'player'
-            ? `You hold ${RELICS_TO_WIN} relics! Keep them ${hoursText(left ?? 0)} more to win.`
-            : `${ownerName(game, racer)} holds ${RELICS_TO_WIN} relics and wins in ${hoursText(left ?? 0)} unless someone takes one away. The other tribes turn on them: join in.`}
-        </p>
-      ) : (
-        <p className="muted small">
-          Hold {RELICS_TO_WIN} of the 5 relics for {RELIC_HOLD_HOURS} game hours in a row to win. A relic belongs to whoever owns its shrine: take shrines with Nobles,
-          like any village. You hold {held}.
-        </p>
-      )}
-      <ul className="relic-list">
-        {RELIC_IDS.map((r) => {
-          const shrine = relicHolder(game, r);
-          const seen = shrine && isExplored(game.world, shrine.x, shrine.y);
-          const holder = shrine && shrine.owner !== 'barbarian' ? shrine.owner : null;
-          return (
-            <li key={r} className={holder === 'player' ? 'mine' : ''}>
-              <span className="relic-icon"><Icon name={RELICS[r].icon} /></span>
-              <span>
-                <strong>{RELICS[r].name}</strong>
-                <Help to={`relic:${r}`} />
-                <span className="muted small"> · {RELICS[r].effect}</span>
-                <br />
-                <span className="small">
-                  {holder ? (
-                    <>
-                      <span className="dot" style={{ background: ownerColor(game, holder) }} /> {holder === 'player' ? 'Yours' : ownerName(game, holder)}
-                    </>
-                  ) : (
-                    <span className="muted">Guarded by its keepers</span>
-                  )}
-                </span>
-              </span>
-              {shrine && seen ? (
-                <button
-                  className="link-btn"
-                  onClick={() => {
-                    selectTile({ x: shrine.x, y: shrine.y });
-                    setView('map');
-                  }}
-                >
-                  {RELICS[r].shrine}
-                </button>
-              ) : (
-                <span className="muted small">not yet found</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <h3>Dominion</h3>
-      <div className="bar-row" title={`${mine} of ${total} people in the land`}>
-        <span>{Math.round(share * 100)}%</span>
-        <div className="meter">
-          <div className="meter-fill xp" style={{ width: `${Math.min(100, (share / DOMINION_SHARE) * 100)}%` }} />
-        </div>
-        <span className="muted small">goal {DOMINION_SHARE * 100}%</span>
-      </div>
-      <p className="muted small">
-        Gather {DOMINION_SHARE * 100}% of all the tribes' people in your villages (at least {DOMINION_MIN_POP}) to win by dominion. You have {mine}.
-      </p>
-    </section>
   );
 }

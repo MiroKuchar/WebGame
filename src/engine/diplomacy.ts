@@ -2,27 +2,33 @@ import { whenText } from './calendar';
 import { RESOURCE_KEYS, hasResources, mapResources, type Resources } from '../data/resources';
 import { BETRAYAL, GRIEVANCE, PACT_COOLDOWN, PACT_HOURS, PERSONALITIES, PLAYER_COLOR } from '../data/tribes';
 import { UNIT_IDS, UNITS } from '../data/units';
+import { allied, allianceOf, isAlliance, onSide } from './alliance';
 import { ownedTroops } from './army';
-import type { GameEvent, GameState, Owner, Pact, Tribe, TribeId, Village } from './types';
-import { population, storageCaps } from './village';
+import { villagesOf } from './lookup';
+import type { GameEvent, GameState, Owner, Pact, Side, Tribe, TribeId, Village } from './types';
+import { population, store } from './village';
+import { distance } from './world';
 
 export type Check = { ok: true } | { ok: false; reason: string };
 
 export const isTribe = (owner: Owner): owner is TribeId => owner !== 'player' && owner !== 'barbarian';
 
-export const villagesOf = (state: GameState, owner: Owner): Village[] =>
-  state.villageOrder.map((id) => state.villages[id]).filter((v) => v.owner === owner);
+export function aliveTribes(state: GameState): Tribe[] {
+  const out: Tribe[] = [];
+  for (const id of state.tribeOrder) if (state.tribes[id].fallen === undefined) out.push(state.tribes[id]);
+  return out;
+}
 
-export const aliveTribes = (state: GameState): Tribe[] =>
-  state.tribeOrder.map((id) => state.tribes[id]).filter((t) => t.fallen === undefined);
-
-export function ownerName(state: GameState, owner: Owner): string {
+/** What to call an owner, or an alliance. */
+export function ownerName(state: GameState, owner: Side): string {
+  if (isAlliance(owner)) return state.alliances[owner]?.name ?? 'a broken alliance';
   if (owner === 'player') return 'your tribe';
   if (owner === 'barbarian') return 'barbarians';
   return state.tribes[owner]?.name ?? 'a lost tribe';
 }
 
-export function ownerColor(state: GameState, owner: Owner): string {
+export function ownerColor(state: GameState, owner: Side): string {
+  if (isAlliance(owner)) return state.alliances[owner]?.color ?? '#888';
   if (owner === 'player') return PLAYER_COLOR;
   if (owner === 'barbarian') return '#c99a52';
   return state.tribes[owner]?.color ?? '#888';
@@ -32,9 +38,13 @@ export function ownerColor(state: GameState, owner: Owner): string {
 
 const pactBetween = (p: Pact, a: Owner, b: Owner) => (p.a === a && p.b === b) || (p.a === b && p.b === a);
 
-export const findPact = (state: GameState, a: Owner, b: Owner): Pact | undefined => state.pacts.find((p) => pactBetween(p, a, b));
+export function findPact(state: GameState, a: Owner, b: Owner): Pact | undefined {
+  for (const p of state.pacts) if (pactBetween(p, a, b)) return p;
+  return undefined;
+}
 
-export const hasPact = (state: GameState, a: Owner, b: Owner): boolean => !!findPact(state, a, b);
+/** Do these two keep the peace: by a pact, or as members of one alliance? */
+export const hasPact = (state: GameState, a: Owner, b: Owner): boolean => allied(state, a, b) || !!findPact(state, a, b);
 
 function makePact(state: GameState, a: Owner, b: Owner): void {
   state.pacts = state.pacts.filter((p) => !pactBetween(p, a, b));
@@ -86,7 +96,8 @@ export function rankings(state: GameState): Standing[] {
 /** The owner far ahead of the rest (score ≥ 1.3× the runner-up), if any. */
 export function dominantOwner(state: GameState): Owner | null {
   // Whoever races for a relic victory is the one everybody fears.
-  if (state.relicRace) return state.relicRace.owner;
+  const racer = state.dominion?.side ?? state.relicRace?.side;
+  if (racer) return isAlliance(racer) ? (state.alliances[racer]?.members[0] ?? null) : racer;
   const r = rankings(state);
   if (r.length < 3) return null;
   return r[0].score >= 1.3 * r[1].score && r[0].score > 0 ? r[0].owner : null;
@@ -103,6 +114,7 @@ export function pactAnswer(state: GameState, tribeId: TribeId): Check & { needed
   const have = tribe ? Math.round(attitude(tribe, 'player')) : 0;
   const fail = (reason: string) => ({ ok: false as const, reason, needed, have });
   if (!tribe || tribe.fallen !== undefined) return fail('That tribe is gone');
+  if (allied(state, 'player', tribeId)) return fail('You are in the same alliance');
   if (hasPact(state, 'player', tribeId)) return fail('You already have a pact');
   if (tribe.lastProposal !== undefined && state.time - tribe.lastProposal < PACT_COOLDOWN) {
     return fail(`They will hear a new offer on ${whenText(tribe.lastProposal + PACT_COOLDOWN)}`);
@@ -124,7 +136,7 @@ export function proposePact(state: GameState, tribeId: TribeId, events: GameEven
 }
 
 export function checkBreakPact(state: GameState, tribeId: TribeId): Check {
-  return hasPact(state, 'player', tribeId) ? { ok: true } : { ok: false, reason: 'You have no pact with that tribe' };
+  return findPact(state, 'player', tribeId) ? { ok: true } : { ok: false, reason: 'You have no pact with that tribe' };
 }
 
 /** The player tears up a pact. The victim is furious and the others trust the player less. */
@@ -158,10 +170,7 @@ export function payTribute(state: GameState, villageId: string, tribeId: TribeId
   const tribe = state.tribes[tribeId];
   v.resources = mapResources(v.resources, (have, k) => have - r[k]);
   const seat = villagesOf(state, tribeId)[0];
-  if (seat) {
-    const caps = storageCaps(seat);
-    seat.resources = mapResources(seat.resources, (have, k) => Math.min(caps[k], have + r[k]));
-  }
+  if (seat) store(seat, r);
   const gain = tributeGain(tribe, r);
   adjustAttitude(tribe, 'player', gain);
   events.push({
@@ -177,6 +186,8 @@ export function payTribute(state: GameState, villageId: string, tribeId: TribeId
 /** Turns between two looks at the balance of power. */
 export const COALITION_INTERVAL = 10;
 export const COALITION_START = 20;
+/** Clans whose capitals are further apart than this have no quarrel to settle. */
+export const COALITION_RANGE = 40;
 
 /**
  * Every game hour: attitudes drift back towards each tribe's nature and old pacts run out.
@@ -204,12 +215,17 @@ export function diplomacyTurn(state: GameState, events: GameEvent[]): void {
   if (state.time < COALITION_START || state.time % COALITION_INTERVAL !== 0) return;
   const leader = dominantOwner(state);
   if (!leader) return;
-  const others = tribes.filter((t) => t.id !== leader);
+  // Neighbours of the leader's enemies stand together; the leader's own allies stay out of it.
+  const side = allianceOf(state, leader)?.id ?? leader;
+  const others = tribes.filter((t) => !onSide(state, side, t.id));
+  const seats = new Map(others.map((t) => [t.id, villagesOf(state, t.id)[0]]));
   for (const t of others) adjustAttitude(t, leader, -10);
   if (leader !== 'player') for (const t of others) adjustAttitude(t, 'player', 5);
   for (let i = 0; i < others.length; i++) {
     for (let j = i + 1; j < others.length; j++) {
       const [a, b] = [others[i], others[j]];
+      const [sa, sb] = [seats.get(a.id), seats.get(b.id)];
+      if (!sa || !sb || distance(sa, sb) > COALITION_RANGE) continue;
       if (hasPact(state, a.id, b.id) || attitude(a, b.id) < -10 || attitude(b, a.id) < -10) continue;
       makePact(state, a.id, b.id);
       events.push({

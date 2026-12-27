@@ -16,6 +16,7 @@ import { UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
 import type { LeaderBonus } from './combat/modifiers';
 import type { Rng } from './rng';
 import type { GameEvent, GameState, Village, VillageId, Warlord } from './types';
+import { playerVillages } from './village';
 import { distance } from './world';
 
 export type Check = { ok: true } | { ok: false; reason: string };
@@ -119,11 +120,13 @@ export const talentsPending = (w: Warlord): number => TALENT_LEVELS.filter((l) =
 /** If the Warlord's village fell while they were in it, they flee to the nearest village the player still holds. */
 export function warlordFlees(state: GameState, lost: Village, events: GameEvent[]): void {
   const w = state.warlord;
-  if (w.away || w.homeId !== lost.id) return;
-  const refuges = state.villageOrder.map((id) => state.villages[id]).filter((v) => v.owner === 'player');
+  if (w.homeId !== lost.id) return;
+  const refuges = playerVillages(state);
   if (refuges.length === 0) return;
   const refuge = refuges.reduce((best, v) => (distance(v, lost) < distance(best, lost) ? v : best));
   w.homeId = refuge.id;
+  // Out with an army, the Hero only has a new home to return to.
+  if (w.away) return;
   w.health = Math.max(0, w.health - 30);
   events.push({ at: state.time, kind: 'warning', villageId: refuge.id, text: `${w.name} escaped the fall of ${lost.name} and fled, wounded, to ${refuge.name}.` });
 }

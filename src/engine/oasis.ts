@@ -1,12 +1,12 @@
 import { RESOURCE_KEYS, zeroResources, type ResourceKey, type Resources } from '../data/resources';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
 import { totalUnits } from './army';
+import { oasesHeldBy, villagesChanged } from './lookup';
 import type { Rng } from './rng';
 import type { GameState, Village, VillageId } from './types';
 import { distance, isExplored } from './world';
 import { makeVillage, nearest } from './worldgen';
 
-export const OASIS_COUNT = 70;
 /** Oases placed near the player's home, so there is one to try early. */
 const NEAR_OASES = 2;
 /** A village can hold oases this far away. */
@@ -35,13 +35,13 @@ const PLACES: Record<ResourceKey, string[]> = {
 };
 
 /** Scatters oases on open land, tiers rising with distance from home. A couple go near home. */
-export function generateOases(rng: Rng, state: Pick<GameState, 'world' | 'villages'>, home: { x: number; y: number }): Village[] {
+export function generateOases(rng: Rng, state: Pick<GameState, 'world' | 'villages'>, home: { x: number; y: number }, count: number): Village[] {
   const { world } = state;
   const taken = Object.values(state.villages).map((v) => ({ x: v.x, y: v.y }));
   const capitals = Object.values(state.villages).filter((v) => v.owner !== 'barbarian');
   const names = new Set<string>();
   const out: Village[] = [];
-  for (let attempt = 0; out.length < OASIS_COUNT && attempt < 6000; attempt++) {
+  for (let attempt = 0; out.length < count && attempt < 6000 + 60 * count; attempt++) {
     const near = out.length < NEAR_OASES;
     const x = near ? home.x + rng.int(-7, 7) : rng.int(1, world.width - 2);
     const y = near ? home.y + rng.int(-7, 7) : rng.int(1, world.height - 2);
@@ -61,7 +61,7 @@ export function generateOases(rng: Rng, state: Pick<GameState, 'world' | 'villag
     }
     const lead = UNIT_IDS.filter((u) => beasts[u] > 0).sort((a, b) => UNITS[b].defInf - UNITS[a].defInf)[0];
     // "Bear Gorge"; if every place word is taken, "Upper Bear Gorge" and so on.
-    const options = ['', 'Upper ', 'Lower ', 'Old ', 'Far '].flatMap((pre) => PLACES[kind].map((place) => `${pre}${UNITS[lead].name} ${place}`));
+    const options = ['', 'Upper ', 'Lower ', 'Old ', 'Far ', 'Great ', 'Little ', 'North ', 'South ', 'East ', 'West ', 'Dark ', 'Green ', 'Deep ', 'High ', 'Lone ', 'Misty ', 'Silent ', 'Stony ', 'Windy '].flatMap((pre) => PLACES[kind].map((place) => `${pre}${UNITS[lead].name} ${place}`));
     const name = options.find((n) => !names.has(n)) ?? `${UNITS[lead].name} ${PLACES[kind][0]} ${out.length + 1}`;
     names.add(name);
 
@@ -73,9 +73,6 @@ export function generateOases(rng: Rng, state: Pick<GameState, 'world' | 'villag
   }
   return out;
 }
-
-export const oasesHeldBy = (state: GameState, villageId: VillageId): Village[] =>
-  state.villageOrder.map((id) => state.villages[id]).filter((v) => v.oasis?.holder === villageId);
 
 /** Production bonus share per resource from the oases a village holds. */
 export function oasisBonus(state: GameState, v: Village): Resources {
@@ -117,6 +114,7 @@ export function checkRelease(state: GameState, oasisId: VillageId): Check {
 /** When a village changes hands, the oases it held go wild again. Mutates state. */
 export function releaseOasesOf(state: GameState, villageId: VillageId): void {
   for (const o of oasesHeldBy(state, villageId)) o.oasis!.holder = null;
+  villagesChanged(state);
 }
 
 /** Beasts slowly return to oases nobody holds, once things have been quiet for a while. Mutates state. */

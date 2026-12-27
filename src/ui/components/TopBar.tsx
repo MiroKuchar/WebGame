@@ -5,6 +5,7 @@ import { useLiveStock } from '../live';
 import type { Village } from '../../engine/types';
 import { talentsPending } from '../../engine/warlord';
 import { relicCountdown, relicsOf } from '../../engine/realm';
+import { dominionCountdown, onSide } from '../../engine/alliance';
 import { ownerName } from '../../engine/diplomacy';
 import { netProduction, playerVillages, storageCaps } from '../../engine/village';
 import { useGame, useGameState, type View } from '../../store/gameStore';
@@ -154,22 +155,28 @@ export function LiveResource({ village, k, net, cap }: { village: Village; k: Re
   );
 }
 
-/** Relics held, and the countdown when someone races for a relic victory. */
+/** Relics held, and the countdown when a side is about to win. */
 function RelicBadge() {
   const game = useGameState();
   const setView = useGame((s) => s.setView);
   const mine = relicsOf(game, 'player').length;
-  const left = relicCountdown(game);
-  const racer = game.relicRace?.owner;
-  if (!racer && mine === 0) return null;
-  const me = racer === 'player';
+  const byLand = dominionCountdown(game);
+  const byRelics = relicCountdown(game);
+  const land = byLand !== null && (byRelics === null || byLand <= byRelics);
+  const side = land ? game.dominion?.side : game.relicRace?.side;
+  const left = land ? byLand : byRelics;
+  if (!side && mine === 0) return null;
+  const me = onSide(game, side, 'player');
+  const who = side ? ownerName(game, side) : '';
+  const what = land ? 'enough villages to rule' : 'enough relics to win';
   return (
     <button
-      className={racer ? (me ? 'relic-badge good' : 'relic-badge bad') : 'relic-badge'}
+      className={side ? (me ? 'relic-badge good' : 'relic-badge bad') : 'relic-badge'}
       onClick={() => setView('tribes')}
-      title={racer ? `${me ? 'You hold' : `${ownerName(game, racer)} holds`} 3 relics: ${hoursText(left ?? 0)} until ${me ? 'your' : 'their'} victory` : `You hold ${mine} relic${mine > 1 ? 's' : ''}`}
+      title={side ? `${me ? 'Your side holds' : `${who} holds`} ${what}: ${hoursText(left ?? 0)} until ${me ? 'your' : 'their'} victory` : `You hold ${mine} relic${mine > 1 ? 's' : ''}`}
     >
-      <Icon name="relic" /> {mine}/5{racer && <span> · {me ? 'victory' : ownerName(game, racer)} in {Math.ceil(left ?? 0)}h</span>}
+      <Icon name={land ? 'crown' : 'relic'} /> {!land && `${mine}/5`}
+      {side && <span> {me ? 'Victory' : who} in {Math.ceil(left ?? 0)}h</span>}
     </button>
   );
 }

@@ -1,3 +1,4 @@
+import { VILLAGE_LEVELS } from '../../data/villageLevels';
 import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, storageCapacity, wallBonus } from '../../data/buildings';
 import { CULTURE_IDS, CULTURES } from '../../data/cultures';
 import { PACT_COOLDOWN, PACT_HOURS, GRIEVANCE, BETRAYAL } from '../../data/tribes';
@@ -15,7 +16,8 @@ import { hoursText, whenText } from '../../engine/calendar';
 import { levelHours } from '../../engine/construction';
 import { MAX_CUSTOM_SPEED, realMs, SPEED_PRESETS, speedLabel } from '../../data/speed';
 import { WAR_PARTY_START_HOUR } from '../../engine/barbarians';
-import { WORLD_SIZE } from '../../engine/worldgen';
+import { WORLD_SIZE_IDS, WORLD_SIZES } from '../../data/worldSize';
+import { ALLIANCE_GROWS_EVERY, ALLIANCE_GROWTH, ALLIANCE_MIN_LIMIT, ALLIANCE_RANGE, ALLIANCE_SHARE, ALLIANCE_SHARE_MAX, ALLIANCE_START, ALLIANCE_TRUST, SUBMIT_EASE, SUBMIT_EASE_EVERY, SUBMIT_EASE_START, SUBMIT_MEMORY, SUBMIT_RATIO, SUBMIT_RATIO_MIN, SUBMIT_START } from '../../data/alliances';
 import { MANUAL_SLOTS } from '../../store/persistence';
 import { trainingPointsPerHour, UNITS, type UnitId } from '../../data/units';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
@@ -25,7 +27,6 @@ import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../../data/achievements';
 import { RESEARCHABLE } from '../../engine/research';
 import { STAT_EVERY } from '../../engine/chronicle';
 import { formatEta, MAX_AWAY_HOURS } from '../../store/clock';
-import { RELIC_HOLD_HOURS } from '../../data/relics';
 import { pct, pctChange } from '../format';
 import { Facts, InYourGame, L, Prose, Res, Table, Tip } from '../parts';
 import type { WikiPage } from '../types';
@@ -331,15 +332,19 @@ export const TOPIC_PAGES: WikiPage[] = [
     icon: 'map',
     category: 'basics',
     summary: 'The open map, travel time, barbarian villages and war parties.',
-    keywords: ['map', 'travel', 'distance', 'speed', 'clans', 'barbarian', 'camp', 'war party', 'zoom', 'minimap', 'winter', 'details', 'village details', 'reports', 'filter'],
+    keywords: ['map', 'travel', 'distance', 'speed', 'clans', 'barbarian', 'camp', 'war party', 'zoom', 'minimap', 'village size', 'town', 'city', 'hamlet', 'winter', 'details', 'village details', 'reports', 'filter'],
     sections: [
       {
         heading: 'Moving around',
         body: () => (
           <Prose>
             <ul>
-              <li>The whole land is in view from the start: {WORLD_SIZE}×{WORLD_SIZE} tiles shared with more than twenty clans. What a village hides (troops, stores, weaknesses) still takes scouts.</li>
-              <li>Drag to move the map and use the wheel or the + and − buttons to zoom. The minimap in the corner shows the whole land: click or drag it to jump there.</li>
+              <li>The whole land is in view from the start. You pick its size at New game: {WORLD_SIZE_IDS.map((id) => `${WORLD_SIZES[id].name} ${WORLD_SIZES[id].tiles}×${WORLD_SIZES[id].tiles}`).join(', ')}. What a village hides (troops, stores, weaknesses) still takes scouts.</li>
+              <li>Drag to move the map and use the wheel or the + and − buttons to zoom. The minimap in the corner shows the whole land: click or drag it to jump there. The banner button colours the map by alliance instead of by clan.</li>
+              <li>
+                Villages grow on the map with their people, in six sizes: {VILLAGE_LEVELS.map((l, i) => `${i + 1} ${l.name}${i ? ` (from ${l.people} people)` : ''}`).join(', ')}. The number beside
+                the name is the size. Roofs, ring and flag carry the clan's colour.
+              </li>
               <li>An army moves at the speed of its slowest unit; travel takes distance ÷ speed game hours (tiles an hour). Armies that set out in winter take an hour longer.</li>
               <li>Troops return home on their own after a raid or assault, with any loot. Armies on the move are drawn along their road.</li>
             </ul>
@@ -477,8 +482,8 @@ export const TOPIC_PAGES: WikiPage[] = [
           <Prose>
             <p>
               Choose <b>Observe a world</b> on the main menu. You get the same land as a new game, but with no tribe of your own: every village that
-              would have been yours belongs to one more clan, so on Normal 23 clans play by the same rules the rivals use against you. The difficulty
-              sets how many clans there are, and a seed gives the same world again.
+              would have been yours belongs to one more clan, and all of them play by the same rules the rivals use against you. The world size and the difficulty
+              set how many clans there are, and a seed gives the same world again.
             </p>
             <ul>
               <li>
@@ -490,11 +495,14 @@ export const TOPIC_PAGES: WikiPage[] = [
                 home and on the march, research, pacts and relics.
               </li>
               <li>
-                <b>News of the land</b> lists clans that turn to raiding, armies or conquest, captures, assaults on clans and shrines, pacts made and ended, clans that fall and the race for the relics.
-                Click a line to find the place on the map, or show only the followed clan's news.
+                <b>News of the land</b> tells what clans do, as it happens. Point at a line to see its villages and roads light up on the map. Click it to open the story: who is in it, how the
+                battle went, when the army lands, and buttons to read the report or follow the clan. When many clans do the same thing, they share one story.
               </li>
               <li>
-                When a clan holds 3 relics for {RELIC_HOLD_HOURS} game hours it has won. The game pauses to tell you, then the world goes on as long as you like. Dominion by people
+                Pick one kind of news (war, land, pacts, relics, clans), or only the followed clan's. <b>Live</b> takes the map to each new battle, capture and march by itself.
+              </li>
+              <li>
+                When a side meets a condition of <L to="topic:victory">victory</L> it has won; Ledger, then Victory, shows how near each one is. The game pauses to tell you, then the world goes on as long as you like. Dominion by people
                 is off here, so the relics decide.
               </li>
               <li>You can only watch. An observed world is never saved; Leave goes back to the main menu.</li>
@@ -801,6 +809,60 @@ export const TOPIC_PAGES: WikiPage[] = [
               <li>Attacking a pact partner is a betrayal: −{BETRAYAL.victim} with them, −{BETRAYAL.others} with everyone else.</li>
               <li>From hour {COALITION_START}, every {COALITION_INTERVAL} hours, tribes sign pacts against whoever pulls far ahead, you included.</li>
             </ul>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
+    id: 'topic:alliances',
+    title: 'Alliances',
+    icon: 'tribes',
+    category: 'world',
+    summary: 'Clans that keep the peace, share a war and win together. Found one, join one, or beat others into it.',
+    keywords: ['alliance', 'ally', 'member', 'invite', 'join', 'leave', 'submit', 'submission', 'war', 'target', 'league', 'side'],
+    sections: [
+      {
+        heading: 'What it does',
+        body: () => (
+          <Prose>
+            <ul>
+              <li>Members never attack each other, and their villages and relics count together towards <L to="topic:victory">victory</L>.</li>
+              <li>The leader picks one side to be at war with. Every member's armies may then strike it, whatever they felt about it before.</li>
+              <li>Troops and merchants still move only between a clan's own villages.</li>
+              <li>
+                <b>Places:</b> at first {Math.round(ALLIANCE_SHARE * 100)}% of the land's clans may join one alliance (always at least {ALLIANCE_MIN_LIMIT}). Every {ALLIANCE_GROWS_EVERY / 24} days that rises by{' '}
+                {Math.round(ALLIANCE_GROWTH * 100)}%, up to {Math.round(ALLIANCE_SHARE_MAX * 100)}%. Clans that submitted take no place.
+              </li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Found, join, leave',
+        body: () => (
+          <Prose>
+            <ul>
+              <li><b>Found one</b> at any time on the Tribes screen, then invite clans within {ALLIANCE_RANGE} tiles that belong to no other.</li>
+              <li><b>Join one</b> that has a free place within {ALLIANCE_RANGE} tiles, if its leader trusts you.</li>
+              <li><b>Trust:</b> a clan must like you {ALLIANCE_TRUST} points better than a <L to="topic:diplomacy">pact</L> takes. Tribute helps.</li>
+              <li><b>Leaving</b>, or sending a member away, costs 25 points with those left behind.</li>
+              <li>The computer's clans found alliances from {whenText(ALLIANCE_START)}, and smaller alliances may unite later on.</li>
+            </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Submission',
+        body: () => (
+          <Prose>
+            <p>A beaten clan joins the side that beats it, and brings its villages along. All of this must be true:</p>
+            <ul>
+              <li>It is {whenText(SUBMIT_START)} or later.</li>
+              <li>Your side attacked that clan in the last {SUBMIT_MEMORY} game hours.</li>
+              <li>Your side has at least {SUBMIT_RATIO} times the people of its whole side. From {whenText(SUBMIT_EASE_START)} on this falls by {SUBMIT_EASE} every {SUBMIT_EASE_EVERY / 24} days, down to {SUBMIT_RATIO_MIN}: the longer the wars last, the sooner clans give in.</li>
+            </ul>
+            <p>Use <b>Demand submission</b> on the clan's card on the Tribes screen; hover it to see what is still missing. If you stand alone, this founds an alliance led by you. Clans submit to each other by the same rules, but never to you unasked.</p>
           </Prose>
         ),
       },

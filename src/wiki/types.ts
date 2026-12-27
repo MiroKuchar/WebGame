@@ -32,6 +32,7 @@ export const TOPIC_IDS = [
   'chronicle',
   'rivals',
   'diplomacy',
+  'alliances',
   'relics',
   'victory',
   'balance',

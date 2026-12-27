@@ -5,6 +5,8 @@ import { PHASE_NAME } from '../../engine/aiPlan';
 import type { GameState, TribeId, VillageRole } from '../../engine/types';
 import { ledgerRow, type LedgerRow } from '../../engine/worldStats';
 import { fmt } from '../charts/chartUtils';
+import { AllianceTable } from '../components/AllianceBoard';
+import { VictoryBoard } from '../components/VictoryBoard';
 import { Pager } from '../components/Pager';
 import { ClanLink, VillageLink } from '../dossier/Links';
 import { openClan } from '../dossier/store';
@@ -12,11 +14,12 @@ import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 
 /*
- * The ledger: every living clan in one sortable table, in four views (economy, military, battles, plans) so it
+ * The ledger: every living clan in one sortable table, in four views (economy, military, battles, plans), then the alliances and the road to victory, so it
  * fits the window. Click a column to sort by it, a row to open the clan's details.
  */
 
-type View = 'economy' | 'military' | 'battles' | 'plans';
+type ClanView = 'economy' | 'military' | 'battles' | 'plans';
+type View = ClanView | 'alliances' | 'victory';
 interface Column {
   id: string;
   head: ReactNode;
@@ -31,9 +34,9 @@ const signed = (n: number) => `${n >= 0 ? '+' : ''}${fmt(n)}`;
 
 const PHASE_ORDER = Object.keys(PHASE_NAME);
 const withRole = (g: GameState, id: TribeId, role: VillageRole) => Object.values(g.tribes[id].ai?.roles ?? {}).filter((x) => x === role).length;
-const VIEW_LABEL: Record<View, string> = { economy: 'Economy', military: 'Military', battles: 'Battles', plans: 'Plans' };
+const VIEW_LABEL: Record<View, string> = { economy: 'Economy', military: 'Military', battles: 'Battles', plans: 'Plans', alliances: 'Alliances', victory: 'Victory' };
 
-const COLUMNS: Record<View, Column[]> = {
+const COLUMNS: Record<ClanView, Column[]> = {
   economy: [
     ...RESOURCE_KEYS.map(
       (k): Column => ({
@@ -109,7 +112,8 @@ export function Ledger({ game }: { game: GameState }) {
   const [view, setView] = useState<View>('economy');
   const [sort, setSort] = useState<{ id: string; desc: boolean }>({ id: 'people', desc: true });
   const rows = useMemo(() => game.tribeOrder.filter((id) => game.tribes[id].fallen === undefined).map((id) => ledgerRow(game, id)), [game]);
-  const columns = [...BASE, ...COLUMNS[view]];
+  const board = view === 'alliances' || view === 'victory';
+  const columns = [...BASE, ...(board ? [] : COLUMNS[view])];
   const col = columns.find((c) => c.id === sort.id) ?? BASE[1];
   const sorted = [...rows].sort((a, b) => (sort.desc ? 1 : -1) * (col.value(b, game) - col.value(a, game)));
   const [ref, fit] = useFit<HTMLDivElement>(30, 4);
@@ -123,7 +127,7 @@ export function Ledger({ game }: { game: GameState }) {
         <div className="panel-title">
           <h2>Ledger of the clans</h2>
           <span className="muted small">
-            {rows.length} standing{fallen > 0 ? `, ${fallen} fallen` : ''} · click a heading to sort, a clan for its details
+            {view === 'victory' ? 'every condition to win, and how near each side is' : `${rows.length} clans standing${fallen > 0 ? `, ${fallen} fallen` : ''}${board ? '' : ' · click a heading to sort, a clan for its details'}`}
           </span>
           <div className="seg" role="group" aria-label="Columns">
             {(Object.keys(VIEW_LABEL) as View[]).map((v) => (
@@ -133,7 +137,9 @@ export function Ledger({ game }: { game: GameState }) {
             ))}
           </div>
         </div>
-        <div ref={ref} className="fill-body">
+        {view === 'victory' && <VictoryBoard game={game} />}
+        {view === 'alliances' && <AllianceTable game={game} />}
+        <div ref={ref} className="fill-body" hidden={board}>
           <table className="ledger-table">
             <thead>
               <tr>
@@ -166,7 +172,7 @@ export function Ledger({ game }: { game: GameState }) {
             </tbody>
           </table>
         </div>
-        <Pager {...paged} />
+        {!board && <Pager {...paged} />}
       </section>
     </main>
   );

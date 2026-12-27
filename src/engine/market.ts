@@ -1,14 +1,15 @@
 import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, merchantsFor } from '../data/buildings';
-import { hasResources, mapResources, RESOURCE_KEYS, type ResourceKey, type Resources } from '../data/resources';
+import { hasResources, mapResources, RESOURCE_KEYS, zeroResources, type ResourceKey, type Resources } from '../data/resources';
 import { emptyUnits } from '../data/units';
+import { marchesFrom } from './lookup';
 import type { GameState, Movement, Village, VillageId } from './types';
-import { storageCaps } from './village';
+import { store } from './village';
 import { distance, marchHours } from './world';
 
 export type Check = { ok: true } | { ok: false; reason: string };
 
 export const merchantsBusy = (state: GameState, v: Village): number =>
-  state.movements.filter((m) => m.homeId === v.id).reduce((s, m) => s + (m.merchants ?? 0), 0);
+  marchesFrom(state, v.id).reduce((s, m) => s + (m.merchants ?? 0), 0);
 
 export const merchantsAvailable = (state: GameState, v: Village): number =>
   Math.max(0, merchantsFor(v.buildings.market) - merchantsBusy(state, v));
@@ -63,11 +64,9 @@ export function deliverGoods(state: GameState, m: Movement): [number, number] {
   let delivered = 0;
   let leftover = { ...m.loot };
   if (to && to.owner === home?.owner) {
-    const caps = storageCaps(to);
-    const before = to.resources;
-    to.resources = mapResources(before, (have, k) => Math.min(caps[k], have + m.loot[k]));
-    leftover = mapResources(m.loot, (sent, k) => sent - (to.resources[k] - before[k]));
-    delivered = RESOURCE_KEYS.reduce((s, k) => s + to.resources[k] - before[k], 0);
+    const added = store(to, m.loot);
+    leftover = mapResources(m.loot, (sent, k) => sent - added[k]);
+    delivered = RESOURCE_KEYS.reduce((s, k) => s + added[k], 0);
   }
   if (home && to) {
     state.movements.push({
@@ -106,6 +105,6 @@ export function exchange(v: Village, give: ResourceKey, get: ResourceKey, amount
   const check = checkExchange(v, give, get, amount);
   if (!check.ok) throw new Error(check.reason);
   v.resources[give] -= amount;
-  v.resources[get] = Math.min(storageCaps(v)[get], v.resources[get] + exchangeReturn(amount));
+  store(v, { ...zeroResources(), [get]: exchangeReturn(amount) });
   v.exchangeUsed += amount;
 }

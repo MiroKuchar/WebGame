@@ -1,13 +1,14 @@
 import { DEFAULT_SPEED, type WorldSpeed } from '../data/speed';
-import { DIFFICULTIES, PERSONALITY_IDS, TRIBE_COLORS, type Difficulty, type Personality } from '../data/tribes';
+import { DIFFICULTIES, PERSONALITY_IDS, tribeColor, type Difficulty, type Personality } from '../data/tribes';
 import { emptyUnits } from '../data/units';
+import { clansIn, WORLD_SIZES, type WorldSizeId } from '../data/worldSize';
 import { generateOases } from './oasis';
 import { createRng, type Rng } from './rng';
 import { newWarlord } from './warlord';
 import { newStats } from './chronicle';
 import { SAVE_VERSION, type GameState, type Tribe, type TribeId, type Village } from './types';
 import { reveal, tileIndex, VILLAGE_SIGHT } from './world';
-import { generateBarbarians, generateShrines, generateWorld, makeVillage, placeName, placeRivals, rollTraits, WORLD_SIZE } from './worldgen';
+import { generateBarbarians, generateShrines, generateWorld, makeVillage, placeName, placeRivals, rollTraits } from './worldgen';
 import { CULTURE_IDS, CULTURES, type CultureId } from '../data/cultures';
 import { distance } from './world';
 
@@ -58,13 +59,16 @@ export interface NewGameOptions {
   gameId?: string;
   /** World speed; 25× when left out. */
   speed?: WorldSpeed;
+  /** How big the land is; small when left out (quick to make, for tests and scripts). */
+  size?: WorldSizeId;
 }
 
 export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty = 'normal', culture: CultureId = 'norse', opts: NewGameOptions = {}): GameState {
   const rng = createRng(seed);
-  const world = generateWorld(rng);
-  const hx = Math.floor(WORLD_SIZE / 2);
-  const hy = Math.floor(WORLD_SIZE / 2);
+  const size = WORLD_SIZES[opts.size ?? 'small'];
+  const world = generateWorld(rng, size.tiles);
+  const hx = Math.floor(size.tiles / 2);
+  const hy = Math.floor(size.tiles / 2);
   // The home tile is always open plains.
   const i = tileIndex(world, hx, hy);
   world.terrain = world.terrain.slice(0, i) + 'p' + world.terrain.slice(i + 1);
@@ -82,7 +86,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
   });
   home.resources = { ...STARTING_RESOURCES };
 
-  const spots = placeRivals(rng, world, home, DIFFICULTIES[difficulty].rivals);
+  const spots = placeRivals(rng, world, home, clansIn(size.id, difficulty));
   // Rivals each get a different culture (the player's own may come up too).
   const cultures = cycleDistinct(rng, CULTURE_IDS, spots.length);
   const natures = personalities(rng, spots.length);
@@ -96,7 +100,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
       id,
       name: `${c.name} of ${capital}`,
       chieftain: rng.pick(c.people),
-      color: TRIBE_COLORS[k % TRIBE_COLORS.length],
+      color: tribeColor(k),
       personality: natures[k],
       culture: c.id,
       attitude: {},
@@ -108,10 +112,10 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
   const peoples = [{ at: home, culture }, ...spots.map((at, k) => ({ at, culture: cultures[k] }))];
   const nameAt = (x: number, y: number) =>
     placeName(rng, peoples.reduce((best, p) => (distance(p.at, { x, y }) < distance(best.at, { x, y }) ? p : best)).culture, usedNames);
-  const barbarians = generateBarbarians(rng, world, home, spots, nameAt);
+  const barbarians = generateBarbarians(rng, world, home, spots, nameAt, size.camps);
   const shrines = generateShrines(rng, world, home, spots, [home, ...capitals, ...barbarians]);
   const placed = [home, ...capitals, ...barbarians, ...shrines];
-  const oases = generateOases(rng, { world, villages: Object.fromEntries(placed.map((v) => [v.id, v])) }, home);
+  const oases = generateOases(rng, { world, villages: Object.fromEntries(placed.map((v) => [v.id, v])) }, home, size.oases);
   reveal(world, hx, hy, VILLAGE_SIGHT);
   const all = [...placed, ...oases];
   const warlord = newWarlord(rng, home.id, culture);
@@ -155,6 +159,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
     tribes: Object.fromEntries(tribes.map((t) => [t.id, t])),
     tribeOrder: tribes.map((t) => t.id),
     pacts: [],
+    alliances: {},
     warlord,
     culture,
     quests: { current: 0, hidden: !!opts.observer },

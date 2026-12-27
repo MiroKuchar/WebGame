@@ -1,45 +1,183 @@
 import { whenText } from './calendar';
 import { RELICS, RELIC_HOLD_HOURS, RELICS_TO_WIN } from '../data/relics';
+import { levelForPeople, levelName } from '../data/villageLevels';
+import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../data/alliances';
+import { membersOf } from './alliance';
+import { totalUnits } from './army';
 import { ownerName } from './diplomacy';
-import type { ClanPhase, GameState, Owner, VillageId } from './types';
+import { reportClass, type BattleReport, type ClanPhase, type AllianceId, type GameState, type Owner, type Side, type VillageId } from './types';
+import { population } from './village';
 
+/** What clans do when they enter a phase. */
 const PHASE_NEWS: Record<ClanPhase, string> = {
-  opening: 'tends its fields',
-  farming: 'sends out its first raiders to live off the barbarians',
-  buildup: 'gathers an attack army',
-  expansion: 'trains Nobles and looks for land to take',
+  opening: 'tend their fields',
+  farming: 'send out their first raiders to live off the barbarians',
+  buildup: 'gather an attack army',
+  expansion: 'train Nobles and look for land to take',
 };
 
-export type NewsKind = 'phase' | 'capture' | 'march' | 'pact' | 'pactEnd' | 'fallen' | 'race' | 'victory';
+export type NewsKind = 'phase' | 'grow' | 'capture' | 'battle' | 'march' | 'pact' | 'pactEnd' | 'alliance' | 'war' | 'fallen' | 'race' | 'victory';
+
+/** A piece of a news line: plain words, or a clan or village to link to. */
+export type NewsPart = string | { clan: Side } | { village: VillageId };
 
 /** One line of world news, for watching a world of clans. */
 export interface NewsItem {
+  id: string;
   /** Game hour. */
   at: number;
   kind: NewsKind;
-  text: string;
+  parts: NewsPart[];
   /** The clans it is about (for filtering by the followed clan). */
   owners: Owner[];
   /** Where it happened, if anywhere in particular. */
   villageId?: VillageId;
+  /** Where the army came from. */
+  fromId?: VillageId;
+  /** An army still on its way, and when it lands. */
+  arriveAt?: number;
+  /** The battle behind it. */
+  reportId?: string;
+  /** Items with the same key within GROUP_HOURS are told as one story. */
+  group?: string;
+  /** The story's line when `n` items share it. */
+  many?: (n: number) => NewsPart[];
 }
+
+/** One or more news items told together, newest item first. */
+export interface NewsStory {
+  id: string;
+  at: number;
+  kind: NewsKind;
+  parts: NewsPart[];
+  items: NewsItem[];
+}
+
+/** The filters of the news list. */
+export const NEWS_TOPICS = ['all', 'war', 'land', 'pacts', 'relics', 'clans'] as const;
+export type NewsTopic = (typeof NEWS_TOPICS)[number];
+const TOPIC: Record<NewsKind, NewsTopic> = {
+  battle: 'war',
+  march: 'war',
+  capture: 'land',
+  fallen: 'land',
+  pact: 'pacts',
+  pactEnd: 'pacts',
+  alliance: 'pacts',
+  war: 'war',
+  race: 'relics',
+  victory: 'relics',
+  phase: 'clans',
+  grow: 'clans',
+};
+export const topicOf = (kind: NewsKind): NewsTopic => TOPIC[kind];
+
+/** How far apart (game hours) two items of one story may be. */
+const GROUP_HOURS: Partial<Record<NewsKind, number>> = { phase: 24, grow: 24, march: 6, battle: 6 };
+/** Villages make the news from this size level on. */
+const GROW_NEWS_LEVEL = 4;
+
+/** Joins items that tell the same thing (ten clans that start raiding, the waves of one strike) into stories, newest first. */
+export function newsStories(items: NewsItem[]): NewsStory[] {
+  const out: NewsItem[][] = [];
+  const open = new Map<string, NewsItem[]>();
+  for (const n of items) {
+    const g = n.group ? open.get(n.group) : undefined;
+    if (g && n.at - g[0].at <= (GROUP_HOURS[n.kind] ?? 0)) g.push(n);
+    else {
+      const list = [n];
+      out.push(list);
+      if (n.group) open.set(n.group, list);
+    }
+  }
+  return out
+    .map((g) => {
+      const last = g[g.length - 1];
+      return { id: g[0].id, at: last.at, kind: last.kind, parts: g.length > 1 && last.many ? last.many(g.length) : last.parts, items: g.toReversed() };
+    })
+    .toReversed()
+    .sort((a, b) => b.at - a.at);
+}
+
+/** The line as plain words. */
+export const newsText = (game: GameState, parts: NewsPart[]): string =>
+  parts.map((p) => (typeof p === 'string' ? p : 'clan' in p ? ownerName(game, p.clan) : (game.villages[p.village]?.name ?? 'a ruined village'))).join('');
 
 const pactKey = (a: Owner, b: Owner) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
+const count = (n: number) => (n ? String(n) : 'none');
+
 /**
- * What changed in the world over a while: clans that enter a new phase, captures, armies marching on clans and shrines, pacts made and
- * ended, clans that fell, the relic race and its end. Worked out by comparing the world before and after,
- * so the engine needs no news of its own.
+ * What changed in the world over a while: clans that enter a new phase, villages that grow into towns, captures, armies marching on
+ * clans and shrines and how their battles end, pacts made and ended, clans that fell, and the relic race. Compares two states, so the
+ * engine keeps no extra records.
  */
 export function worldNews(before: GameState, after: GameState): NewsItem[] {
-  const at = after.time;
-  const name = (o: Owner) => ownerName(after, o);
   const out: NewsItem[] = [];
+  const at = after.time;
+  const add = (n: Omit<NewsItem, 'id' | 'at'>, when = at) => out.push({ id: `${when.toFixed(3)}-${n.kind}-${n.owners.join('-')}-${n.villageId ?? ''}-${out.length}`, at: when, ...n });
+  /** "Norse of Askdal at Tornfjord", or "the shrine Stone Chapel". */
+  const place = (id: VillageId, owner: Owner = after.villages[id].owner): NewsPart[] => (owner === 'barbarian' ? ['the shrine ', { village: id }] : [{ clan: owner }, ' at ', { village: id }]);
 
-  // Clans that turn from fields to raiding, armies and conquest.
   for (const id of after.tribeOrder) {
     const phase = after.tribes[id].ai?.phase;
-    if (phase && phase !== (before.tribes[id]?.ai?.phase ?? 'opening')) out.push({ at, kind: 'phase', text: `${name(id)} ${PHASE_NEWS[phase]}.`, owners: [id] });
+    if (phase && phase !== (before.tribes[id]?.ai?.phase ?? 'opening')) {
+      const capital = after.villageOrder.find((v) => after.villages[v].owner === id);
+      add({
+        kind: 'phase',
+        parts: [{ clan: id }, ` ${PHASE_NEWS[phase]}.`],
+        owners: [id],
+        villageId: capital,
+        group: `phase:${phase}`,
+        many: (n) => [`${n} clans ${PHASE_NEWS[phase]}.`],
+      });
+    }
+  }
+
+  // Villages that grew into something bigger.
+  for (const id of after.villageOrder) {
+    const v = after.villages[id];
+    const was = before.villages[id];
+    if (!was || v.owner === 'barbarian' || was.owner !== v.owner || v.oasis || v.relic) continue;
+    const level = levelForPeople(population(v));
+    if (level < GROW_NEWS_LEVEL || level <= levelForPeople(population(was))) continue;
+    const name = levelName(level).toLowerCase();
+    add({
+      kind: 'grow',
+      parts: [{ village: id }, ' of ', { clan: v.owner }, ` has grown into a ${name}.`],
+      owners: [v.owner],
+      villageId: id,
+      group: `grow:${level}`,
+      many: (n) => [`${n} villages have grown into ${name === 'city' ? 'cities' : `${name}s`}.`],
+    });
+  }
+
+  // How the strikes on clans and shrines ended. Reports are kept in order, the newest last.
+  const lastSeen = before.reports.at(-1)?.id;
+  const fought: BattleReport[] = [];
+  for (let i = after.reports.length - 1; i >= 0 && after.reports[i].id !== lastSeen; i--) {
+    const r = after.reports[i];
+    if (r.kind === 'battle' && reportClass(r) === 'war' && r.at > before.time) fought.unshift(r);
+  }
+  const capturedBy = new Map(fought.filter((r) => r.captured).map((r) => [r.defenderVillageId, r]));
+  for (const r of fought) {
+    const target = after.villages[r.defenderVillageId];
+    if (r.captured || !target || !after.villages[r.attackerVillageId] || (r.defenderOwner === 'barbarian' && !target.relic)) continue;
+    const where = place(target.id, r.defenderOwner);
+    const cost = `, losing ${count(totalUnits(r.attackerLosses))} of ${totalUnits(r.attackerTroops)} and killing ${count(totalUnits(r.defenderLosses))}.`;
+    add(
+      {
+        kind: 'battle',
+        parts: [{ clan: r.attackerOwner }, r.attackerWon ? ' beat ' : ' were thrown back by ', ...where, cost],
+        owners: [r.attackerOwner, r.defenderOwner],
+        villageId: target.id,
+        fromId: r.attackerVillageId,
+        reportId: r.id,
+        group: `battle:${r.attackerOwner}:${target.id}`,
+        many: (n) => [{ clan: r.attackerOwner }, ' struck ', ...where, ` ${n} times.`],
+      },
+      r.at,
+    );
   }
 
   // Villages that changed hands.
@@ -47,9 +185,22 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
     const was = before.villages[id]?.owner;
     const v = after.villages[id];
     if (!was || was === v.owner) continue;
-    const relic = v.relic ? `, and with it the ${RELICS[v.relic].name}` : '';
-    const from = was === 'barbarian' ? (v.relic ? '' : ' (a barbarian village)') : ` from ${name(was)}`;
-    out.push({ at, kind: 'capture', text: `${name(v.owner)} took ${v.name}${from}${relic}.`, owners: [v.owner, was], villageId: id });
+    const r = capturedBy.get(id);
+    add({
+      kind: 'capture',
+      parts: [
+        { clan: v.owner },
+        ' took ',
+        { village: id },
+        ...(was === 'barbarian' ? (v.relic ? [] : [' (a barbarian village)']) : [' from ', { clan: was }]),
+        ...(v.relic ? [`, and with it the ${RELICS[v.relic].name}`] : []),
+        '.',
+      ],
+      owners: [v.owner, was],
+      villageId: id,
+      fromId: r?.attackerVillageId,
+      reportId: r?.id,
+    });
   }
 
   // Assaults set out on a clan's village or a relic shrine.
@@ -59,37 +210,92 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
     const home = after.villages[m.homeId];
     const target = after.villages[m.toId];
     if (!home || !target || (target.owner === 'barbarian' && !target.relic)) continue;
-    const nobles = m.troops.noble > 0 ? ' with Nobles' : '';
-    const whose = target.owner === 'barbarian' ? `the shrine of the ${RELICS[target.relic!].name}` : `${target.name} (${name(target.owner)})`;
-    out.push({ at, kind: 'march', text: `${name(home.owner)} marches on ${whose}${nobles}.`, owners: [home.owner, target.owner], villageId: target.id });
+    add({
+      kind: 'march',
+      parts: [{ clan: home.owner }, ' march on ', ...place(target.id), m.troops.noble > 0 ? ' with Nobles.' : '.'],
+      owners: [home.owner, target.owner],
+      villageId: target.id,
+      fromId: home.id,
+      arriveAt: m.arriveAt,
+      group: `march:${home.owner}:${target.id}`,
+      many: (n) => [{ clan: home.owner }, ' march on ', ...place(target.id), ` with ${n} armies.`],
+    });
   }
 
   // Pacts.
   const had = new Map(before.pacts.map((p) => [pactKey(p.a, p.b), p]));
   const has = new Map(after.pacts.map((p) => [pactKey(p.a, p.b), p]));
   for (const [k, p] of has) {
-    if (!had.has(k)) out.push({ at, kind: 'pact', text: `${name(p.a)} and ${name(p.b)} swore a pact until ${whenText(p.until)}.`, owners: [p.a, p.b] });
+    if (!had.has(k)) add({ kind: 'pact', parts: [{ clan: p.a }, ' and ', { clan: p.b }, ` swore a pact until ${whenText(p.until)}.`], owners: [p.a, p.b] });
   }
   for (const [k, p] of had) {
     const gone = (o: Owner) => o !== 'player' && o !== 'barbarian' && after.tribes[o]?.fallen !== undefined;
-    if (!has.has(k) && !gone(p.a) && !gone(p.b)) out.push({ at, kind: 'pactEnd', text: `The pact between ${name(p.a)} and ${name(p.b)} has ended.`, owners: [p.a, p.b] });
+    if (!has.has(k) && !gone(p.a) && !gone(p.b)) add({ kind: 'pactEnd', parts: ['The pact between ', { clan: p.a }, ' and ', { clan: p.b }, ' has ended.'], owners: [p.a, p.b] });
   }
 
   // Clans that fell.
   for (const id of after.tribeOrder) {
-    if (after.tribes[id].fallen !== undefined && before.tribes[id]?.fallen === undefined) {
-      out.push({ at, kind: 'fallen', text: `${after.tribes[id].name} is no more: its last village has fallen.`, owners: [id] });
-    }
+    if (after.tribes[id].fallen !== undefined && before.tribes[id]?.fallen === undefined) add({ kind: 'fallen', parts: [{ clan: id }, ' are no more: their last village has fallen.'], owners: [id] });
   }
 
-  // The relic race, and its end.
-  const racer = after.relicRace?.owner;
-  if (racer !== before.relicRace?.owner) {
-    if (racer) out.push({ at, kind: 'race', text: `${name(racer)} holds ${RELICS_TO_WIN} relics: ${RELIC_HOLD_HOURS} hours and it rules the land.`, owners: [racer] });
-    else if (before.relicRace) out.push({ at, kind: 'race', text: `${name(before.relicRace.owner)} lost its hold on the relics. The race is open again.`, owners: [before.relicRace.owner] });
+  // Alliances founded, joined and dissolved, and the wars they choose.
+  for (const a of Object.values(after.alliances)) {
+    const was = before.alliances[a.id];
+    const joined = a.members.filter((o) => !was?.members.includes(o));
+    if (!was) add({ kind: 'alliance', parts: [...joined.flatMap((o, i): NewsPart[] => [i ? (i === joined.length - 1 ? ' and ' : ', ') : '', { clan: o }]), ' founded ', { clan: a.id }, '.'], owners: joined });
+    else {
+      for (const o of joined) {
+        add({
+          kind: 'alliance',
+          parts: [{ clan: o }, a.submitted.includes(o) ? ' submitted to ' : ' joined ', { clan: a.id }, '.'],
+          owners: [o],
+          group: `alliance:${a.id}:${a.submitted.includes(o)}`,
+          many: (n) => [`${n} clans ${a.submitted.includes(o) ? 'submitted to' : 'joined'} `, { clan: a.id }, '.'],
+        });
+      }
+    }
+    if (a.target && a.target !== was?.target) add({ kind: 'war', parts: [{ clan: a.id }, ' went to war with ', { clan: a.target }, '.'], owners: [...a.members, ...membersOf(after, a.target)] });
   }
-  if (after.outcome && !before.outcome && after.outcome.by) {
-    out.push({ at, kind: 'victory', text: `${name(after.outcome.by)} has won: it held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours.`, owners: [after.outcome.by] });
+  for (const id of Object.keys(before.alliances) as AllianceId[]) {
+    if (!after.alliances[id]) add({ kind: 'alliance', parts: [`${before.alliances[id].name} is no more.`], owners: before.alliances[id].members });
+  }
+
+  // Both races, and how the world was won.
+  for (const [key, what, hours] of [
+    ['relicRace', `${RELICS_TO_WIN} relics`, RELIC_HOLD_HOURS],
+    ['dominion', `${Math.round(100 * DOMINION_SHARE)}% of all villages`, DOMINION_HOLD_HOURS],
+  ] as const) {
+    const now = after[key]?.side;
+    const was = before[key]?.side;
+    if (now !== was) {
+      if (now) add({ kind: 'race', parts: [{ clan: now }, ` hold ${what}: ${hours} hours and they rule the land.`], owners: [...membersOf(after, now)] });
+      else add({ kind: 'race', parts: [ownerName(before, was!), ` no longer hold ${what}. The race is open again.`], owners: [...membersOf(before, was!)] });
+    }
+  }
+  if (after.outcome?.by && !before.outcome) {
+    const land = after.outcome.kind === 'dominion' || after.outcome.kind === 'dominionLoss';
+    add({
+      kind: 'victory',
+      parts: [{ clan: after.outcome.by }, ` have won: they held ${land ? `${Math.round(100 * DOMINION_SHARE)}% of all villages for ${DOMINION_HOLD_HOURS}` : `${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS}`} hours.`],
+      owners: [...membersOf(after, after.outcome.by)],
+    });
   }
   return out;
+}
+
+/** The places a story is about: villages to ring and roads to draw. Clans stand for all their villages when nothing closer is known. */
+export function storyPlaces(game: GameState, items: NewsItem[]): { villages: VillageId[]; roads: [VillageId, VillageId][] } {
+  const villages = new Set<VillageId>();
+  const roads = new Map<string, [VillageId, VillageId]>();
+  const clans = new Set<Owner>();
+  for (const n of items) {
+    if (n.villageId) villages.add(n.villageId);
+    else for (const o of n.owners) clans.add(o);
+    if (n.fromId && n.villageId) {
+      villages.add(n.fromId);
+      roads.set(`${n.fromId}>${n.villageId}`, [n.fromId, n.villageId]);
+    }
+  }
+  for (const id of game.villageOrder) if (clans.has(game.villages[id].owner) && game.villages[id].owner !== 'barbarian') villages.add(id);
+  return { villages: [...villages], roads: [...roads.values()] };
 }

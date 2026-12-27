@@ -12,9 +12,11 @@ import { checkSend } from '../../engine/movement';
 import { attitudeLabel, PERSONALITIES } from '../../data/tribes';
 import { RESOURCE_INFO } from '../../data/resources';
 import { RELICS } from '../../data/relics';
-import { checkClaim, checkRelease, OASIS_QUIET_HOURS, OASIS_RANGE, oasesHeldBy, oasisSlots } from '../../engine/oasis';
+import { checkClaim, checkRelease, OASIS_QUIET_HOURS, OASIS_RANGE, oasisSlots } from '../../engine/oasis';
+import { oasesHeldBy } from '../../engine/lookup';
 import { canLead, leaderBonus } from '../../engine/warlord';
 import type { ArmyMission, GameState, Village } from '../../engine/types';
+import { population } from '../../engine/village';
 import { distance, isExplored, terrainAt, villageAt } from '../../engine/world';
 import { useGame, useGameState } from '../../store/gameStore';
 import { BattlePlanner, PredictionPanel } from '../components/BattlePlanner';
@@ -27,7 +29,9 @@ import { movementIcon, movementLabel } from '../format';
 import { Icon } from '../icons/Icon';
 import { Eta, RealDuration } from '../components/Eta';
 import { useWiki } from '../../wiki/store';
-import { OASIS_NAME, TERRAIN_NAME, TIER_NAME } from '../map/mapDraw';
+import { OASIS_NAME, TERRAIN_NAME } from '../map/mapDraw';
+import { villageKind } from '../map/villageKind';
+import { VillagePicture } from '../map/VillagePicture';
 import { WorldMap } from '../map/WorldMap';
 import { ClanLink } from '../dossier/Links';
 import { openVillage } from '../dossier/store';
@@ -115,7 +119,7 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
           {v.name} <span className="muted">your village{v.id === home.id ? ' (selected)' : ''}</span>
         </h2>
         <p className="muted small">
-          ({x}, {y}) · loyalty {v.loyalty} · <UnitList units={v.troops} />
+          {villageKind(v)}, {population(v)} people · ({x}, {y}) · loyalty {v.loyalty} · <UnitList units={v.troops} />
         </p>
         <div className="send-actions">
           <button
@@ -146,6 +150,7 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
   const pact = tribe ? findPact(game, 'player', tribe.id) : undefined;
   return (
     <section className="panel tile-panel">
+      <VillagePicture game={game} v={v} width="5.2rem" />
       <h2>
         {v.name}{' '}
         {tribe ? (
@@ -153,13 +158,13 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
             <ClanLink owner={tribe.id} />
           </span>
         ) : (
-          <span className="muted">{v.relic ? 'Relic shrine' : TIER_NAME[v.barbarian?.tier ?? 1]}</span>
+          <span className="muted">{villageKind(v)}</span>
         )}
       </h2>
       <p className="muted small">
         {tribe && (
           <>
-            <Icon name={PERSONALITIES[tribe.personality].icon} /> {PERSONALITIES[tribe.personality].name} ·{' '}
+            {villageKind(v)}, {population(v)} people · <Icon name={PERSONALITIES[tribe.personality].icon} /> {PERSONALITIES[tribe.personality].name} ·{' '}
           </>
         )}({x}, {y}) ·{' '}
         {TERRAIN_NAME[terrainAt(w, x, y)]} · {dist.toFixed(1)} tiles from {home.name}

@@ -119,6 +119,8 @@ describe('the Hero', () => {
     let s = game({ axe: 2 });
     const camp = nearestCamp(s);
     camp.troops = units({ spear: 200 });
+    // Far enough that the way home takes more than an hour.
+    Object.assign(camp, { x: s.villages.v1.x + (s.villages.v1.x > 50 ? -14 : 14), y: s.villages.v1.y });
     s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ axe: 2 }), mission: 'assault', warlord: true });
     for (let i = 0; i < 10 && battles(s).length === 0; i++) s = run(s, nextHour(s));
     const r = battles(s)[0];

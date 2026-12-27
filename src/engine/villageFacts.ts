@@ -3,7 +3,7 @@ import type { ResourceKey, Resources } from '../data/resources';
 import type { TraitId } from '../data/traits';
 import type { UnitCounts, UnitId } from '../data/units';
 import { intelFor } from './intel';
-import { oasesHeldBy } from './oasis';
+import { oasesHeldBy } from './lookup';
 import type { GameState, Movement, Terrain, Village, VillageId } from './types';
 import { netProduction, population, storageCaps } from './village';
 import { terrainAt } from './world';
@@ -39,7 +39,7 @@ export interface VillageFacts {
   /** Armies on their way here that the viewer knows about. */
   incoming: Movement[];
   /** Oases this village holds (public: the map shows it). */
-  oases: Village[];
+  oases: readonly Village[];
 }
 
 /**

@@ -1,8 +1,8 @@
 import { RESOURCE_KEYS, type Resources } from '../data/resources';
 import { UNITS, UNIT_IDS } from '../data/units';
-import { oasesHeldBy } from './oasis';
+import { oasesHeldBy } from './lookup';
 import type { BattleReport, GameState, Village } from './types';
-import { storageCaps } from './village';
+import { store } from './village';
 
 /** One step of the guide: what to do, how, and what it pays. */
 export interface Quest {
@@ -127,7 +127,7 @@ export const QUESTS: Quest[] = [
   {
     id: 'relics',
     title: 'The relic hunt',
-    hint: 'Five shrines keep the relics. Scout one: hold any three for 20 hours and the land is yours.',
+    hint: 'Five shrines keep the relics. Scout one. The side that holds four of them for a day wins the land.',
     where: 'map',
     done: (s) => s.villageOrder.some((id) => !!s.villages[id].relic && (!!s.intel[id]?.troops || s.villages[id].owner === 'player')),
     reward: 1000,
@@ -145,8 +145,7 @@ export function claimQuest(s: GameState): { ok: true } | { ok: false; reason: st
   if (!q.done(s)) return { ok: false, reason: 'Not done yet' };
   const home = mine(s)[0];
   if (!home) return { ok: false, reason: 'No village' };
-  const caps = storageCaps(home);
-  for (const k of RESOURCE_KEYS) home.resources[k] = Math.min(caps[k], home.resources[k] + q.reward);
+  store(home, questReward(q));
   s.log.push({ at: s.time, kind: 'info', villageId: home.id, text: `Goal reached: ${q.title}. ${q.reward} of each resource delivered to ${home.name}.` });
   s.quests.current += 1;
   return { ok: true };

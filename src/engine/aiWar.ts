@@ -1,16 +1,19 @@
 import { watchtowerWarning } from '../data/buildings';
-import { defaultPlan, type RetreatAt } from '../data/tactics';
+import { APPROACH_IDS, defaultPlan, OPENING_IDS, type BattlePlan, type RetreatAt } from '../data/tactics';
 import { DIFFICULTIES, PERSONALITIES, type PersonalityDef } from '../data/tribes';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts, type UnitId } from '../data/units';
 import { believed, campGarrison, campStores, campWall, isFresh, planOf, sumResources } from './aiIntel';
 import { defenseOf, NUKE_READY, nukeReadiness, offenseOf, phaseAtLeast, roleOf } from './aiPlan';
+import { allianceOf, onSide } from './alliance';
 import { armySpeed, attackStrength, carryCapacity, ownedTroops, subUnits, totalUnits } from './army';
-import { advise, type Advice } from './combat/advisor';
-import { defensePower } from './combat/simulate';
+import { approachBlocker, openingBlocker, planEffects } from './combat/modifiers';
+import { defensePower, prepareBattle, reckon, type PreparedBattle, type Reckoning } from './combat/simulate';
 import { morale, realmPopulation } from './conquest';
-import { aliveTribes, attitude, hasPact, villagesOf } from './diplomacy';
+import { attitude, hasPact } from './diplomacy';
+import { marchesFrom, marchesTo, shrinesOf, villagesNear, villagesOf } from './lookup';
 import { checkSend, sendArmy } from './movement';
-import { mountedSpeedBonus, realmMods } from './realm';
+import { applyRealm, mountedSpeedBonus, realmMods } from './realm';
+import { createRng } from './rng';
 import type { BattleMission, ClanPlan, GameState, OperationWave, Owner, Tribe, Village, VillageId } from './types';
 import { population } from './village';
 import { distance, marchHours } from './world';
@@ -57,6 +60,8 @@ export const FARM_RADIUS = 8;
 const GRUDGE_HOURS = 48;
 /** Scouting parties a clan keeps out at a time. */
 const SCOUT_PARTIES = 2;
+/** A target found too strong is not weighed again for this long, unless there is fresh news of it. */
+const THINK_AGAIN = 6;
 
 const goingOut = (kind: string) => kind === 'raid' || kind === 'assault';
 const scaled = (u: UnitCounts, f: number): UnitCounts => {
@@ -78,13 +83,12 @@ export function relicGoal(state: GameState, v: Village): Village | null {
   if (v.owner === 'player' || v.owner === 'barbarian' || state.time < DIFFICULTIES[state.difficulty].relicStart) return null;
   let best: Village | null = null;
   let bestScore = Infinity;
-  for (const id of state.villageOrder) {
-    const t = state.villages[id];
-    if (!t.relic || t.owner === v.owner || hasPact(state, v.owner, t.owner)) continue;
+  for (const t of shrinesOf(state)) {
+    if (t.owner === v.owner || hasPact(state, v.owner, t.owner)) continue;
     if (t.owner === 'player' && state.time < DIFFICULTIES[state.difficulty].peaceHours) continue;
     const d = distance(v, t);
     if (d > AI_RELIC_RANGE) continue;
-    const score = d * (state.relicRace?.owner === t.owner ? 0.3 : 1);
+    const score = d * (onSide(state, state.relicRace?.side, t.owner) ? 0.3 : 1);
     if (score < bestScore) {
       best = t;
       bestScore = score;
@@ -98,18 +102,28 @@ export function mayAttack(state: GameState, owner: Owner, def: PersonalityDef, t
   if (target.owner === owner || hasPact(state, owner, target.owner)) return false;
   if (target.owner === 'barbarian') return true;
   // Whoever races for a relic victory must be stopped, whatever the feelings (after the peace period).
-  if (target.relic && state.relicRace?.owner === target.owner && (target.owner !== 'player' || state.time >= DIFFICULTIES[state.difficulty].peaceHours)) {
+  if (target.relic && onSide(state, state.relicRace?.side, target.owner) && (target.owner !== 'player' || state.time >= DIFFICULTIES[state.difficulty].peaceHours)) {
     return true;
   }
   if (owner === 'player' || owner === 'barbarian') return false;
   if (target.owner === 'player' && state.time < DIFFICULTIES[state.difficulty].peaceHours) return false;
   if (target.owner !== 'player' && state.time < 15) return false;
+  // The alliance's war is every member's war, and whoever is about to rule the land is everyone's enemy.
+  const war = allianceOf(state, owner)?.target;
+  if (onSide(state, war, target.owner) || onSide(state, state.dominion?.side, target.owner)) return true;
   const feeling = attitude(state.tribes[owner], target.owner);
   // Cunning clans cannot resist easy prey.
   return feeling < def.hostility || (def.id === 'opportunist' && odds >= 2.5 && feeling < 30);
 }
 
-const reachOf = (from: Village[], t: Village): number => from.reduce((d, v) => Math.min(d, distance(v, t)), Infinity);
+const reachOf = (from: readonly Village[], t: Village): number => from.reduce((d, v) => Math.min(d, distance(v, t)), Infinity);
+
+/** Villages an owner's armies are marching on. */
+function targetsOf(state: GameState, owner: Owner): Set<VillageId> {
+  const out = new Set<VillageId>();
+  for (const v of villagesOf(state, owner)) for (const m of marchesFrom(state, v.id)) if (goingOut(m.kind)) out.add(m.toId);
+  return out;
+}
 
 /** Troops of a village promised to a joint strike that has not set out yet. */
 function promised(plan: ClanPlan, id: VillageId): UnitCounts {
@@ -127,38 +141,64 @@ interface Party {
   rate: number;
 }
 
-/** The smallest party of one unit type that earns close to the most this camp can bring, or null if it does not pay. */
-function partyFor(state: GameState, plan: ClanPlan, v: Village, camp: Village, unit: UnitId, available: number): Party | null {
-  if (available < 1) return null;
-  const garrison = campGarrison(plan, camp);
+/** What a party of one kind of raider would face at a camp, and how long it would take. */
+interface Prospect {
+  camp: Village;
+  unit: Raider;
+  /** Strength of the camp's guard against this unit. */
+  guard: number;
+  travel: number;
+  /** What the camp should hold when the party gets there. */
+  stores: number;
+}
+
+function prospectOf(state: GameState, plan: ClanPlan, v: Village, camp: Village, unit: Raider): Prospect {
+  const one = emptyUnits();
+  one[unit] = 1;
+  const travel = marchHours(state, distance(v, camp), armySpeed(one, mountedSpeedBonus(state, v.owner)));
+  return { camp, unit, travel, guard: defensePower(campGarrison(plan, camp), one, campWall(camp)), stores: campStores(plan, camp, state.time + travel) };
+}
+
+const FARM_SIZES = [FARM_ODDS, 4, 6, 9, 14, 20];
+
+/** The smallest party that earns close to the most this camp can bring, or null if it does not pay. */
+function partyFor({ camp, unit, guard, travel, stores }: Prospect, available: number): Party | null {
   const def = UNITS[unit];
-  const one = { ...emptyUnits(), [unit]: 1 };
-  const guard = defensePower(garrison, one, campWall(camp));
-  const speed = armySpeed(one, mountedSpeedBonus(state, v.owner));
-  const travel = marchHours(state, distance(v, camp), speed);
-  const stores = campStores(plan, camp, state.time + travel);
-  const worth = sumResources(def.cost);
   const size = (odds: number) => Math.ceil((odds * guard) / def.attack);
+  if (available < 1 || size(FARM_ODDS) > available) return null;
+  const worth = sumResources(def.cost);
   const profit = (n: number): number => {
     const x = Math.pow(guard / (n * def.attack), 1.5);
     const lost = (n * x) / (1 + x);
     return Math.min(stores, (n - lost) * def.carry) - lost * worth;
   };
-  const sizes = [FARM_ODDS, 4, 6, 9, 14, 20].map(size).filter((n) => n <= available);
-  if (size(FARM_ODDS) <= available) sizes.push(available);
-  if (!sizes.length) return null;
-  const best = Math.max(...sizes.map(profit));
+  const sizes = FARM_SIZES.map(size).filter((n) => n <= available);
+  sizes.push(available);
+  const profits = sizes.map(profit);
+  const best = Math.max(...profits);
   if (best <= 0) return null;
-  const n = Math.min(...sizes.filter((k) => profit(k) >= 0.85 * best));
-  return { camp, troops: { ...emptyUnits(), [unit]: n }, rate: profit(n) / (2 * travel + 0.5) };
+  let n = Infinity;
+  let gain = 0;
+  sizes.forEach((k, i) => {
+    if (k >= n || profits[i] < 0.85 * best) return;
+    n = k;
+    gain = profits[i];
+  });
+  const troops = emptyUnits();
+  troops[unit] = n;
+  return { camp, troops, rate: gain / (2 * travel + 0.5) };
 }
+
+/** Raiders, fastest and best at carrying first. */
+const RAIDERS = ['lightCav', 'axe'] as const;
+type Raider = (typeof RAIDERS)[number];
 
 /** Sends raiding parties to the camps that pay best. Riders go first: they are fast and carry the most. */
 export function farmCamps(state: GameState, v: Village, plan: ClanPlan): number {
   const role = roleOf(plan, v);
   // A village building an attack army keeps most of it at home; any other lives off its raiders.
   const share = role !== 'defense' && phaseAtLeast(plan, 'buildup') ? FARM_SHARE : 1;
-  const out = state.movements.filter((m) => m.homeId === v.id && (m.kind === 'raid' || m.kind === 'return'));
+  const out = marchesFrom(state, v.id).filter((m) => m.kind === 'raid' || m.kind === 'return');
   const limit = DIFFICULTIES[state.difficulty].farmGroups;
   let parties = out.length;
   if (parties >= limit) return 0;
@@ -168,22 +208,26 @@ export function farmCamps(state: GameState, v: Village, plan: ClanPlan): number 
     const away = out.reduce((s, m) => s + m.troops[u], 0);
     return Math.max(0, Math.min(v.troops[u] - kept[u], Math.floor(owned[u] * share) - away));
   };
-  const busy = new Set(state.movements.filter((m) => goingOut(m.kind) && state.villages[m.homeId]?.owner === v.owner).map((m) => m.toId));
-  const camps = state.villageOrder
-    .map((id) => state.villages[id])
-    .filter((c) => c.barbarian && !c.relic && !busy.has(c.id) && distance(v, c) <= AI_RAID_RANGE && !((plan.farms[c.id]?.restUntil ?? 0) > state.time));
+  if (RAIDERS.every((u) => free(u) < 1)) return 0;
+  const busy = targetsOf(state, v.owner);
+  const prospects: Prospect[] = [];
+  for (const c of villagesNear(state, [v], AI_RAID_RANGE)) {
+    if (!c.barbarian || c.relic || distance(v, c) > AI_RAID_RANGE || busy.has(c.id) || (plan.farms[c.id]?.restUntil ?? 0) > state.time) continue;
+    for (const u of RAIDERS) prospects.push(prospectOf(state, plan, v, c, u));
+  }
   let sent = 0;
-  while (parties < limit && camps.length) {
+  const done = new Set<Village>();
+  while (parties < limit) {
     let best: Party | null = null;
-    for (const c of camps) {
-      for (const u of ['lightCav', 'axe'] as const) {
-        const p = partyFor(state, plan, v, c, u, free(u));
-        if (p && (!best || p.rate > best.rate)) best = p;
-      }
+    const raiders = { lightCav: free('lightCav'), axe: free('axe') };
+    for (const c of prospects) {
+      if (done.has(c.camp)) continue;
+      const p = partyFor(c, raiders[c.unit]);
+      if (p && (!best || p.rate > best.rate)) best = p;
     }
     if (!best) break;
     const { camp, troops } = best;
-    camps.splice(camps.indexOf(camp), 1);
+    done.add(camp);
     if (!checkSend(state, v.id, camp.id, troops, 'raid', defaultPlan('raid')).ok) continue;
     const m = sendArmy(state, v.id, camp.id, troops, 'raid', defaultPlan('raid'));
     out.push(m);
@@ -203,14 +247,13 @@ export function farmCamps(state: GameState, v: Village, plan: ClanPlan): number 
 export function scoutRivals(state: GameState, tribe: Tribe, plan: ClanPlan, def: PersonalityDef): void {
   if (!phaseAtLeast(plan, 'buildup')) return;
   const mine = villagesOf(state, tribe.id);
-  const running = state.movements.filter((m) => m.kind === 'scout' && state.villages[m.homeId]?.owner === tribe.id);
+  const running = mine.flatMap((v) => marchesFrom(state, v.id).filter((m) => m.kind === 'scout'));
   let parties = running.length;
   if (parties >= SCOUT_PARTIES) return;
   const underWay = new Set(running.map((m) => m.toId));
   // With an army ready to strike, the clan wants fresh news; otherwise it looks at each neighbour once a day.
   const armed = mine.some((v) => nukeReadiness(state, v, roleOf(plan, v)) >= NUKE_READY);
-  const wanted = state.villageOrder
-    .map((id) => state.villages[id])
+  const wanted = villagesNear(state, mine, AI_WAR_RANGE)
     .filter((t) => {
       if (t.owner === 'barbarian' || underWay.has(t.id) || !mayAttack(state, tribe.id, def, t, 3)) return false;
       const s = plan.sightings[t.id];
@@ -241,21 +284,40 @@ const hasGrudge = (state: GameState, plan: ClanPlan, owner: Owner): boolean => s
 
 type Belief = NonNullable<ReturnType<typeof believed>>;
 
-/** The clan's own forecast, from what it believes about the target. */
-function forecast(state: GameState, owner: Owner, troops: UnitCounts, target: Village, belief: Belief, mission: BattleMission, retreatAt: RetreatAt): Advice {
-  return advise(
-    {
-      mission,
-      attacker: troops,
-      defenders: { sample: () => ({ troops: belief.troops, wall: belief.wall, resources: belief.resources }) },
-      traits: [],
-      morale: moraleAgainst(state, owner, target),
-      realm: realmMods(state, owner, target),
-    },
-    retreatAt,
-    AI_SAMPLES,
-    AI_SCREEN_SAMPLES,
-  );
+const turnedDown = (state: GameState, plan: ClanPlan, id: VillageId): boolean => {
+  const at = plan.turnedDown?.[id];
+  return at !== undefined && state.time - at < THINK_AGAIN && (plan.sightings[id]?.at ?? -1) <= at;
+};
+const turnDown = (state: GameState, plan: ClanPlan, id: VillageId): void => void ((plan.turnedDown ??= {})[id] = state.time);
+
+/** A battle plan and what the clan expects of it. */
+interface Forecast extends Reckoning {
+  plan: BattlePlan;
+  extraHours: number;
+}
+
+/** The clan's own forecast, from what it believes about the target: every plan its troops allow, then the best one again with care. */
+function forecast(state: GameState, owner: Owner, troops: UnitCounts, target: Village, belief: Belief, mission: BattleMission, retreatAt: RetreatAt): Forecast {
+  const realm = realmMods(state, owner, target);
+  const factor = moraleAgainst(state, owner, target);
+  let best: { plan: BattlePlan; battle: PreparedBattle; extraHours: number; score: number } | null = null;
+  for (const approach of APPROACH_IDS) {
+    if (approachBlocker(approach, troops)) continue;
+    for (const opening of OPENING_IDS) {
+      if (openingBlocker(opening, troops)) continue;
+      const plan: BattlePlan = { approach, opening, retreatAt };
+      const effects = planEffects(plan, []);
+      applyRealm(effects, realm);
+      effects.all.att *= factor;
+      const battle = prepareBattle({ mission, attacker: troops, defender: belief.troops, wallLevel: belief.wall, effects, retreatAt });
+      const r = reckon(battle, AI_SCREEN_SAMPLES, createRng(7));
+      const score = r.winChance * 100 - r.loss * 70 - effects.extraHours * 4;
+      if (!best || score > best.score + 1e-9) best = { plan, battle, extraHours: effects.extraHours, score };
+    }
+  }
+  // A plain frontal attack is always allowed, so there is a best.
+  const { plan, battle, extraHours } = best!;
+  return { plan, extraHours, ...reckon(battle, AI_SAMPLES, createRng(7)) };
 }
 
 const moraleAgainst = (state: GameState, owner: Owner, target: Village): number =>
@@ -267,7 +329,7 @@ const oddsOf = (state: GameState, owner: Owner, troops: UnitCounts, target: Vill
 interface Clearing {
   village: Village;
   troops: UnitCounts;
-  advice: Advice;
+  advice: Forecast;
 }
 
 /**
@@ -279,7 +341,7 @@ function clearingArmies(state: GameState, owner: Owner, def: PersonalityDef, arm
   for (const a of byDistance) {
     if (oddsOf(state, owner, a.troops, target, belief) < (target.owner === 'barbarian' ? RELIC_ODDS : def.strikeOdds)) continue;
     const advice = forecast(state, owner, a.troops, target, belief, 'assault', 0.75);
-    if (advice.prediction.winChance >= def.minWin && advice.prediction.attackerLoss.p50 <= maxLoss) return [{ ...a, advice }];
+    if (advice.winChance >= def.minWin && advice.loss <= maxLoss) return [{ ...a, advice }];
   }
   // Together: the strongest goes first, against the full garrison.
   const strongest = [...armies].sort((a, b) => attackStrength(b.troops) - attackStrength(a.troops)).slice(0, DIFFICULTIES[state.difficulty].coordinate);
@@ -294,10 +356,10 @@ function clearingArmies(state: GameState, owner: Owner, def: PersonalityDef, arm
     out.push({ ...a, advice });
     const units = totalUnits(a.troops);
     sent += units;
-    lost += units * advice.prediction.attackerLoss.p50;
+    lost += units * advice.loss;
     // The first armies are spent so that the last one wins: together they may lose more than one alone.
-    if (advice.prediction.winChance >= def.minWin) return lost / sent <= maxLoss + JOINT_EXTRA_LOSS ? out : null;
-    left = { ...left, troops: scaled(left.troops, 1 - advice.prediction.defenderLoss.p50) };
+    if (advice.winChance >= def.minWin) return lost / sent <= maxLoss + JOINT_EXTRA_LOSS ? out : null;
+    left = { ...left, troops: scaled(left.troops, 1 - advice.killed) };
   }
   return null;
 }
@@ -340,7 +402,7 @@ interface NobleArmy {
 /** Times the clearing armies and the Nobles behind them to land minutes apart. Sets the clan's operation. */
 function launch(state: GameState, plan: ClanPlan, target: Village, clearing: Clearing[], nobles: NobleArmy[]): boolean {
   const parts = [
-    ...clearing.map((c) => ({ village: c.village, troops: c.troops, plan: c.advice.plan, extra: c.advice.prediction.effects.extraHours, kind: 'clear' as const })),
+    ...clearing.map((c) => ({ village: c.village, troops: c.troops, plan: c.advice.plan, extra: c.advice.extraHours, kind: 'clear' as const })),
     ...nobles.map((n) => ({ village: n.village, troops: n.troops, plan: defaultPlan('assault'), extra: 0, kind: 'noble' as const })),
   ];
   const slowest = Math.max(...parts.map((p) => travelOf(state, p.village, target, p.troops, p.extra, state.time)));
@@ -423,9 +485,8 @@ export function planConquest(state: GameState, tribe: Tribe, plan: ClanPlan, def
   const courts = mine.filter((v) => v.troops.noble > 0);
   if (!courts.length) return false;
   const goal = relicGoal(state, courts[0]);
-  const options = state.villageOrder
-    .map((id) => state.villages[id])
-    .filter((t) => !t.oasis && t.owner !== tribe.id && (!t.relic || t.id === goal?.id))
+  const options = villagesNear(state, courts, AI_WAR_RANGE)
+    .filter((t) => !t.oasis && t.owner !== tribe.id && (!t.relic || t.id === goal?.id) && !turnedDown(state, plan, t.id))
     .map((t) => ({ t, d: reachOf(courts, t) }))
     .filter(({ t, d }) => {
       // Far away, only a train that can win the village in one go makes sense: loyalty would recover before the next.
@@ -452,6 +513,7 @@ export function planConquest(state: GameState, tribe: Tribe, plan: ClanPlan, def
       .filter((a) => totalUnits(a.troops) > 0);
     const clearing = clearingArmies(state, tribe.id, def, armies, t, belief, t.relic ? Math.max(def.maxLoss, 0.6) : def.maxLoss);
     if (clearing && launch(state, plan, t, clearing, nobles)) return true;
+    if (!clearing) turnDown(state, plan, t.id);
   }
   return false;
 }
@@ -460,12 +522,11 @@ export function planConquest(state: GameState, tribe: Tribe, plan: ClanPlan, def
 export function planStrike(state: GameState, tribe: Tribe, plan: ClanPlan, def: PersonalityDef): Village | null {
   const mine = villagesOf(state, tribe.id);
   const ownPeople = realmPopulation(state, tribe.id, mine[0]);
-  const busy = new Set(state.movements.filter((m) => goingOut(m.kind) && state.villages[m.homeId]?.owner === tribe.id).map((m) => m.toId));
+  const busy = targetsOf(state, tribe.id);
   if (plan.operation) busy.add(plan.operation.targetId);
   const options: { t: Village; value: number; belief: Belief }[] = [];
-  for (const id of state.villageOrder) {
-    const t = state.villages[id];
-    if (t.owner === 'barbarian' || t.owner === tribe.id || busy.has(id)) continue;
+  for (const t of villagesNear(state, mine, AI_WAR_RANGE)) {
+    if (t.owner === 'barbarian' || t.owner === tribe.id || busy.has(t.id) || turnedDown(state, plan, t.id)) continue;
     const d = reachOf(mine, t);
     if (d > AI_WAR_RANGE) continue;
     const belief = believed(state, plan, t);
@@ -481,14 +542,17 @@ export function planStrike(state: GameState, tribe: Tribe, plan: ClanPlan, def: 
     if (grudge) value *= 2;
     // Equals are left in peace unless they started it: the war would cost both dearly.
     else if (Math.abs(theirPeople / ownPeople - 1) <= 0.2) value *= 0.5;
-    if (t.relic) value += state.relicRace?.owner === t.owner ? 20000 : 1500;
+    if (t.relic) value += onSide(state, state.relicRace?.side, t.owner) ? 20000 : 1500;
     // The weakest neighbour first.
     value *= Math.min(3, Math.max(0.3, odds / def.strikeOdds)) / (d / UNITS.axe.speed + 2);
     options.push({ t, value, belief });
   }
   for (const { t, belief } of options.sort((a, b) => b.value - a.value).slice(0, 3)) {
     const clearing = clearingArmies(state, tribe.id, def, readyArmies(state, tribe, plan, t, belief), t, belief, t.relic ? Math.max(def.maxLoss, 0.6) : def.maxLoss);
-    if (!clearing) continue;
+    if (!clearing) {
+      turnDown(state, plan, t.id);
+      continue;
+    }
     if (clearing.length === 1) {
       const c = clearing[0];
       if (!checkSend(state, c.village.id, t.id, c.troops, 'assault', c.advice.plan).ok) continue;
@@ -513,10 +577,8 @@ function guessStrength(troops: UnitCounts, watchtower: number): number {
 export function defendVillages(state: GameState, tribe: Tribe, plan: ClanPlan): void {
   const mine = villagesOf(state, tribe.id);
   const threats = new Map<VillageId, { at: number; strength: number }>();
-  for (const m of state.movements) {
-    if (!goingOut(m.kind)) continue;
-    const t = state.villages[m.toId];
-    if (t?.owner !== tribe.id || m.arriveAt - state.time > watchtowerWarning(t.buildings.watchtower)) continue;
+  for (const t of mine) for (const m of marchesTo(state, t.id)) {
+    if (!goingOut(m.kind) || m.arriveAt - state.time > watchtowerWarning(t.buildings.watchtower)) continue;
     const old = threats.get(t.id);
     const strength = guessStrength(m.troops, t.buildings.watchtower);
     threats.set(t.id, { at: Math.min(old?.at ?? Infinity, m.arriveAt), strength: Math.max(old?.strength ?? 0, strength) });
@@ -563,8 +625,7 @@ export function defendVillages(state: GameState, tribe: Tribe, plan: ClanPlan): 
     const refuge = mine.filter((o) => o.id !== id && !threats.has(o.id)).sort((a, b) => distance(a, v) - distance(b, v))[0];
     if (refuge) lend(v, refuge, army, threat.at + 1);
     else {
-      const camp = state.villageOrder
-        .map((c) => state.villages[c])
+      const camp = villagesNear(state, [v], AI_RAID_RANGE)
         .filter((c) => c.barbarian && !c.relic && distance(c, v) <= AI_RAID_RANGE && attackStrength(army) >= FARM_ODDS * defensePower(campGarrison(plan, c), army, campWall(c)))
         .sort((a, b) => distance(b, v) - distance(a, v))[0];
       if (camp && checkSend(state, id, camp.id, army, 'raid').ok) sendArmy(state, id, camp.id, army, 'raid');
@@ -576,17 +637,14 @@ export function defendVillages(state: GameState, tribe: Tribe, plan: ClanPlan): 
 const stagger = (id: string): number => [...id].reduce((s, c) => s + c.charCodeAt(0), 0);
 
 /** Every clan looks to its defence each hour, farms, and every other hour weighs scouting, conquest and war. */
-export function warTurn(state: GameState): void {
-  sendDueWaves(state);
-  for (const tribe of aliveTribes(state)) {
-    const def = PERSONALITIES[tribe.personality];
-    const plan = planOf(tribe);
-    defendVillages(state, tribe, plan);
-    if ((Math.round(state.time) + stagger(tribe.id)) % AI_WAR_EVERY === 0) {
-      planConquest(state, tribe, plan, def);
-      planStrike(state, tribe, plan, def);
-      scoutRivals(state, tribe, plan, def);
-    }
-    for (const v of villagesOf(state, tribe.id)) farmCamps(state, v, plan);
+export function warTurn(state: GameState, tribe: Tribe): void {
+  const def = PERSONALITIES[tribe.personality];
+  const plan = planOf(tribe);
+  defendVillages(state, tribe, plan);
+  if ((Math.floor(state.time + 1e-9) + stagger(tribe.id)) % AI_WAR_EVERY === 0) {
+    planConquest(state, tribe, plan, def);
+    planStrike(state, tribe, plan, def);
+    scoutRivals(state, tribe, plan, def);
   }
+  for (const v of villagesOf(state, tribe.id)) farmCamps(state, v, plan);
 }

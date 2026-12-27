@@ -11,7 +11,7 @@ export const terrainAt = (w: World, x: number, y: number): Terrain => TERRAIN_CO
 export const isExplored = (w: World, x: number, y: number): boolean => w.explored[tileIndex(w, x, y)] === '1';
 
 export const distance = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
-  Math.hypot(a.x - b.x, a.y - b.y);
+  Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
 
 /** Game hours to cover a distance at a speed (tiles per game hour), at 1× marching. */
 export const travelHours = (dist: number, speed: number): number => dist / speed;

@@ -1,7 +1,10 @@
 import { whenText } from '../../engine/calendar';
 import { RELICS_TO_WIN, RELIC_HOLD_HOURS } from '../../data/relics';
-import { isTribe, ownerName, rankings, villagesOf } from '../../engine/diplomacy';
-import { peopleShare, relicsOf } from '../../engine/realm';
+import { isTribe, ownerName, rankings, standing } from '../../engine/diplomacy';
+import { villagesOf } from '../../engine/lookup';
+import { DOMINION_HOLD_HOURS } from '../../data/alliances';
+import { membersOf, onSide, sideOf, sideStandings } from '../../engine/alliance';
+import { relicsOf } from '../../engine/realm';
 import { RELICS } from '../../data/relics';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Emblem } from '../components/Emblem';
@@ -17,17 +20,24 @@ export function EndScreen() {
   const top = rankings(game)[0];
   const leader = top && isTribe(top.owner) ? game.tribes[top.owner] : null;
   const fall = [...game.log].reverse().find((e) => e.kind === 'warning' && e.text.includes('has fallen to'));
-  const { mine, total } = peopleShare(game, 'player');
+  const mine = standing(game, 'player').population;
+  const by = o.by ?? sideOf(game, 'player');
+  const { sides } = sideStandings(game);
+  const share = Math.round(100 * (sides.find((s) => s.side === by)?.share ?? 0));
+  const together = won && membersOf(game, by).length > 1 && onSide(game, by, 'player');
+  const us = together ? `your alliance, ${ownerName(game, by)},` : 'your tribe';
 
   const title = {
     relicWin: 'The relics are yours',
     dominion: 'Dominion',
     defeat: 'Your tribe is scattered',
-    relicLoss: 'Another tribe rules the land',
+    relicLoss: 'Another side rules the land',
+    dominionLoss: 'Another side rules the land',
   }[o.kind];
   const line = {
-    relicWin: `On ${whenText(o.at)} your tribe had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours. Every hearth in the land now pays you homage.`,
-    dominion: `On ${whenText(o.at)}, ${Math.round((100 * mine) / Math.max(1, total))}% of all people in the land lived under your banner. None can stand against you.`,
+    relicWin: `On ${whenText(o.at)} ${us} had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours. Every hearth in the land now pays you homage.`,
+    dominion: `On ${whenText(o.at)}, ${us} held ${share}% of all settled villages, and had kept them for ${DOMINION_HOLD_HOURS} hours. None can stand against you.`,
+    dominionLoss: `On ${whenText(o.at)}, ${o.by ? ownerName(game, o.by) : 'a rival'} held ${share}% of all settled villages, and had kept them for ${DOMINION_HOLD_HOURS} hours.`,
     defeat: `On ${whenText(o.at)} your last village fell.`,
     relicLoss: `On ${whenText(o.at)}, ${o.by ? ownerName(game, o.by) : 'a rival'} had held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours and claimed the land.`,
   }[o.kind];
@@ -71,7 +81,7 @@ export function EndScreen() {
             Back to menu
           </button>
         </div>
-        {o.kind === 'relicLoss' && <p className="muted small">Tip: the tribes gang up on a relic racer. Join them next time, before the count runs out.</p>}
+        {(o.kind === 'relicLoss' || o.kind === 'dominionLoss') && <p className="muted small">Tip: take a village or a shrine from the leading side before the count runs out, or join it while it still has room.</p>}
         {!won && game.ironman && (
           <p className="muted small">
             <Icon name="assault" /> Ironman: this game’s save has been erased.

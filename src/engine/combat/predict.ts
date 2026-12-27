@@ -10,7 +10,7 @@ import type { DefenderEstimate } from '../intel';
 import { createRng } from '../rng';
 import type { BattleMission, BattleResult } from '../types';
 import { applyLeader, planEffects, type BattleEffects, type LeaderBonus } from './modifiers';
-import { simulateBattle, takeLoot } from './simulate';
+import { fight, prepareBattle, takeLoot, type PreparedBattle } from './simulate';
 
 export const DEFAULT_SAMPLES = 200;
 
@@ -87,12 +87,14 @@ export function predictBattle(p: PredictParams, samples = DEFAULT_SAMPLES, seed 
   const loot: number[] = [];
   const results: Partial<Record<BattleResult, number>> = {};
 
+  let battle: PreparedBattle | null = null;
   for (let i = 0; i < samples; i++) {
     const d = p.defenders.sample(rng);
-    const o = simulateBattle(
-      { mission: p.mission, attacker: p.attacker, defender: d.troops, wallLevel: d.wall, effects, retreatAt: p.plan.retreatAt },
-      rng,
-    );
+    // The same defenders as in the last sample (a clan's fixed belief) need no new preparation.
+    if (!battle || battle.input.defender !== d.troops || battle.input.wallLevel !== d.wall) {
+      battle = prepareBattle({ mission: p.mission, attacker: p.attacker, defender: d.troops, wallLevel: d.wall, effects, retreatAt: p.plan.retreatAt });
+    }
+    const o = fight(battle, rng);
     if (o.attackerWon) wins++;
     results[o.result] = (results[o.result] ?? 0) + 1 / samples;
     const lost = totalUnits(o.attackerLosses);

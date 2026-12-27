@@ -152,7 +152,7 @@ export const UNITS: Record<UnitId, UnitDef> = {
   bear: beast('bear', 'Bear', 'Bears', 'bear', 'The lord of the deep woods.', 60, 90, 70, 80),
 };
 
-export const emptyUnits = (): UnitCounts => Object.fromEntries(UNIT_IDS.map((id) => [id, 0])) as UnitCounts;
+export const emptyUnits = (): UnitCounts => ({ spear: 0, sword: 0, axe: 0, archer: 0, scout: 0, lightCav: 0, mountedArcher: 0, heavyCav: 0, ram: 0, catapult: 0, noble: 0, wolf: 0, boar: 0, bear: 0 });
 
 /** Units a tribe can train (not beasts). */
 export const TRAINABLE_IDS = UNIT_IDS.filter((id) => !UNITS[id].wild);

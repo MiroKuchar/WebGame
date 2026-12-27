@@ -127,7 +127,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
   easy: {
     id: 'easy',
     name: 'Easy',
-    description: '20 rival clans. They grow slowly and leave you alone for the first 40 hours.',
+    description: 'Clans grow slowly and leave you alone for the first 40 hours.',
     rivals: 20,
     production: 0.9,
     peaceHours: 40,
@@ -141,7 +141,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
   normal: {
     id: 'normal',
     name: 'Normal',
-    description: '22 rival clans. Peace for the first 30 hours.',
+    description: 'A fair fight. Peace for the first 30 hours.',
     rivals: 22,
     production: 1.1,
     peaceHours: 30,
@@ -155,7 +155,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
   hard: {
     id: 'hard',
     name: 'Hard',
-    description: '24 rival clans with richer lands. Peace for the first 20 hours.',
+    description: 'More clans, with richer lands. Peace for the first 20 hours.',
     rivals: 24,
     production: 1.35,
     peaceHours: 20,
@@ -174,6 +174,8 @@ export const TRIBE_COLORS: string[] = Array.from({ length: 24 }, (_, i) => {
   const light = [46, 58, 38][i % 3];
   return `hsl(${hue} ${i % 2 ? 62 : 72}% ${light}%)`;
 });
+/** The colour of the k-th clan: the 24 first, then hues between them, a little paler. */
+export const tribeColor = (k: number): string => TRIBE_COLORS[k] ?? `hsl(${Math.round(k * 137.5) % 360} ${40 + (k % 3) * 14}% ${36 + (k % 4) * 8}%)`;
 export const PLAYER_COLOR = '#e0893a';
 
 /** How long a pact lasts. */

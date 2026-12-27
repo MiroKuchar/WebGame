@@ -4,7 +4,8 @@ import { emptyUnits, UNITS, type UnitCounts, type UnitId } from '../data/units';
 import { fieldOutput } from '../data/fields';
 import { ownedTroops } from './army';
 import { pruneSightings } from './aiIntel';
-import { hasPact, villagesOf } from './diplomacy';
+import { hasPact } from './diplomacy';
+import { settledVillages, villagesNear, villagesOf } from './lookup';
 import type { ClanPhase, ClanPlan, GameState, Owner, Tribe, Village, VillageRole } from './types';
 import { population, productionBonus } from './village';
 import { distance } from './world';
@@ -62,13 +63,16 @@ export const defensiveCount = (villages: number, def: PersonalityDef): number =>
 
 /** How exposed a village is: closer to a possible enemy is worse. */
 function exposure(state: GameState, owner: Owner, v: Village): number {
-  let nearest = Infinity;
-  for (const id of state.villageOrder) {
-    const o = state.villages[id];
-    if (o.owner === owner || o.owner === 'barbarian' || hasPact(state, owner, o.owner)) continue;
-    nearest = Math.min(nearest, distance(o, v));
+  // Look close by first; only the lonely search the whole land.
+  for (const range of [12, 30, 80, Infinity]) {
+    let nearest = Infinity;
+    for (const o of range < Infinity ? villagesNear(state, [v], range) : settledVillages(state)) {
+      if (o.owner === owner || o.owner === 'barbarian' || hasPact(state, owner, o.owner)) continue;
+      nearest = Math.min(nearest, distance(o, v));
+    }
+    if (nearest < Infinity) return -nearest;
   }
-  return -nearest;
+  return -Infinity;
 }
 
 /** Gives every village a job. A village keeps the job it has, so its army is not wasted. */
@@ -102,7 +106,8 @@ function nextPhase(state: GameState, tribe: Tribe, plan: ClanPlan): ClanPhase {
 export function reviewPlan(state: GameState, tribe: Tribe, plan: ClanPlan, def: PersonalityDef): void {
   const known = villagesOf(state, tribe.id).every((v) => plan.roles[v.id]);
   if (known && state.time - plan.plannedAt < PLAN_EVERY) return;
-  plan.plannedAt = state.time;
+  // The first look sets the hour of the later ones: each clan its own, so they don't all plan at once.
+  plan.plannedAt = plan.plannedAt < 0 ? state.time - (Number(tribe.id.slice(1)) % PLAN_EVERY) : state.time;
   assignRoles(state, tribe, plan, def);
   const next = nextPhase(state, tribe, plan);
   if (PHASES.indexOf(next) > PHASES.indexOf(plan.phase)) plan.phase = next;

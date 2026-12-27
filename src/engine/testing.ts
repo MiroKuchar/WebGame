@@ -9,6 +9,10 @@ export function withoutRivals(s: GameState): GameState {
   s.tribes = {};
   s.tribeOrder = [];
   s.pacts = [];
+  s.alliances = {};
+  s.playerAlliance = undefined;
+  // Alone, the player would rule the land after a day.
+  s.playOn = true;
   return s;
 }
 

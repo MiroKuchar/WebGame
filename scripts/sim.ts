@@ -1,7 +1,7 @@
 /**
  * Headless simulation for balancing and AI testing.
  *
- *   npm run sim -- --hours 300 --seed 42 --difficulty normal [--bot] [--every 25]
+ *   npm run sim -- --hours 300 --seed 42 --difficulty normal [--size small] [--bot] [--every 25]
  *
  * Plays the world hour by hour (game hours: one game hour at 1× is one real hour).
  *
@@ -13,11 +13,13 @@
 import { RESOURCE_KEYS } from '../src/data/resources';
 import { DIFFICULTY_IDS, PERSONALITIES, type Difficulty } from '../src/data/tribes';
 import { UNIT_IDS } from '../src/data/units';
+import { WORLD_SIZE_IDS, type WorldSizeId } from '../src/data/worldSize';
 import { applyAction } from '../src/engine/actions';
 import { aiBuild, aiTrain, DRAFT_EVERY } from '../src/engine/ai';
 import { newClanPlan } from '../src/engine/aiIntel';
 import { farmCamps } from '../src/engine/aiWar';
-import { ownerName, rankings, villagesOf } from '../src/engine/diplomacy';
+import { ownerName, rankings } from '../src/engine/diplomacy';
+import { villagesOf } from '../src/engine/lookup';
 import { newGame } from '../src/engine/newGame';
 import type { GameState, Owner, Village } from '../src/engine/types';
 import { RELIC_IDS, RELICS } from '../src/data/relics';
@@ -42,6 +44,8 @@ const every = Number(arg('every', '25'));
 const difficulty = arg('difficulty', 'normal') as Difficulty;
 const bot = args.includes('--bot');
 if (!DIFFICULTY_IDS.includes(difficulty)) throw new Error(`Unknown difficulty ${difficulty}`);
+const size = arg('size', 'small') as WorldSizeId;
+if (!WORLD_SIZE_IDS.includes(size)) throw new Error(`Unknown size ${size}`);
 
 function checkInvariants(s: GameState): void {
   for (const id of s.villageOrder) {
@@ -77,7 +81,7 @@ const attacks = new Map<string, number>();
 const count = (key: string) => attacks.set(key, (attacks.get(key) ?? 0) + 1);
 const kindOf = (o: Owner) => (o === 'player' ? 'player' : o === 'barbarian' ? 'camps' : 'tribes');
 
-let s = newGame(seed, difficulty);
+let s = newGame(seed, difficulty, undefined, { size });
 const seen = new Set<string>();
 const started = performance.now();
 let firstAttackOnPlayer: number | null = null;

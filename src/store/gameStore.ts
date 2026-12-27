@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { applyAction } from '../engine/actions';
 import { newGame } from '../engine/newGame';
 import type { Difficulty } from '../data/tribes';
+import type { WorldSizeId } from '../data/worldSize';
 import type { WorldSpeed } from '../data/speed';
 import { dayOf } from '../engine/calendar';
 import { CULTURE_IDS, type CultureId } from '../data/cultures';
@@ -17,6 +18,7 @@ export interface NewGameSettings {
   culture: CultureId;
   ironman: boolean;
   speed?: WorldSpeed;
+  size?: WorldSizeId;
 }
 
 /** Time passing is saved at most this often (real ms); the player's own moves are saved at once. */
@@ -46,7 +48,7 @@ interface Store {
   setMenuOpen(open: boolean): void;
   startNewGame(settings: NewGameSettings): void;
   /** A world of AI clans only, to watch. Never saved. */
-  startObserver(settings: { seed?: number; difficulty: Difficulty; speed?: WorldSpeed }): void;
+  startObserver(settings: { seed?: number; difficulty: Difficulty; speed?: WorldSpeed; size?: WorldSizeId }): void;
   continueLatest(): Promise<void>;
   loadSlot(slot: SlotId): Promise<void>;
   saveToSlot(slot: SlotId, name?: string): Promise<void>;
@@ -126,16 +128,16 @@ export const useGame = create<Store>((setState, getState) => {
       setState({ saves: list, ready: true });
     },
 
-    startNewGame({ seed, difficulty, culture, ironman, speed }) {
-      const game = newGame(seed, difficulty, culture, { ironman, gameId: freshGameId(), speed });
+    startNewGame({ seed, difficulty, culture, ironman, speed, size }) {
+      const game = newGame(seed, difficulty, culture, { ironman, gameId: freshGameId(), speed, size });
       persist(game);
       setState(opened(game));
     },
 
-    startObserver({ seed, difficulty, speed }) {
+    startObserver({ seed, difficulty, speed, size }) {
       const s = seed ?? Date.now() >>> 0;
       const culture = CULTURE_IDS[s % CULTURE_IDS.length];
-      const game = newGame(s, difficulty, culture, { observer: true, gameId: freshGameId(), speed });
+      const game = newGame(s, difficulty, culture, { observer: true, gameId: freshGameId(), speed, size });
       setState({ ...opened(game), view: 'map' });
     },
 

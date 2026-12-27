@@ -9,6 +9,7 @@
  *    the tribes, so no culture is tied to a start or a nature. The player's own village sits out the game
  *    under a pact with everyone.
  */
+import { membersOf } from './alliance';
 import { CULTURE_IDS, CULTURES, type CultureId } from '../data/cultures';
 import { RELIC_HOLD_HOURS } from '../data/relics';
 import { RESOURCE_KEYS } from '../data/resources';
@@ -16,7 +17,7 @@ import type { BattlePlan } from '../data/tactics';
 import { PERSONALITY_IDS } from '../data/tribes';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
 import { predictBattle } from './combat/predict';
-import { villagesOf } from './diplomacy';
+import { villagesOf } from './lookup';
 import { newGame } from './newGame';
 import { applyRealm, cultureMods, relicsOf } from './realm';
 import { createRng } from './rng';
@@ -178,7 +179,7 @@ export function playAiGame(s: number, turns = 300, difficulty: 'normal' | 'hard'
   for (let turn = 1; turn <= turns; turn++) {
     advance(g, turn);
     for (const p of g.pacts) if (p.a === 'player' || p.b === 'player') p.until = 1e9;
-    if (!winner && g.relicRace && g.time - g.relicRace.since >= RELIC_HOLD_HOURS && g.relicRace.owner !== 'player') winner = g.relicRace.owner;
+    if (!winner && g.relicRace && g.time - g.relicRace.since >= RELIC_HOLD_HOURS && g.relicRace.side !== 'player') winner = membersOf(g, g.relicRace.side)[0];
     if (CHECKPOINTS.includes(turn)) {
       for (const id of g.tribeOrder) results[id].pop[turn] = villagesOf(g, id).reduce((sum, v) => sum + population(v), 0);
     }

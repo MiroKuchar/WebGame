@@ -3,8 +3,9 @@ import { defaultPlan } from '../data/tactics';
 import { emptyUnits, UNIT_IDS } from '../data/units';
 import { zeroResources } from '../data/resources';
 import { armySpeed, totalUnits } from './army';
+import { marchesFrom, marchesTo } from './lookup';
 import type { Rng } from './rng';
-import type { GameEvent, GameState } from './types';
+import type { GameEvent, GameState, Movement } from './types';
 import { ownerName } from './diplomacy';
 import { playerVillages } from './village';
 import { distance, marchHours } from './world';
@@ -38,9 +39,8 @@ export function barbarianTurn(state: GameState, rng: Rng): void {
     const camp = state.villages[id];
     // Relic guardians never leave their shrine.
     if (!camp.barbarian || camp.relic) continue;
-    if (state.movements.some((m) => m.homeId === camp.id)) continue;
     const target = targets.reduce((best, v) => (distance(camp, v) < distance(camp, best) ? v : best));
-    if (distance(camp, target) > WAR_PARTY_RANGE) continue;
+    if (distance(camp, target) > WAR_PARTY_RANGE || marchesFrom(state, camp.id).length > 0) continue;
     if (rng.next() >= warPartyChance(camp.barbarian.grudge)) continue;
 
     const troops = emptyUnits();
@@ -66,18 +66,24 @@ export function barbarianTurn(state: GameState, rng: Rng): void {
   }
 }
 
+/** The moment the Watchtower sees this army coming at a player village, or Infinity if there is nothing (more) to see. */
+export function spottedAt(state: GameState, m: Movement): number {
+  if (m.spotted || (m.kind !== 'raid' && m.kind !== 'assault')) return Infinity;
+  const target = state.villages[m.toId];
+  if (target?.owner !== 'player' || state.villages[m.homeId]?.owner === 'player') return Infinity;
+  const warning = watchtowerWarning(target.buildings.watchtower);
+  return warning > 0 ? m.arriveAt - warning : Infinity;
+}
+
 /**
- * Marks incoming attacks on player villages as spotted once they are within the
- * Watchtower's warning time, and logs a warning. Runs every game hour.
+ * Marks incoming attacks on player villages as spotted the moment they are within the
+ * Watchtower's warning time, and logs a warning.
  */
 export function spotIncoming(state: GameState, events: GameEvent[]): void {
-  for (const m of state.movements) {
-    if (m.spotted || (m.kind !== 'raid' && m.kind !== 'assault')) continue;
+  for (const m of playerVillages(state).flatMap((v) => marchesTo(state, v.id))) {
+    if (spottedAt(state, m) > state.time + 1e-9) continue;
     const target = state.villages[m.toId];
     const from = state.villages[m.homeId];
-    if (!target || target.owner !== 'player' || from?.owner === 'player') continue;
-    const hoursLeft = m.arriveAt - state.time;
-    if (hoursLeft > watchtowerWarning(target.buildings.watchtower)) continue;
     m.spotted = true;
     events.push({
       at: state.time,

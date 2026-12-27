@@ -1,13 +1,15 @@
 import type { BuildingId } from '../data/buildings';
 import { CULTURES, type CultureDef } from '../data/cultures';
 import type { Resources } from '../data/resources';
-import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_HOURS, RELIC_IDS, RELICS_TO_WIN, type RelicId } from '../data/relics';
+import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../data/alliances';
+import { RELIC_HOLD_HOURS, RELICS_TO_WIN, type RelicId } from '../data/relics';
 import { UNIT_IDS, UNITS, type TrainingBuilding, type UnitClass, type UnitId } from '../data/units';
 import type { BattleEffects } from './combat/modifiers';
-import { aliveTribes, ownerName, villagesOf } from './diplomacy';
-import type { GameEvent, GameState, Owner, Village, VillageId } from './types';
+import { membersOf, onSide, sideOf, sideStandings, villagesToRule } from './alliance';
+import { ownerName } from './diplomacy';
+import { shrinesOf } from './lookup';
+import type { GameEvent, GameState, Owner, Side, Village } from './types';
 import { researchMods } from './research';
-import { population } from './village';
 
 // ---------- cultures ----------
 
@@ -36,29 +38,15 @@ export const scoutPower = (state: GameState, owner: Owner): number => cultureOf(
 
 // ---------- relics ----------
 
-/** Which villages are shrines never changes, so each world state's list is looked up once. */
-const shrineCache = new WeakMap<VillageId[], VillageId[]>();
-function shrines(state: GameState): VillageId[] {
-  let list = shrineCache.get(state.villageOrder);
-  if (!list || list.some((id) => !state.villages[id]?.relic)) {
-    list = state.villageOrder.filter((id) => state.villages[id].relic);
-    shrineCache.set(state.villageOrder, list);
-  }
-  return list;
-}
-
 /** Relics an owner holds: the shrines it owns. */
 export function relicsOf(state: GameState, owner: Owner): RelicId[] {
   const out: RelicId[] = [];
-  for (const id of shrines(state)) {
-    const v = state.villages[id];
-    if (v.relic && v.owner === owner) out.push(v.relic);
-  }
+  for (const v of shrinesOf(state)) if (v.owner === owner) out.push(v.relic!);
   return out;
 }
 
 export const holdsRelic = (state: GameState, owner: Owner, relic: RelicId): boolean =>
-  owner !== 'barbarian' && relicsOf(state, owner).includes(relic);
+  owner !== 'barbarian' && shrinesOf(state).some((v) => v.relic === relic && v.owner === owner);
 
 /** Production multiplier from relics. */
 export const relicProduction = (state: GameState, owner: Owner): number => (holdsRelic(state, owner, 'crown') ? 1.1 : 1);
@@ -138,85 +126,64 @@ export function applyRealm(e: BattleEffects, r: RealmMods | undefined): void {
 
 // ---------- victory ----------
 
-/** Share of all tribes' people (player included) living in an owner's villages. */
-export function peopleShare(state: GameState, owner: Owner): { mine: number; total: number } {
-  const owners: Owner[] = ['player', ...aliveTribes(state).map((t) => t.id)];
-  let total = 0;
-  let mine = 0;
-  for (const o of owners) {
-    const pop = villagesOf(state, o).reduce((s, v) => s + population(v), 0);
-    total += pop;
-    if (o === owner) mine = pop;
+/** The side that holds enough relics to be on the way to a relic victory. */
+export function relicLeader(state: GameState): Side | null {
+  const counts = new Map<Side, number>();
+  for (const v of shrinesOf(state)) {
+    if (v.owner === 'barbarian') continue;
+    const side = sideOf(state, v.owner);
+    counts.set(side, (counts.get(side) ?? 0) + 1);
   }
-  return { mine, total };
-}
-
-/** Who holds enough relics to be on the way to a relic victory. */
-export function relicLeader(state: GameState): Owner | null {
-  const counts = new Map<Owner, number>();
-  for (const id of RELIC_IDS) {
-    const shrine = state.villageOrder.map((v) => state.villages[v]).find((v) => v.relic === id);
-    if (!shrine || shrine.owner === 'barbarian') continue;
-    counts.set(shrine.owner, (counts.get(shrine.owner) ?? 0) + 1);
-  }
-  for (const [owner, n] of counts) if (n >= RELICS_TO_WIN) return owner;
+  for (const [side, n] of counts) if (n >= RELICS_TO_WIN) return side;
   return null;
 }
+
+/** Relics a side holds together. */
+export const sideRelics = (state: GameState, side: Side): RelicId[] => membersOf(state, side).flatMap((o) => relicsOf(state, o));
 
 /** Game hours left before the relic leader wins, or null. */
 export const relicCountdown = (state: GameState): number | null =>
   state.relicRace ? Math.max(0, RELIC_HOLD_HOURS - (state.time - state.relicRace.since)) : null;
 
-/** Updates the relic race and checks both victories. Runs every game hour. Mutates state. */
-export function checkVictory(state: GameState, events: GameEvent[]): void {
-  if (state.outcome || state.playOn) {
-    // After a victory the player may keep playing: no more endings, but the race is still tracked.
-    trackRelics(state, events);
-    return;
-  }
-  trackRelics(state, events);
-  const race = state.relicRace;
-  if (race && state.time - race.since >= RELIC_HOLD_HOURS) {
-    state.outcome = { kind: race.owner === 'player' ? 'relicWin' : 'relicLoss', at: state.time, by: race.owner };
-    events.push({
-      at: state.time,
-      kind: race.owner === 'player' ? 'conquest' : 'warning',
-      text:
-        race.owner === 'player'
-          ? `Your tribe has held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours. The land bows to you!`
-          : `${ownerName(state, race.owner)} held ${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours and rules the land.`,
-    });
-    return;
-  }
-  if (state.observer) return;
-  const { mine, total } = peopleShare(state, 'player');
-  if (mine >= DOMINION_MIN_POP && total > 0 && mine / total >= DOMINION_SHARE) {
-    state.outcome = { kind: 'dominion', at: state.time, by: 'player' };
-    events.push({ at: state.time, kind: 'conquest', text: `${Math.round(DOMINION_SHARE * 100)}% of all people in the land now live under your banner. Dominion is yours!` });
-  }
+/** The side that holds enough of the settled villages to rule, if any. */
+export function dominionLeader(state: GameState): Side | null {
+  const { sides, total } = sideStandings(state);
+  return sides.length > 0 && sides[0].villages >= villagesToRule(total) ? sides[0].side : null;
 }
 
-function trackRelics(state: GameState, events: GameEvent[]): void {
-  const leader = relicLeader(state);
-  const was = state.relicRace?.owner ?? null;
+const plural = (state: GameState, side: Side): string => (side === 'player' ? 'Your tribe' : ownerName(state, side));
+
+/** Updates both races and ends the game when one is won. Runs every game hour. Mutates state. */
+export function checkVictory(state: GameState, events: GameEvent[]): void {
+  track(state, 'relicRace', relicLeader(state), `${RELICS_TO_WIN} relics`, RELIC_HOLD_HOURS, events);
+  track(state, 'dominion', dominionLeader(state), `${Math.round(DOMINION_SHARE * 100)}% of all settled villages`, DOMINION_HOLD_HOURS, events);
+  // After a victory the player may keep playing: no more endings, but the races are still tracked.
+  if (state.outcome || state.playOn) return;
+  const { dominion, relicRace } = state;
+  const byLand = !!dominion && state.time - dominion.since >= DOMINION_HOLD_HOURS;
+  const won = byLand ? dominion : relicRace && state.time - relicRace.since >= RELIC_HOLD_HOURS ? relicRace : null;
+  if (!won) return;
+  const mine = onSide(state, won.side, 'player');
+  state.outcome = { kind: byLand ? (mine ? 'dominion' : 'dominionLoss') : mine ? 'relicWin' : 'relicLoss', at: state.time, by: won.side };
+  const what = byLand ? `${Math.round(DOMINION_SHARE * 100)}% of all settled villages for ${DOMINION_HOLD_HOURS} hours` : `${RELICS_TO_WIN} relics for ${RELIC_HOLD_HOURS} hours`;
+  events.push({ at: state.time, kind: mine ? 'conquest' : 'warning', text: `${plural(state, won.side)} held ${what} and rules the land.${mine ? ' The victory is yours!' : ''}` });
+}
+
+function track(state: GameState, key: 'relicRace' | 'dominion', leader: Side | null, what: string, hours: number, events: GameEvent[]): void {
+  const was = state[key]?.side ?? null;
   if (leader === was) return;
+  state[key] = leader ? { side: leader, since: state.time } : undefined;
   if (leader) {
-    state.relicRace = { owner: leader, since: state.time };
+    const mine = onSide(state, leader, 'player');
     events.push({
       at: state.time,
-      kind: leader === 'player' ? 'conquest' : 'warning',
-      text:
-        leader === 'player'
-          ? `You hold ${RELICS_TO_WIN} relics! Keep them for ${RELIC_HOLD_HOURS} hours to win.`
-          : `${ownerName(state, leader)} holds ${RELICS_TO_WIN} relics! If they keep them for ${RELIC_HOLD_HOURS} hours, they rule the land.`,
+      kind: mine ? 'conquest' : 'warning',
+      text: mine ? `Your side holds ${what}! Keep them for ${hours} hours to win.` : `${ownerName(state, leader)} holds ${what}! If they keep them for ${hours} hours, they rule the land.`,
     });
-  } else {
-    state.relicRace = undefined;
-    events.push({ at: state.time, kind: 'info', text: `${ownerName(state, was!)} no longer holds ${RELICS_TO_WIN} relics. The race is open again.` });
-  }
+  } else events.push({ at: state.time, kind: 'info', text: `${plural(state, was!)} no longer holds ${what}. The race is open again.` });
 }
 
 /** A short description of a relic's holder for the UI. */
 export const relicHolder = (state: GameState, relic: RelicId): Village | undefined =>
-  state.villageOrder.map((id) => state.villages[id]).find((v) => v.relic === relic);
+  shrinesOf(state).find((v) => v.relic === relic);
 

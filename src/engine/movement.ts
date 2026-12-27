@@ -6,7 +6,9 @@ import { emptyUnits, UNIT_IDS, type UnitCounts } from '../data/units';
 import { addUnits, armySpeed, carryCapacity, describeUnits, hasUnits, subUnits, totalUnits } from './army';
 import { applyLeader, planEffects, planProblems } from './combat/modifiers';
 import { catapultDamage, ramDamage, simulateBattle, takeLoot } from './combat/simulate';
+import { startBuilding } from './construction';
 import { captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_HOURS } from './conquest';
+import { allied } from './alliance';
 import { hasPact, ownerName, recordGrievance } from './diplomacy';
 import { recordClanBattle, recordClanScouting } from './aiIntel';
 import { DEFENDING_SCOUT_STRENGTH, observe, recordBattleIntel, recordSnapshot, tierForSurvivors } from './intel';
@@ -14,7 +16,7 @@ import { deliverGoods } from './market';
 import { tallyBattle } from './worldStats';
 import type { Rng } from './rng';
 import type { ArmyMission, BattleReport, GameEvent, GameState, Movement, ScoutReport, Village, VillageId } from './types';
-import { storageCaps } from './village';
+import { store } from './village';
 import { WARLORD_SPEED } from '../data/warlord';
 import { canLead, gainXp, guardBonus, hasTalent, leaderBonus, warlordAt, wound, xpForKills } from './warlord';
 import { spoilsFor } from './oasis';
@@ -49,6 +51,7 @@ export function checkSend(
   if (mission !== 'reinforce' && to.owner === from.owner) return fail('That village is yours. Choose Reinforce');
   if (from.owner === 'player' && !isExplored(state.world, to.x, to.y)) return fail('Target is not explored');
   if ((mission === 'raid' || mission === 'assault') && hasPact(state, from.owner, to.owner)) {
+    if (allied(state, from.owner, to.owner)) return fail(`${ownerName(state, to.owner)} is in your alliance`);
     return fail(`You have a pact with ${ownerName(state, to.owner)}. Break it first (Tribes)`);
   }
   if (to.oasis) {
@@ -125,6 +128,8 @@ export function resolveArrival(state: GameState, m: Movement, rng: Rng, events: 
       case 'trade': {
         const [delivered, back] = deliverGoods(state, m);
         const to = state.villages[m.toId];
+        // What other clans cart about is their own business.
+        if (state.villages[m.homeId]?.owner !== 'player') break;
         events.push({
           at: state.time,
           kind: 'trade',
@@ -166,8 +171,7 @@ function arriveHome(state: GameState, m: Movement, events: GameEvent[]): void {
     state.warlord.away = false;
     state.warlord.homeId = home.id;
   }
-  const caps = storageCaps(home);
-  home.resources = mapResources(home.resources, (have, k) => Math.min(caps[k], have + m.loot[k]));
+  store(home, m.loot);
   if (m.merchants) return; // merchants are free again; any unsold goods are back in store
   if (home.barbarian) {
     // War parties rejoin the camp; the camp never grows past its normal size.
@@ -217,6 +221,11 @@ function arriveScouts(state: GameState, m: Movement, rng: Rng, events: GameEvent
   const target = state.villages[m.toId];
   const home = state.villages[m.homeId];
   if (!target || !home) return;
+  if (target.owner === home.owner) {
+    // The village became ours while they were on the way: nothing to spy on, so they stay.
+    arriveReinforcement(state, m, events);
+    return;
+  }
   const sent = m.troops.scout;
   const strength = sent * scoutPower(state, home.owner);
   const defense = target.troops.scout * DEFENDING_SCOUT_STRENGTH * (1 + 0.1 * target.buildings.watchtower) * scoutPower(state, target.owner);
@@ -291,7 +300,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   if (hasPact(state, home.owner, target.owner)) {
     // A pact was sworn while the army marched: it turns back without a fight.
     if (home.owner === 'player') {
-      events.push({ at: state.time, kind: 'army', villageId: home.id, text: `Your army reached ${target.name} but turned back: you now have a pact with ${ownerName(state, target.owner)}.` });
+      events.push({ at: state.time, kind: 'army', villageId: home.id, text: `Your army reached ${target.name} but turned back: you are now at peace with ${ownerName(state, target.owner)}.` });
     }
     sendHome(state, m, target, home, m.troops);
     return;
@@ -321,6 +330,8 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
 
   // Rams and catapults leave lasting damage after a won assault.
   const siege = mission === 'assault' && outcome.attackerWon ? siegeDamage(target, survivors, effects.ramFactor, plan, rng) : undefined;
+  // Builders whose work was wrecked take up what waits in the queue.
+  if (siege) startBuilding(target, state.time);
 
   // Nobles talk to the survivors: each lowers loyalty. At 0 the village changes hands.
   let loyalty: BattleReport['loyalty'];

@@ -3,6 +3,7 @@ import type { CultureId } from '../data/cultures';
 import type { Difficulty } from '../data/tribes';
 import { SAVE_VERSION, type GameState } from '../engine/types';
 import { dayOf } from '../engine/calendar';
+import { migrate, OLDEST_SAVE } from '../engine/migrate';
 import { speedLabel } from '../data/speed';
 
 /**
@@ -56,8 +57,8 @@ export function memoryStorage(): KeyValue & { data: Map<string, unknown> } {
 const INDEX_KEY = 'emberwild:index';
 const saveKey = (slot: SlotId) => `emberwild:save:${slot}`;
 
-export const isCompatible = (m: SaveMeta): boolean => m.version === SAVE_VERSION;
-const lost = (g: GameState) => g.outcome?.kind === 'defeat' || g.outcome?.kind === 'relicLoss';
+export const isCompatible = (m: SaveMeta): boolean => m.version >= OLDEST_SAVE && m.version <= SAVE_VERSION;
+const lost = (g: GameState) => g.outcome?.kind === 'defeat' || g.outcome?.kind === 'relicLoss' || g.outcome?.kind === 'dominionLoss';
 
 export function metaFor(game: GameState, slot: SlotId, name?: string): SaveMeta {
   const mine = game.villageOrder.map((id) => game.villages[id]).filter((v) => v.owner === 'player');
@@ -135,8 +136,9 @@ export function createSaveService(kv: KeyValue = idbStorage) {
       serial(async () => {
         const g = await kv.get<GameState>(saveKey(slot));
         if (!g) return { ok: false, reason: 'That save is gone.' };
-        if (g.version !== SAVE_VERSION) return { ok: false, reason: 'That save was made by an older version of the game.' };
-        return { ok: true, value: g };
+        const now = migrate(g);
+        if (!now) return { ok: false, reason: 'That save was made by an older version of the game.' };
+        return { ok: true, value: now };
       }),
 
     remove: (slot: SlotId) => serial(() => removeSlot(slot)),
@@ -161,10 +163,10 @@ export function importGame(text: string): Result<GameState> {
   }
   const d = data as { emberwild?: boolean; version?: number; game?: GameState };
   if (!d || d.emberwild !== true || !d.game) return { ok: false, reason: 'This is not a saved game file.' };
-  if (d.version !== SAVE_VERSION || d.game.version !== SAVE_VERSION) {
+  const g = d.version === d.game.version ? migrate(d.game) : null;
+  if (!g) {
     return { ok: false, reason: 'This file was saved by a different version of the game.' };
   }
-  const g = d.game;
   const valid =
     typeof g.time === 'number' &&
     typeof g.gameId === 'string' &&

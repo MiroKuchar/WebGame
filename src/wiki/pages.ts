@@ -37,6 +37,7 @@ export const WIKI_PAGES: WikiPage[] = [
   ...TALENT_PAGES,
   RIVALS_TOPIC,
   topic('diplomacy'),
+  topic('alliances'),
   RELICS_TOPIC,
   VICTORY_TOPIC,
   ...WORLD_PAGES,

@@ -10,7 +10,7 @@ import {
   MAX_FIELD_LEVEL,
 } from '../data/fields';
 import { hasResources, mapResources, RESOURCE_KEYS, type Resources } from '../data/resources';
-import { netProduction, popPerLevel, storageCaps } from './village';
+import { popPerLevel, spareGrain, storageCaps, store } from './village';
 import type { ConstructionTarget, GameEvent, GameState, Village } from './types';
 
 export const MAX_QUEUE = 4;
@@ -48,22 +48,29 @@ export function currentLevel(v: Village, target: ConstructionTarget): number {
 
 /** Level the target will have once everything already queued for it completes. */
 export function pendingLevel(v: Village, target: ConstructionTarget): number {
-  const queued = v.queue.filter((q) => sameTarget(q.target, target)).length;
-  return currentLevel(v, target) + queued;
+  let level = currentLevel(v, target);
+  for (const q of v.queue) if (sameTarget(q.target, target)) level++;
+  return level;
 }
 
 export function maxLevel(target: ConstructionTarget): number {
   return target.type === 'field' ? MAX_FIELD_LEVEL : BUILDINGS[target.id].maxLevel;
 }
 
+/** growth^(level − 1), worked out once per level: the clans weigh thousands of upgrades an hour. */
+const curves = new Map<number, number[]>();
+function curve(growth: number, level: number): number {
+  let list = curves.get(growth);
+  if (!list) curves.set(growth, (list = []));
+  return (list[level] ??= Math.pow(growth, level - 1));
+}
+
 /** Cost of a level, before culture discounts. Used by the game and by the wiki's level tables. */
 export function levelCost(target: ConstructionTarget, toLevel: number, factor = 1): Resources {
-  const [base, growth] =
-    target.type === 'field'
-      ? [FIELD_BASE_COST[target.kind], FIELD_COST_GROWTH]
-      : [BUILDINGS[target.id].baseCost, BUILDINGS[target.id].costGrowth];
-  const mult = Math.pow(growth, toLevel - 1) * factor;
-  return mapResources(base, (x) => roundTo5(x * mult));
+  const field = target.type === 'field';
+  const base = field ? FIELD_BASE_COST[target.kind] : BUILDINGS[target.id].baseCost;
+  const mult = curve(field ? FIELD_COST_GROWTH : BUILDINGS[target.id].costGrowth, toLevel) * factor;
+  return { timber: roundTo5(base.timber * mult), clay: roundTo5(base.clay * mult), ore: roundTo5(base.ore * mult), grain: roundTo5(base.grain * mult) };
 }
 
 /** Levels up to this one go faster than the long-run curve; from here on they follow it. */
@@ -71,7 +78,7 @@ export const EARLY_LEVELS = 10;
 /** The first level takes this share of the long-run curve: minutes, not hours. */
 export const FIRST_LEVEL_SHARE = 1 / 12;
 /** Early levels are quick: level 1 takes a twelfth of the curve, rising evenly to the full curve at EARLY_LEVELS. */
-export const earlyRamp = (level: number): number => Math.min(1, FIRST_LEVEL_SHARE * Math.pow(1 / FIRST_LEVEL_SHARE, (level - 1) / (EARLY_LEVELS - 1)));
+export const earlyRamp = (level: number): number => (level >= EARLY_LEVELS ? 1 : Math.min(1, FIRST_LEVEL_SHARE * Math.pow(1 / FIRST_LEVEL_SHARE, (level - 1) / (EARLY_LEVELS - 1))));
 
 /** Game hours a level takes at 1× building, with a given Main Building level, before culture bonuses. */
 export function levelHours(target: ConstructionTarget, toLevel: number, hallLevel: number, factor = 1): number {
@@ -79,7 +86,7 @@ export function levelHours(target: ConstructionTarget, toLevel: number, hallLeve
     target.type === 'field'
       ? [FIELD_BASE_HOURS, FIELD_HOUR_GROWTH]
       : [BUILDINGS[target.id].baseHours, BUILDINGS[target.id].hourGrowth];
-  return base * Math.pow(growth, toLevel - 1) * earlyRamp(toLevel) * hallSpeedFactor(hallLevel) * factor;
+  return base * curve(growth, toLevel) * earlyRamp(toLevel) * hallSpeedFactor(hallLevel) * factor;
 }
 
 export const upgradeCost = (_v: Village, target: ConstructionTarget, toLevel: number, factor = 1): Resources => levelCost(target, toLevel, factor);
@@ -94,8 +101,11 @@ export type UpgradeCheck = {
   hours: number;
 } & ({ ok: true } | { ok: false; reason: string });
 
-/** Everything the UI needs to show an upgrade button, and the rules for allowing it. */
-export function checkUpgrade(state: GameState, v: Village, target: ConstructionTarget): UpgradeCheck {
+/**
+ * Everything the UI needs to show an upgrade button, and the rules for allowing it. `spare` is the
+ * village's spare grain, if the caller has just worked it out.
+ */
+export function checkUpgrade(state: GameState, v: Village, target: ConstructionTarget, spare?: number): UpgradeCheck {
   const toLevel = pendingLevel(v, target) + 1;
   const cost = upgradeCost(v, target, toLevel, target.type === 'building' ? buildingCostFactor(state, v.owner, target.id) : 1);
   const hours = upgradeHours(v, target, toLevel, buildTimeFactor(state, v.owner) / factorOf(state.speed, 'build'));
@@ -118,7 +128,7 @@ export function checkUpgrade(state: GameState, v: Village, target: ConstructionT
   if (!hasResources(v.resources, cost)) return fail('Not enough resources');
 
   const isGrainField = target.type === 'field' && target.kind === 'grain';
-  if (!isGrainField && netProduction(state, v, false).grain - popPerLevel(target) < 0) {
+  if (!isGrainField && (spare ?? spareGrain(state, v)) - popPerLevel(target) < 0) {
     return fail('Not enough grain to feed more people. Upgrade the Farm first');
   }
   return { ok: true, toLevel, cost, hours };
@@ -141,7 +151,11 @@ export function startBuilding(v: Village, time: number): void {
 }
 
 /** The game hour of the next finished build in a village, or Infinity. */
-export const nextBuildAt = (v: Village): number => v.queue.reduce((t, q) => (q.finishAt !== undefined && q.finishAt < t ? q.finishAt : t), Infinity);
+export const nextBuildAt = (v: Village): number => {
+  let t = Infinity;
+  for (const q of v.queue) if (q.finishAt !== undefined && q.finishAt < t) t = q.finishAt;
+  return t;
+};
 
 /**
  * Cancels a queued item. Any later items for the same target are cancelled too,
@@ -151,13 +165,12 @@ export const nextBuildAt = (v: Village): number => v.queue.reduce((t, q) => (q.f
 export function cancelQueueItem(v: Village, index: number, time: number): void {
   const item = v.queue[index];
   if (!item) throw new Error('No such queue item');
-  const caps = storageCaps(v);
   const toCancel = v.queue
     .map((q, i) => ({ q, i }))
     .filter(({ q, i }) => i === index || (i > index && sameTarget(q.target, item.target)));
   for (const { q } of toCancel) {
     const rate = q.finishAt !== undefined ? 0.75 : 1;
-    v.resources = mapResources(v.resources, (have, k) => Math.min(caps[k], have + Math.floor(q.paid[k] * rate)));
+    store(v, mapResources(q.paid, (x) => Math.floor(x * rate)));
   }
   const removed = new Set(toCancel.map(({ i }) => i));
   v.queue = v.queue.filter((_, i) => !removed.has(i));

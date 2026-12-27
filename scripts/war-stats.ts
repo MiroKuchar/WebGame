@@ -1,16 +1,18 @@
 /**
  * How the clans wage war, measured in an observed world.
  *
- *   npm run war-stats -- [--seed 7] [--hours 480] [--difficulty normal]
+ *   npm run war-stats -- [--seed 7] [--hours 480] [--difficulty normal] [--size small]
  *
  * Prints, every four days: villages and armies, clan-against-clan battles and their size, farming,
  * scouting and captures. Run several seeds side by side as separate processes.
  */
 import { CULTURE_IDS } from '../src/data/cultures';
+import { WORLD_SIZE_IDS, type WorldSizeId } from '../src/data/worldSize';
 import { DIFFICULTY_IDS, type Difficulty } from '../src/data/tribes';
 import { armyWorth, isFresh, sumResources } from '../src/engine/aiIntel';
 import { ownedTroops, totalUnits } from '../src/engine/army';
-import { aliveTribes, villagesOf } from '../src/engine/diplomacy';
+import { aliveTribes } from '../src/engine/diplomacy';
+import { villagesOf } from '../src/engine/lookup';
 import { newGame } from '../src/engine/newGame';
 import { advance } from '../src/engine/time';
 import type { BattleReport } from '../src/engine/types';
@@ -25,9 +27,11 @@ const seed = Number(arg('seed', '7'));
 const hours = Number(arg('hours', '480'));
 const difficulty = arg('difficulty', 'normal') as Difficulty;
 if (!DIFFICULTY_IDS.includes(difficulty)) throw new Error(`Unknown difficulty ${difficulty}`);
+const size = arg('size', 'small') as WorldSizeId;
+if (!WORLD_SIZE_IDS.includes(size)) throw new Error(`Unknown size ${size}`);
 
 const at = (xs: number[], q: number) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(q * xs.length))] : 0);
-const s = newGame(seed, difficulty, CULTURE_IDS[seed % CULTURE_IDS.length], { observer: true });
+const s = newGame(seed, difficulty, CULTURE_IDS[seed % CULTURE_IDS.length], { observer: true, size });
 const fresh = () => ({ clan: [] as BattleReport[], farm: [] as BattleReport[], joint: 0, scouts: 0, scoutsLost: 0, captures: 0, fromClans: 0, blind: 0 });
 let w = fresh();
 const seen = new Set<string>();

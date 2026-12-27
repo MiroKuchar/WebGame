@@ -163,7 +163,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
 };
 
 /** Storage cap of a warehouse / granary at a given level. */
-export const storageCapacity = (level: number): number => Math.round((600 * Math.pow(1.3, level)) / 10) * 10;
+export const storageCapacity = (level: number): number => (storageSizes[level] ??= Math.round((600 * Math.pow(1.3, level)) / 10) * 10);
+const storageSizes: number[] = [];
 
 /** Construction time multiplier given the Main Building level. */
 export const hallSpeedFactor = (hallLevel: number): number => Math.pow(0.95, hallLevel);

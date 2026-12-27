@@ -2,7 +2,8 @@ import { mapResources, RESOURCE_KEYS, zeroResources, type Resources } from '../d
 import { UNIT_IDS } from '../data/units';
 import { ownedTroops, totalUnits } from './army';
 import { MAX_HISTORY, STAT_EVERY } from './chronicle';
-import { standing, villagesOf } from './diplomacy';
+import { standing } from './diplomacy';
+import { villagesOf } from './lookup';
 import type { BattleReport, ClanPoint, ClanTotals, GameState, Owner, TribeId, WorldPoint } from './types';
 import { grainUpkeep, netProduction, population, storageCaps } from './village';
 

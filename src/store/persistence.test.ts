@@ -2,6 +2,7 @@ import { nextHour } from '../engine/testing';
 import { describe, expect, it } from 'vitest';
 import { newGame } from '../engine/newGame';
 import { applyAction } from '../engine/actions';
+import { OLDEST_SAVE } from '../engine/migrate';
 import { SAVE_VERSION, type GameState } from '../engine/types';
 import { createSaveService, exportGame, importGame, ironSlot, isCompatible, memoryStorage } from './persistence';
 
@@ -47,12 +48,25 @@ describe('save slots', () => {
   it('marks saves from another version as incompatible and will not load them', async () => {
     const kv = memoryStorage();
     const saves = createSaveService(kv);
-    const old = { ...game(), version: SAVE_VERSION - 1 } as unknown as GameState;
+    const old = { ...game(), version: OLDEST_SAVE - 1 } as unknown as GameState;
     await saves.autosave(old);
     const [meta] = await saves.list();
     expect(isCompatible(meta)).toBe(false);
     expect(await saves.latest()).toBeNull();
     expect((await saves.load('auto')).ok).toBe(false);
+  });
+});
+
+describe('older saves', () => {
+  it('a save from before alliances opens, its relic race kept by the clan that ran it', async () => {
+    const kv = memoryStorage();
+    const saves = createSaveService(kv);
+    const { alliances: _none, ...before } = game();
+    await saves.autosave({ ...before, version: 10, relicRace: { owner: 't1', since: 0 } } as unknown as GameState);
+    expect((await saves.latest())?.version).toBe(10);
+    const r = await saves.load('auto');
+    expect(r.ok && r.value).toMatchObject({ version: SAVE_VERSION, alliances: {}, relicRace: { side: 't1' } });
+    if (r.ok) expect(endTurn(r.value).time).toBeGreaterThan(before.time);
   });
 });
 
@@ -105,7 +119,7 @@ describe('export and import', () => {
     expect(importGame('not json').ok).toBe(false);
     expect(importGame('{"hello":1}').ok).toBe(false);
     const g = game();
-    expect(importGame(JSON.stringify({ emberwild: true, version: SAVE_VERSION - 1, game: { ...g, version: SAVE_VERSION - 1 } })).ok).toBe(false);
+    expect(importGame(JSON.stringify({ emberwild: true, version: OLDEST_SAVE - 1, game: { ...g, version: OLDEST_SAVE - 1 } })).ok).toBe(false);
     const broken = { ...g, villageOrder: [...g.villageOrder, 'nowhere'] };
     expect(importGame(JSON.stringify({ emberwild: true, version: SAVE_VERSION, game: broken })).ok).toBe(false);
   });

@@ -503,6 +503,10 @@ select { background: #fbf5e4; }
 .map-zoom button { width: 2rem; height: 2rem; padding: 0; font-size: 1.1rem; font-weight: 700; display: grid; place-items: center; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.78rem; color: var(--muted); }
 .legend i { display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.15rem; vertical-align: -1px; border: 1px solid #0006; }
+.village-picture { display: inline-block; vertical-align: middle; pointer-events: auto; }
+.legend-sizes { display: inline-flex; align-items: flex-end; gap: 0.3rem; line-height: 1.6rem; }
+.legend { align-items: center; }
+.tile-panel > .village-picture { float: right; margin: -0.3rem 0 0.2rem 0.5rem; }
 .map-side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
 .map-side > .panel { flex: none; }
 .map-side > .armies { flex: 1; display: flex; flex-direction: column; min-height: 6rem; }
@@ -644,7 +648,45 @@ select { background: #fbf5e4; }
 .rank-table.clans td:nth-child(2) { max-width: 16rem; }
 .tribes-col { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
 .tribes-col > .panel { overflow: hidden; }
-.tribes-col .victory-panel { flex: 1; display: flex; flex-direction: column; }
+.tribes-col .your-alliance { flex: 1; display: flex; flex-direction: column; gap: 0.35rem; min-height: 0; }
+.your-alliance h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.found-row { display: flex; gap: 0.5rem; }
+.found-row input { flex: 1; min-width: 0; }
+.war-row { display: flex; align-items: center; gap: 0.4rem; }
+.war-row select { flex: 1; min-width: 0; }
+.member-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
+.member-list li { padding-left: 3px; display: flex; align-items: center; gap: 0.4rem; height: 27px; box-sizing: border-box; border-top: 1px solid #a8884f33; font-size: 0.9rem; white-space: nowrap; }
+.member-list .mini { margin-left: auto; }
+.alliance-name .swatch-dot { margin-right: 0.15rem; }
+button.mini { padding: 0.05rem 0.5rem; font-size: 0.8rem; min-height: 0; }
+
+/* ---------- victory and alliances ---------- */
+.alliance-members { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.alliance-members h3 { margin: 0 0 0.3rem; }
+.member-list.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 27px; column-gap: 1rem; align-content: start; }
+.member-list.columns li { overflow: hidden; }
+.alliance-table tr.sel td { background: #b4561a26; }
+.alliance-table tr.clickable { cursor: pointer; }
+.victory-board { display: flex; flex-direction: column; gap: 0.5rem; flex: 1; min-height: 0; }
+.victory-roads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
+.road { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.7rem; font-size: 0.88rem; line-height: 1.3; display: flex; flex-direction: column; }
+.road h3 { margin: 0 0 0.2rem; }
+.road ul { margin: 0; padding-left: 1rem; flex: 1; }
+.road-status { margin: 0.3rem 0 0; font-weight: 600; }
+.relic-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.4rem; font-size: 0.82rem; line-height: 1.25; }
+.relic-strip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ledger-table td.text-cell, .alliance-table th:nth-child(2), .alliance-table th:nth-child(7) { text-align: left; }
+.ledger-table td.text-cell { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; }
+.ledger-table tr.me td { font-weight: 700; background: #e8c98a66; }
+.app > main.observer-page .victory-table th:nth-child(2), .app > main.observer-page .victory-table td:nth-child(2),
+.app > main.observer-page .victory-table th:nth-child(3), .app > main.observer-page .victory-table td:nth-child(3),
+.app > main.observer-page .alliance-table th:nth-child(3), .app > main.observer-page .alliance-table td:nth-child(3) { text-align: right; }
+.ledger-table .share-cell { width: 42%; }
+.share-bar { position: relative; display: inline-block; vertical-align: middle; width: calc(100% - 3.6rem); height: 0.65rem; margin-right: 0.5rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; }
+.share-bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent-2); border-radius: 4px; }
+.share-bar em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--bad); }
+.map-zoom button.active { outline: 2px solid var(--accent-2); }
+[hidden] { display: none !important; }
 .tribe-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: var(--gap); min-height: 0; }
 .tribe-cards.n2 { grid-auto-rows: minmax(0, auto); align-content: start; }
 .tribe-card { display: flex; flex-direction: column; overflow: hidden; }
@@ -845,7 +887,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .app > main.observer-main { grid-template-columns: minmax(0, 1fr) clamp(22rem, 30vw, 30rem); }
 .observer-side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
 .observer-side > .standings { flex: 1 1 0; min-height: 8.5rem; }
-.observer-side > .news { flex: 1.25 1 0; min-height: 8.5rem; }
+.observer-side > .news { flex: 1.7 1 0; min-height: 8.5rem; }
 .observer-side > .selected-card, .observer-side > .clan-card { flex: none; }
 .observer-side > .panel { display: flex; flex-direction: column; min-height: 0; padding: 0.55rem 0.7rem; gap: 0.35rem; }
 .panel-title { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
@@ -867,7 +909,31 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .clan-stats span { display: inline-flex; align-items: center; gap: 0.25rem; }
 .news-list { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
 .news-list li { display: grid; grid-template-columns: 3.1rem 1.1rem minmax(0, 1fr); align-items: center; gap: 0.45rem; height: 2.45rem; box-sizing: border-box; padding: 0.1rem 0.2rem; border-top: 1px solid #a8884f33; font-size: 0.88rem; line-height: 1.2; }
-.news-list li.clickable:hover { background: #f5dfae66; }
+.news-list li.clickable { cursor: pointer; }
+.news-list li.clickable:hover { background: #f5dfae99; }
+.news-list li.active { background: #e8c98a88; }
+.news-list li.nothing { display: block; padding-top: 0.6rem; }
+.news-toggles { display: inline-flex; gap: 0.3rem; flex: none; }
+.chip { padding: 0.12rem 0.55rem; border-radius: 999px; font-size: 0.82rem; }
+.chip.active { background: linear-gradient(180deg, var(--brass-hi), var(--brass)); color: #2a1806; font-weight: 700; }
+.news-topics { align-self: stretch; flex: none; }
+.news-topics button { flex: 1; padding: 0.16rem 0.2rem; font-size: 0.84rem; }
+.news-text .swatch-dot, .story-card p .swatch-dot { margin-left: 0.15rem; }
+.news-eta { white-space: nowrap; color: var(--accent); font-weight: 700; }
+.story-card { flex: none; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.45rem 0.55rem; border: 1px solid #a8884f; border-radius: 6px; background: #fff6dfb0; font-size: 0.9rem; }
+.story-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.4rem; align-items: start; }
+.story-head p { margin: 0; line-height: 1.3; }
+.story-items { list-style: none; margin: 0; padding: 0; }
+.story-items li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.1rem 0.25rem; border-top: 1px solid #a8884f33; cursor: pointer; font-size: 0.85rem; white-space: nowrap; }
+.story-items li:hover { background: #f5dfae; }
+.story-item { overflow: hidden; text-overflow: ellipsis; }
+.story-battle { display: grid; gap: 0.15rem; }
+.story-side { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+.story-side b { color: var(--good); }
+.story-bar { height: 0.5rem; border-radius: 3px; background: #a8402a55; overflow: hidden; }
+.story-bar span { display: block; height: 100%; background: #6f8f3f; }
+.story-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.story-actions button { padding: 0.15rem 0.6rem; font-size: 0.85rem; }
 .news-list .news-when { font-variant-numeric: tabular-nums; text-align: right; font-size: 0.78rem; line-height: 1.15; white-space: nowrap; }
 .news-list .news-when b { display: block; font-weight: 600; }
 .news-list .news-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

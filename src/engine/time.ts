@@ -1,20 +1,24 @@
 import { SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_REGEN } from '../data/relics';
-import { mapResources } from '../data/resources';
+import { RESOURCE_KEYS } from '../data/resources';
+import { factorOf } from '../data/speed';
 import { emptyUnits, TRAINING_BUILDINGS, UNIT_IDS, UNITS } from '../data/units';
 import { describeUnits, nextUnitHours, totalUnits, trainFor } from './army';
-import { aiTurn } from './ai';
+import { CLAN_SLOTS, clansTurn } from './ai';
+import { allianceTurn } from './aiAlliance';
 import { nextWaveAt, sendDueWaves } from './aiWar';
-import { barbarianTurn, spotIncoming } from './barbarians';
+import { barbarianTurn, spotIncoming, spottedAt } from './barbarians';
 import { regenLoyalty } from './conquest';
 import { completeConstruction, nextBuildAt } from './construction';
+import { allBuildsChanged, arrivalsBy, buildsChanged, marchesFrom, marchesTo, nextArrivalAt, nextBuildDoneAt, onTheRoad, villagesBuiltBy } from './lookup';
 import { checkVictory } from './realm';
 import { regrowBeasts } from './oasis';
 import { healWarlord } from './warlord';
 import { aliveTribes, diplomacyTurn } from './diplomacy';
 import { resolveArrival } from './movement';
+import { settledVillages, takeMovement, villagesOf, withLookup } from './lookup';
 import { createRng, type Rng } from './rng';
 import { recordWorld } from './worldStats';
-import { reportClass, type GameEvent, type GameState, type Report, type Village } from './types';
+import { reportClass, type GameEvent, type GameState, type Owner, type Report, type Village } from './types';
 import { netProduction, storageCaps } from './village';
 import { completeResearch, nextResearchAt } from './research';
 import { updateChronicle } from './chronicle';
@@ -32,14 +36,14 @@ export const MAX_DESERTION = 0.1;
 /** Two moments closer than this (in game hours, about 4 ms) are the same moment. */
 export const EPS = 1e-9;
 
-/** The moment the next timed thing happens anywhere in the world: a build, research, a joint strike setting out or an arrival. */
-export function nextEventAt(state: GameState): number {
-  let t = Math.min(nextResearchAt(state), nextWaveAt(state));
-  for (const id of state.villageOrder) {
-    const v = state.villages[id];
-    if (v.queue.length) t = Math.min(t, nextBuildAt(v));
-  }
-  for (const m of state.movements) if (m.arriveAt < t) t = m.arriveAt;
+/** The next finished research or joint strike setting out. Only a clan's turn (or the player) adds one, so this holds in between. */
+const nextTimer = (state: GameState): number => Math.min(nextResearchAt(state), nextWaveAt(state));
+
+/** The moment the next timed thing happens anywhere in the world, the timers aside: a build, an arrival, an army in sight. */
+function nextEventAt(state: GameState): number {
+  let t = Math.min(nextBuildDoneAt(state), nextArrivalAt(state));
+  // Only the player's Watchtowers look out.
+  for (const v of villagesOf(state, 'player')) for (const m of marchesTo(state, v.id)) t = Math.min(t, spottedAt(state, m));
   return t;
 }
 
@@ -48,16 +52,13 @@ export function nextPlayerEventAt(state: GameState): number {
   let t = Math.floor(state.time + EPS) + 1;
   const job = state.research.player?.job;
   if (job) t = Math.min(t, job.finishAt);
-  for (const id of state.villageOrder) {
-    const v = state.villages[id];
-    if (v.owner === 'player' && v.queue.length) t = Math.min(t, nextBuildAt(v));
-  }
-  for (const m of state.movements) {
-    if (m.arriveAt >= t) continue;
-    if (state.villages[m.homeId]?.owner === 'player' || state.villages[m.toId]?.owner === 'player') t = m.arriveAt;
-  }
+  for (const v of villagesOf(state, 'player')) if (v.queue.length) t = Math.min(t, nextBuildAt(v));
+  for (const v of villagesOf(state, 'player')) for (const m of [...marchesFrom(state, v.id), ...marchesTo(state, v.id)]) t = Math.min(t, m.arriveAt);
   return t;
 }
+
+/** Units stepping out one by one in a single settling. */
+const MAX_STEPS = 2000;
 
 /**
  * Brings a village's resources and training up to `time`: both grow continuously between events.
@@ -71,21 +72,28 @@ export function settle(state: GameState, v: Village, time: number, events: GameE
   const out = v.owner === 'player' ? events : [];
   // Split the span where a unit steps out: from then on it eats, so the result is the same
   // whether time passes in one long step or many short ones.
-  for (let guard = 0; left > 0 && guard < 10_000; guard++) {
+  for (let step = 0; left > 0; step++) {
     let h = left;
-    if (trains) for (const b of TRAINING_BUILDINGS) h = Math.min(h, nextUnitHours(state, v, b));
+    // At extreme training speeds thousands of units step out in one go: past a point, take the rest at once.
+    if (trains && step < MAX_STEPS) for (const b of TRAINING_BUILDINGS) h = Math.min(h, nextUnitHours(state, v, b));
     h = Math.max(0, h);
     if (!v.oasis && h > 0) {
-      const net = netProduction(state, v);
+      // The season the span lies in: a settling on the stroke of a new season still pays out the old one.
+      const net = netProduction(state, v, true, v.settledAt + EPS);
       const caps = storageCaps(v);
-      v.resources = mapResources(v.resources, (have, k) => Math.max(0, Math.min(Math.max(caps[k], have), have + net[k] * h)));
+      const r = v.resources;
+      for (const k of RESOURCE_KEYS) r[k] = Math.max(0, Math.min(Math.max(caps[k], r[k]), r[k] + net[k] * h));
     }
     if (v.owner !== 'barbarian') trainFor(state, v, h, out);
     v.settledAt += h;
     left -= h;
-    if (!trains) break;
+    if (!trains || step >= MAX_STEPS) break;
   }
   v.settledAt = time;
+}
+
+function settleOwner(state: GameState, owner: Owner | undefined, events: GameEvent[]): void {
+  if (owner && owner !== 'barbarian') for (const v of villagesOf(state, owner)) settle(state, v, state.time, events);
 }
 
 export function settleAll(state: GameState, events: GameEvent[]): void {
@@ -98,19 +106,36 @@ export const timeStands = (state: GameState): boolean => !!state.outcome && !sta
 /**
  * Lets time pass up to the game hour `to`. Mutates the given (already copied) state. Moves from one
  * timed event to the next: builds and research finish, armies arrive and fight. On every whole hour
- * the world takes its turn (rivals, diplomacy, recovery, famine, victory, the chronicle).
+ * the world takes its turn (barbarians, diplomacy, recovery, famine, victory, the chronicle); the clans
+ * take theirs spread over the hour, a few at a time, so no moment is much busier than another.
  */
 export function advance(state: GameState, to: number): void {
+  withLookup(state, () => run(state, to));
+}
+
+function run(state: GameState, to: number): void {
   const events: GameEvent[] = [];
   const rng = createRng(state.rngState);
+  let timer = nextTimer(state);
   while (state.time < to - EPS && !timeStands(state)) {
-    const nextHour = Math.floor(state.time + EPS) + 1;
-    const t = Math.min(to, nextHour, nextEventAt(state));
-    state.time = Math.max(state.time, t);
+    const next = Math.floor((state.time + EPS) * CLAN_SLOTS) + 1;
+    const nextSlot = next / CLAN_SLOTS;
+    state.time = Math.max(state.time, Math.min(to, nextSlot, timer, nextEventAt(state)));
+    if (timer <= state.time + EPS) {
+      completeResearch(state, events);
+      sendDueWaves(state);
+      timer = nextTimer(state);
+    }
     resolveDue(state, rng, events);
-    if (Math.abs(state.time - nextHour) < EPS && !timeStands(state)) {
-      state.time = nextHour;
-      hourTick(state, rng, events);
+    if (Math.abs(state.time - nextSlot) < EPS && !timeStands(state)) {
+      state.time = nextSlot;
+      const slot = next % CLAN_SLOTS;
+      if (slot === 0) {
+        hourTick(state, rng, events);
+        allBuildsChanged(state);
+      }
+      if (!timeStands(state)) for (const id of clansTurn(state, slot, (o) => settleOwner(state, o, events))) for (const v of villagesOf(state, id)) buildsChanged(state, v);
+      timer = nextTimer(state);
     }
   }
   if (!timeStands(state)) state.time = Math.max(state.time, to);
@@ -133,47 +158,50 @@ export function trimWorldReports(reports: Report[]): Report[] {
   return kept.reverse();
 }
 
-/** Everything due at the current moment: finished builds and research, then arrivals in order. */
+/** Everything else due at the current moment: finished builds, then arrivals in order. */
 function resolveDue(state: GameState, rng: Rng, events: GameEvent[]): void {
   const now = state.time;
-  for (const id of state.villageOrder) {
-    const v = state.villages[id];
-    if (!v.queue.length || nextBuildAt(v) > now + EPS) continue;
+  for (const v of villagesBuiltBy(state, now + EPS)) {
     settle(state, v, now, events);
     completeConstruction(v, now, v.owner === 'player' ? events : []);
+    buildsChanged(state, v);
   }
-  completeResearch(state, events);
-  if (nextWaveAt(state) <= now + EPS) sendDueWaves(state);
-  const arriving = state.movements
-    .filter((m) => m.arriveAt <= now + EPS)
-    .sort((a, b) => a.arriveAt - b.arriveAt || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+  spotIncoming(state, events);
+  const arriving = arrivalsBy(state, now + EPS);
   if (!arriving.length) return;
-  const gone = new Set(arriving.map((m) => m.id));
-  state.movements = state.movements.filter((m) => !gone.has(m.id));
-  for (const m of arriving) {
+  arriving.sort((a, b) => a.arriveAt - b.arriveAt || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+  for (const due of arriving) {
+    // Looked up again each time: an earlier arrival may have taken this army's home, giving it a new one or none.
+    const m = onTheRoad(state, due);
+    if (!m) continue;
+    takeMovement(state, m);
     for (const vid of [m.homeId, m.toId]) if (state.villages[vid]) settle(state, state.villages[vid], now, events);
+    // A capture can change what all of both owners' villages make (relics, armies finding a new home).
+    if (m.troops.noble > 0) for (const vid of [m.homeId, m.toId]) settleOwner(state, state.villages[vid]?.owner, events);
     resolveArrival(state, m, rng, events);
+    // A siege may have wrecked what was being built.
+    if (state.villages[m.toId]) buildsChanged(state, state.villages[m.toId]);
   }
   checkFallen(state, events);
 }
 
 /**
- * The world's turn, once every game hour: famine, barbarians and rivals, diplomacy, recovery,
+ * The world's turn, once every game hour: famine, barbarians, diplomacy and alliances, recovery,
  * victory, the chronicle, and the Watchtower's look-out. Mutates state.
  */
 export function hourTick(state: GameState, rng: Rng, events: GameEvent[]): void {
   const hour = Math.round(state.time);
   settleAll(state, events);
-  for (const id of state.villageOrder) {
-    const v = state.villages[id];
-    if (v.owner !== 'barbarian' && v.resources.grain <= 0) {
-      const net = netProduction(state, v);
-      if (net.grain < 0) desert(v, -net.grain, state.time, v.owner === 'player' ? events : []);
-    }
+  for (const v of settledVillages(state)) {
+    if (v.resources.grain > 0) continue;
+    // In mouths, not in grain at this world's resource speed: each deserter is one mouth less.
+    const short = -netProduction(state, v, true, state.time - EPS).grain / factorOf(state.speed, 'produce');
+    if (short > 0) desert(v, short, state.time, v.owner === 'player' ? events : []);
   }
   barbarianTurn(state, rng);
-  aiTurn(state);
+  sendDueWaves(state);
   diplomacyTurn(state, events);
+  allianceTurn(state, events);
   regenLoyalty(state);
   regrowBeasts(state);
   healWarlord(state);
@@ -203,7 +231,7 @@ function desert(v: Village, deficit: number, at: number, events: GameEvent[]): v
   let budget = Math.max(1, Math.floor(totalUnits(v.troops) * MAX_DESERTION));
   const order = [...UNIT_IDS].sort((a, b) => UNITS[b].upkeep - UNITS[a].upkeep);
   for (const id of order) {
-    while (deficit > 0 && budget > 0 && v.troops[id] > 0) {
+    while (deficit > 1e-6 && budget > 0 && v.troops[id] > 0) {
       v.troops[id] -= 1;
       deserted[id] += 1;
       deficit -= UNITS[id].upkeep;
@@ -220,14 +248,13 @@ function desert(v: Village, deficit: number, at: number, events: GameEvent[]): v
 
 /** Tribes without villages are gone; a player without villages has lost. */
 export function checkFallen(state: GameState, events: GameEvent[]): void {
-  const landed = new Set(state.villageOrder.map((id) => state.villages[id].owner));
   for (const t of aliveTribes(state)) {
-    if (landed.has(t.id)) continue;
+    if (villagesOf(state, t.id).length) continue;
     t.fallen = state.time;
     state.pacts = state.pacts.filter((p) => p.a !== t.id && p.b !== t.id);
     events.push({ at: state.time, kind: 'conquest', text: `${t.name} is no more: their last village has fallen.` });
   }
-  if (!state.observer && state.outcome?.kind !== 'defeat' && !landed.has('player')) {
+  if (!state.observer && state.outcome?.kind !== 'defeat' && !villagesOf(state, 'player').length) {
     state.outcome = { kind: 'defeat', at: state.time };
     state.playOn = undefined;
     events.push({ at: state.time, kind: 'warning', text: 'Your last village has fallen. Your tribe is scattered.' });

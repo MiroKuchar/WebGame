@@ -11,11 +11,28 @@ import type { AchievementId } from '../data/achievements';
 import type { WorldSpeed } from '../data/speed';
 
 /** Bump when the save shape changes. Older saves are then refused. */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 export type VillageId = string;
 export type TribeId = `t${number}`;
 export type Owner = 'player' | 'barbarian' | TribeId;
+export type AllianceId = `a${number}`;
+/** Who wins or loses together: an alliance, or a clan (or the player) that stands alone. */
+export type Side = Owner | AllianceId;
+
+export interface Alliance {
+  id: AllianceId;
+  name: string;
+  color: string;
+  /** In order of joining; the first leads. */
+  members: Owner[];
+  /** Members that were beaten into it. They do not count towards the member limit. */
+  submitted: Owner[];
+  foundedAt: number;
+  /** The side its members go to war with. */
+  target?: Side;
+  targetAt?: number;
+}
 
 /** A rival tribe run by the computer. */
 export interface Tribe {
@@ -29,6 +46,9 @@ export interface Tribe {
   attitude: Partial<Record<Owner, number>>;
   /** Game hour of the player's last pact offer (offers have a cooldown). */
   lastProposal?: number;
+  alliance?: AllianceId;
+  /** Game hour it last refused to enter an alliance with the player. */
+  refusedAt?: number;
   /** Game hour the tribe lost its last village. */
   fallen?: number;
   /** What the clan knows and intends. Made when it first takes its turn. */
@@ -100,6 +120,8 @@ export interface ClanPlan {
   farms: Record<VillageId, FarmRecord>;
   operation?: Operation;
   loans: Loan[];
+  /** When the clan last found each village too strong for it. */
+  turnedDown?: Record<VillageId, number>;
   /** When each owner last attacked this clan. */
   attackedBy: Partial<Record<Owner, number>>;
 }
@@ -439,11 +461,15 @@ export interface GameState {
   /** The player's people. */
   culture: CultureId;
   /** Who holds enough relics to win, and since when. */
-  relicRace?: { owner: Owner; since: number };
+  relicRace?: { side: Side; since: number };
+  /** The side that holds enough villages to rule, and since when. */
+  dominion?: { side: Side; since: number };
+  alliances: Record<AllianceId, Alliance>;
+  playerAlliance?: AllianceId;
   /** Guided goals for new players. */
   quests: QuestState;
   /** Set when the game is over. `by` is the winner when the player lost to a tribe. */
-  outcome?: { kind: GameOutcome; at: number; by?: Owner };
+  outcome?: { kind: GameOutcome; at: number; by?: Side };
   /** The player chose to keep playing after a victory. */
   playOn?: boolean;
   /** Smithy research of the player ('player') and of each tribe. */
@@ -532,7 +558,7 @@ export interface Stats {
   achievements: Partial<Record<AchievementId, number>>;
 }
 
-export type GameOutcome = 'defeat' | 'relicLoss' | 'relicWin' | 'dominion';
+export type GameOutcome = 'defeat' | 'relicLoss' | 'relicWin' | 'dominion' | 'dominionLoss';
 
 export interface QuestState {
   /** Index of the current goal in the quest list. */
@@ -556,6 +582,14 @@ export type GameAction =
   | { type: 'renameVillage'; villageId: VillageId; name: string }
   | { type: 'proposePact'; tribeId: TribeId }
   | { type: 'breakPact'; tribeId: TribeId }
+  | { type: 'foundAlliance'; name: string }
+  | { type: 'inviteClan'; tribeId: TribeId }
+  | { type: 'joinAlliance'; allianceId: AllianceId }
+  | { type: 'leaveAlliance' }
+  | { type: 'expelClan'; tribeId: TribeId }
+  | { type: 'demandSubmission'; tribeId: TribeId }
+  /** The leader names the alliance's enemy (null for peace). */
+  | { type: 'setWarTarget'; side: Side | null }
   | { type: 'sendTribute'; villageId: VillageId; tribeId: TribeId; resources: Resources }
   | { type: 'spendPoint'; stat: StatId }
   | { type: 'learnTalent'; talent: TalentId }

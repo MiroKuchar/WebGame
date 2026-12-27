@@ -1,7 +1,7 @@
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../data/achievements';
 import { RESOURCE_KEYS } from '../data/resources';
 import { totalUnits } from './army';
-import { villagesOf } from './diplomacy';
+import { villagesOf } from './lookup';
 import { relicsOf } from './realm';
 import type { GameEvent, GameState, StatPoint, Stats, StatTotals } from './types';
 import { netProduction, population } from './village';

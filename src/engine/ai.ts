@@ -9,11 +9,12 @@ import { GRAIN_RESERVE, nukeReadiness, phaseAtLeast, reviewPlan, roleOf } from '
 import { warTurn } from './aiWar';
 import { checkTrain, enqueueTraining, freeExpansionSlots, MAX_TRAIN_QUEUE, ownedTroops, totalUnits, trainingHoursLeft } from './army';
 import { checkUpgrade, enqueueUpgrade, MAX_QUEUE, pendingLevel } from './construction';
-import { aliveTribes, villagesOf } from './diplomacy';
+import { aliveTribes } from './diplomacy';
+import { marchesTo, villagesOf } from './lookup';
 import { checkExchange, checkSendResources, exchange, exchangeLeft, merchantsAvailable, sendResources } from './market';
-import type { ClanPlan, ConstructionTarget, GameState, Tribe, Village } from './types';
+import type { ClanPlan, ConstructionTarget, GameState, Tribe, TribeId, Village } from './types';
 import { cultureOf, unitCost } from './realm';
-import { netProduction, storageCaps } from './village';
+import { netProduction, spareGrain, storageCaps } from './village';
 
 // ---------- building ----------
 
@@ -32,7 +33,7 @@ const ENOUGH_STORAGE = 14;
 const grossGrain = (v: Village) => fieldOutput('grain', v.fields.grain);
 
 /** What the village would like to build next, most wanted first. */
-export function buildWishes(state: GameState, v: Village, def: PersonalityDef, plan: ClanPlan): Wish[] {
+export function buildWishes(state: GameState, v: Village, def: PersonalityDef, plan: ClanPlan, spare = spareGrain(state, v)): Wish[] {
   const avg = avgFieldLevel(v);
   const net = netProduction(state, v, false);
   const caps = storageCaps(v);
@@ -46,7 +47,7 @@ export function buildWishes(state: GameState, v: Village, def: PersonalityDef, p
     const target: ConstructionTarget = { type: 'field', kind };
     const lvl = pendingLevel(v, target);
     // Every new level and every new soldier eats grain: keep a healthy surplus.
-    const hungry = kind === 'grain' && net.grain < 8 + 0.25 * grossGrain(v);
+    const hungry = kind === 'grain' && spare < 8 + 0.25 * grossGrain(v);
     const weight = hungry ? 4 : scarcity(kind);
     wishes.push({ target, score: (weight * 10) / (lvl / 2 + 1) });
   }
@@ -104,7 +105,7 @@ export function buildWishes(state: GameState, v: Village, def: PersonalityDef, p
   if (fullness('grain') >= 0.8 && v.buildings.granary < ENOUGH_STORAGE) wantBuilding('granary', 12);
   // Anything that no longer fits in storage calls for a bigger store.
   for (const w of wishes) {
-    const c = checkUpgrade(state, v, w.target);
+    const c = checkUpgrade(state, v, w.target, spare);
     if (c.toLevel > 1 && RESOURCE_KEYS.some((k) => c.cost[k] > caps[k])) {
       wantBuilding(c.cost.grain > caps.grain ? 'granary' : 'warehouse', 15);
       break;
@@ -119,12 +120,13 @@ export function buildWishes(state: GameState, v: Village, def: PersonalityDef, p
  */
 export function aiBuild(state: GameState, v: Village, def: PersonalityDef, plan: ClanPlan): Resources | null {
   if (v.queue.length >= MAX_QUEUE) return null;
-  const wishes = buildWishes(state, v, def, plan);
+  const spare = spareGrain(state, v);
+  const wishes = buildWishes(state, v, def, plan, spare);
   const top = wishes[0]?.score ?? 0;
   let saving: Resources | null = null;
   for (const w of wishes) {
     if (w.score < top * 0.45) break;
-    const check = checkUpgrade(state, v, w.target);
+    const check = checkUpgrade(state, v, w.target, spare);
     if (check.ok) {
       enqueueUpgrade(state, v, w.target);
       return null;
@@ -163,10 +165,10 @@ export function aiTrain(state: GameState, v: Village, def: PersonalityDef, plan:
   const opening = plan.phase === 'opening';
   const net = netProduction(state, v, false);
   // Troops may use only part of the grain surplus while the village is young; later the land feeds as many as it can.
-  let spareGrain = net.grain - (4 + (opening ? 0.2 : GRAIN_RESERVE) * grossGrain(v));
+  let toFeed = spareGrain(state, v) - (4 + (opening ? 0.2 : GRAIN_RESERVE) * grossGrain(v));
   // A full granary feeds an army beyond what the fields yield, for a few days at least.
-  if (!opening) spareGrain += Math.max(0, v.resources.grain - GRANARY_CUSHION) / GRANARY_HOURS;
-  if (spareGrain <= 0) return;
+  if (!opening) toFeed += Math.max(0, v.resources.grain - GRANARY_CUSHION) / GRANARY_HOURS;
+  if (toFeed <= 0) return;
   const share = opening ? def.troopShare : Math.min(0.75, def.troopShare * 1.5);
   const budget = { ...v.resources };
   for (const k of RESOURCE_KEYS) {
@@ -190,11 +192,11 @@ export function aiTrain(state: GameState, v: Village, def: PersonalityDef, plan:
     const byCost = Math.min(...RESOURCE_KEYS.map((k) => Math.floor(budget[k] / cost[k])));
     // No more of the first than brings it to its share, so the army stays balanced as it grows.
     const missing = Math.ceil((mix[u]! / mixTotal) * (total + byCost) - owned[u]);
-    const n = Math.min(byCost, Math.floor(spareGrain / d.upkeep), i === 0 ? Math.max(1, missing) : byCost);
+    const n = Math.min(byCost, Math.floor(toFeed / d.upkeep), i === 0 ? Math.max(1, missing) : byCost);
     if (n < 1 || !checkTrain(state, v, u, n).ok) continue;
     enqueueTraining(state, v, u, n);
     for (const k of RESOURCE_KEYS) budget[k] -= cost[k] * n;
-    spareGrain -= d.upkeep * n;
+    toFeed -= d.upkeep * n;
   }
 }
 
@@ -226,7 +228,7 @@ const SUPPLY_KEEPS = 2500;
 const SUPPLY_LEAST = 1000;
 
 /** Grown villages send what they have to spare to the young ones, poorest first, as players feed their new villages. */
-export function aiSupply(state: GameState, villages: Village[]): void {
+export function aiSupply(state: GameState, villages: readonly Village[]): void {
   if (villages.length < 2) return;
   const fields = (v: Village) => RESOURCE_KEYS.reduce((s, k) => s + v.fields[k], 0);
   const young = [...villages].sort((a, b) => fields(a) - fields(b));
@@ -237,7 +239,7 @@ export function aiSupply(state: GameState, villages: Village[]): void {
       if (to.id === from.id || fields(to) >= fields(from) - 4) continue;
       if (carts * MERCHANT_CAPACITY < SUPPLY_LEAST) break;
       const caps = storageCaps(to);
-      const onTheWay = state.movements.filter((m) => m.kind === 'trade' && m.toId === to.id);
+      const onTheWay = marchesTo(state, to.id).filter((m) => m.kind === 'trade');
       const each = (carts * MERCHANT_CAPACITY) / RESOURCE_KEYS.length;
       const goods = mapResources(from.resources, (have, k) => {
         const room = caps[k] * 0.9 - to.resources[k] - onTheWay.reduce((s, m) => s + m.loot[k], 0);
@@ -274,29 +276,37 @@ function aiResearch(state: GameState, owner: Tribe['id'], plan: ClanPlan): void 
   }
 }
 
-/** Every rival clan reviews its plan, builds, trades and trains, then farms, scouts and fights. Mutates state. */
-export function aiTurn(state: GameState): void {
-  const hour = Math.round(state.time);
-  for (const tribe of aliveTribes(state)) {
+/** The hour has this many turns; every clan has its own, so the work is spread over the hour. */
+export const CLAN_SLOTS = 12;
+
+/** The clans whose turn it is review their plans, build, trade and train, then farm, scout and fight. Mutates state and names them. */
+export function clansTurn(state: GameState, slot: number, settle: (id: TribeId) => void): TribeId[] {
+  const hour = Math.floor(state.time + 1e-9);
+  const clans = aliveTribes(state).filter((t) => Number(t.id.slice(1)) % CLAN_SLOTS === slot);
+  for (const tribe of clans) {
+    settle(tribe.id);
     const def = PERSONALITIES[tribe.personality];
     const plan = planOf(tribe);
     reviewPlan(state, tribe, plan, def);
     aiResearch(state, tribe.id, plan);
     const villages = villagesOf(state, tribe.id);
     aiSupply(state, villages);
+    // Clans draft in different hours, so no hour is much busier than another.
+    const turn = hour + Number(tribe.id.slice(1));
     for (const [i, v] of villages.entries()) {
       aiTrade(v);
       // A Noble is worth waiting for: until it is paid, the village builds nothing else.
       if (wantsNoble(state, v, def, plan)) {
         if (checkTrain(state, v, 'noble', 1).ok) enqueueTraining(state, v, 'noble', 1);
         else {
-          if ((hour + i) % DRAFT_EVERY === 0) aiTrain(state, v, def, plan, UNITS.noble.cost);
+          if ((turn + i) % DRAFT_EVERY === 0) aiTrain(state, v, def, plan, UNITS.noble.cost);
           continue;
         }
       }
       const saving = aiBuild(state, v, def, plan);
-      if ((hour + i) % DRAFT_EVERY === 0) aiTrain(state, v, def, plan, saving);
+      if ((turn + i) % DRAFT_EVERY === 0) aiTrain(state, v, def, plan, saving);
     }
+    warTurn(state, tribe);
   }
-  warTurn(state);
+  return clans.map((t) => t.id);
 }

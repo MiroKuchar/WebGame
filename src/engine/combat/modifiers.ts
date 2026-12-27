@@ -1,6 +1,6 @@
 import { APPROACHES, NIGHT_RAID_MAX_UNITS, OPENINGS, type ApproachId, type BattlePlan, type DoctrineId, type OpeningId } from '../../data/tactics';
 import { TRAITS, type TraitId } from '../../data/traits';
-import { UNIT_IDS, UNITS, type UnitClass, type UnitCounts, type UnitId } from '../../data/units';
+import { emptyUnits, UNIT_IDS, UNITS, type UnitClass, type UnitCounts, type UnitId } from '../../data/units';
 import { totalUnits } from '../army';
 import type { TriggeredTrait } from '../types';
 
@@ -42,7 +42,11 @@ export interface BattleEffects {
 }
 
 const ones = (): Record<UnitClass, number> => ({ infantry: 1, ranged: 1, cavalry: 1, siege: 1, scout: 1, beast: 1 });
-const unitOnes = (): Record<UnitId, number> => Object.fromEntries(UNIT_IDS.map((id) => [id, 1])) as Record<UnitId, number>;
+const unitOnes = (): Record<UnitId, number> => {
+  const out = emptyUnits();
+  for (const id of UNIT_IDS) out[id] = 1;
+  return out;
+};
 const neutralMods = (): Mods => ({ att: 1, def: 1, attClass: ones(), defClass: ones(), attMounted: 1, attLoss: 1, attUnit: unitOnes(), defUnit: unitOnes() });
 
 /** Read-only neutral modifiers, for maths that must not allocate (never mutate it). */

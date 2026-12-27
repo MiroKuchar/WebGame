@@ -3,9 +3,9 @@ import { BUILDINGS } from '../data/buildings';
 import { RESEARCH_MAX, researchCap, researchCost, researchHours, researchFactor } from '../data/research';
 import { mapResources, RESOURCE_KEYS, type Resources } from '../data/resources';
 import { FIGHTER_IDS, UNITS, type UnitId } from '../data/units';
-import { villagesOf } from './diplomacy';
+import { villagesOf } from './lookup';
 import type { GameEvent, GameState, Owner, ResearchState, VillageId } from './types';
-import { storageCaps } from './village';
+import { storageCaps, store } from './village';
 
 /*
  * Smithy research belongs to the whole tribe: each level makes one kind of soldier stronger
@@ -61,21 +61,24 @@ export function cancelResearch(state: GameState, owner: Owner): boolean {
   const r = state.research[owner];
   if (!r?.job) return false;
   const v = state.villages[r.job.villageId];
-  if (v && v.owner === owner) {
-    const caps = storageCaps(v);
-    const cost = r.job.cost;
-    v.resources = mapResources(v.resources, (have, k) => Math.min(caps[k], have + cost[k]));
-  }
+  if (v && v.owner === owner) store(v, r.job.cost);
   r.job = undefined;
   return true;
 }
 
 /** The game hour the next research finishes, or Infinity. */
-export const nextResearchAt = (state: GameState): number =>
-  Object.values(state.research).reduce((t, r) => (r?.job && r.job.finishAt < t ? r.job.finishAt : t), Infinity);
+export function nextResearchAt(state: GameState): number {
+  let t = Infinity;
+  for (const owner in state.research) {
+    const job = state.research[owner as Owner]?.job;
+    if (job && job.finishAt < t) t = job.finishAt;
+  }
+  return t;
+}
 
 /** Completes every research finished by now. Mutates the state. */
 export function completeResearch(state: GameState, events: GameEvent[]): void {
+  if (nextResearchAt(state) > state.time + 1e-9) return;
   for (const [owner, r] of Object.entries(state.research) as [Owner, ResearchState][]) {
     if (!r.job || r.job.finishAt > state.time + 1e-9) continue;
     const { unit, toLevel } = r.job;

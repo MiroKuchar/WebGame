@@ -19,7 +19,7 @@ export const FARM_REST = 24;
 /** Camps differ from their tier's usual garrison by up to 30%: allow for a strong one until it has been met. */
 const UNKNOWN_CAMP_MARGIN = 1.25;
 
-export const newClanPlan = (): ClanPlan => ({ phase: 'opening', plannedAt: -Infinity, roles: {}, sightings: {}, farms: {}, loans: [], attackedBy: {} });
+export const newClanPlan = (): ClanPlan => ({ phase: 'opening', plannedAt: -1000, roles: {}, sightings: {}, farms: {}, loans: [], attackedBy: {} });
 
 /** The clan's plan, made on first use. */
 export const planOf = (tribe: Tribe): ClanPlan => (tribe.ai ??= newClanPlan());
@@ -86,12 +86,14 @@ export function forgetVillage(state: GameState, id: VillageId): void {
     if (!plan) continue;
     delete plan.sightings[id];
     delete plan.farms[id];
+    if (plan.turnedDown) delete plan.turnedDown[id];
     delete plan.roles[id];
     plan.loans = plan.loans.filter((l) => l.fromId !== id && l.toId !== id);
   }
 }
 
 export function pruneSightings(state: GameState, plan: ClanPlan): void {
+  for (const id of Object.keys(plan.turnedDown ?? {})) if (state.time - plan.turnedDown![id] > SIGHTING_FRESH) delete plan.turnedDown![id];
   for (const id of Object.keys(plan.sightings)) {
     const s = plan.sightings[id];
     if (state.time - Math.max(s.at, s.failedAt ?? 0) > SIGHTING_KEPT) delete plan.sightings[id];

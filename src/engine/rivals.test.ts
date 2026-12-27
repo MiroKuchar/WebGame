@@ -7,7 +7,8 @@ import { applyAction } from './actions';
 import { planOf } from './aiIntel';
 import { planStrike } from './aiWar';
 import { ownedTroops } from './army';
-import { attitude, COALITION_START, diplomacyTurn, hasPact, pactAnswer, tributeGain, villagesOf } from './diplomacy';
+import { attitude, COALITION_START, diplomacyTurn, hasPact, pactAnswer, tributeGain } from './diplomacy';
+import { villagesOf } from './lookup';
 import { checkSend } from './movement';
 import { newGame } from './newGame';
 import { RIVAL_MIN_HOME_DISTANCE } from './worldgen';
@@ -186,9 +187,11 @@ describe('diplomacy', () => {
     setTime(s, COALITION_START);
     Object.assign(s.villages.v1.fields, { timber: 20, clay: 20, ore: 20, grain: 20 });
     for (const t of s.tribeOrder) for (const o of s.tribeOrder) if (o !== t) s.tribes[t].attitude[o] = 0;
+    const [a, b, c] = s.tribeOrder;
+    // Only neighbours band together.
+    [a, b, c].forEach((t, i) => Object.assign(capitalOf(s, t), { x: 40 + 6 * i, y: 40 }));
     const events: GameEvent[] = [];
     diplomacyTurn(s, events);
-    const [a, b, c] = s.tribeOrder;
     expect(hasPact(s, a, b) && hasPact(s, a, c) && hasPact(s, b, c)).toBe(true);
     expect(events.some((e) => e.kind === 'warning' && e.text.includes('against you'))).toBe(true);
     // And they like the player less for it.

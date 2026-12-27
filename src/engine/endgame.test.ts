@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DOMINION_MIN_POP, RELIC_HOLD_HOURS, RELIC_IDS, SHRINE_DISTANCE } from '../data/relics';
+import { DOMINION_HOLD_HOURS } from '../data/alliances';
+import { RELIC_HOLD_HOURS, RELIC_IDS, SHRINE_DISTANCE } from '../data/relics';
 import { applyAction } from './actions';
 import { CULTURE_IDS, CULTURES } from '../data/cultures';
 import { emptyUnits } from '../data/units';
@@ -128,13 +129,13 @@ describe('relic shrines', () => {
 });
 
 describe('victory and defeat', () => {
-  it('holding three relics starts a countdown; keeping them wins', () => {
-    let s = withoutRivals(newGame(5));
-    const [a, b, c] = shrines(s);
-    for (const v of [a, b, c]) give(s, v, 'player');
+  it('holding four relics starts a countdown; keeping them wins', () => {
+    let s = newGame(5);
+    const [a, b, c, d] = shrines(s);
+    for (const v of [a, b, c, d]) give(s, v, 'player');
     expect(relicLeader(s)).toBe('player');
     s = run(s, nextHour(s));
-    expect(s.relicRace?.owner).toBe('player');
+    expect(s.relicRace?.side).toBe('player');
     for (let i = 0; i < RELIC_HOLD_HOURS && !s.outcome; i++) s = run(s, nextHour(s));
     expect(s.outcome?.kind).toBe('relicWin');
     // The game is over, but the player may keep playing.
@@ -145,38 +146,45 @@ describe('victory and defeat', () => {
 
   it('losing a relic stops the countdown', () => {
     let s = withoutRivals(newGame(5));
-    const [a, b, c] = shrines(s);
-    for (const v of [a, b, c]) give(s, v, 'player');
+    const [a, b, c, d] = shrines(s);
+    for (const v of [a, b, c, d]) give(s, v, 'player');
     s = run(s, nextHour(s));
     s.villages[c.id].owner = 'barbarian';
     s = run(s, nextHour(s));
     expect(s.relicRace).toBeUndefined();
   });
 
-  it('a rival tribe holding three relics long enough beats the player', () => {
+  it('a rival tribe holding four relics long enough beats the player', () => {
     const s = newGame(6);
     const t = s.tribeOrder[0];
-    for (const v of shrines(s).slice(0, 3)) give(s, v, t);
+    for (const v of shrines(s).slice(0, 4)) give(s, v, t);
     const events: GameEvent[] = [];
     checkVictory(s, events);
-    expect(s.relicRace?.owner).toBe(t);
+    expect(s.relicRace?.side).toBe(t);
     setTime(s, s.time + RELIC_HOLD_HOURS);
     checkVictory(s, events);
     expect(s.outcome).toMatchObject({ kind: 'relicLoss', by: t });
   });
 
-  it('dominion: a large share of all people in the land, once the realm is big enough', () => {
+  it('dominion: 80% of the settled villages, held for a day', () => {
     const s = newGame(7);
     const events: GameEvent[] = [];
+    const clans = s.villageOrder.map((id) => s.villages[id]).filter((v) => v.owner !== 'barbarian');
+    const need = Math.ceil(0.8 * clans.length);
+    const rivals = clans.filter((v) => v.owner !== 'player');
+    for (const v of rivals.slice(0, need - 2)) v.owner = 'player';
+    checkVictory(s, events);
+    // One village short.
+    expect(s.dominion).toBeUndefined();
+    rivals[need - 2].owner = 'player';
+    checkVictory(s, events);
+    expect(s.dominion).toEqual({ side: 'player', since: s.time });
+    setTime(s, s.time + DOMINION_HOLD_HOURS - 1);
     checkVictory(s, events);
     expect(s.outcome).toBeUndefined();
-    // Without rivals' villages the share is 100%, but a tiny realm does not count.
-    expect(DOMINION_MIN_POP).toBeGreaterThan(100);
-    // Take every rival village and grow them: now nearly everyone is yours.
-    for (const id of s.villageOrder) if (s.villages[id].owner !== 'player' && s.villages[id].owner !== 'barbarian') s.villages[id].owner = 'player';
-    for (const id of s.villageOrder) if (s.villages[id].owner === 'player') Object.assign(s.villages[id].fields, { timber: 20, clay: 20, ore: 20, grain: 20 });
+    setTime(s, s.time + 1);
     checkVictory(s, events);
-    expect(s.outcome?.kind).toBe('dominion');
+    expect(s.outcome).toMatchObject({ kind: 'dominion', by: 'player' });
   });
 });
 

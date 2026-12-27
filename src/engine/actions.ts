@@ -4,14 +4,28 @@ import { defaultPlan, DOCTRINE_IDS } from '../data/tactics';
 import { cancelTraining, checkTrain, enqueueTraining } from './army';
 import { cancelQueueItem, checkUpgrade, enqueueUpgrade } from './construction';
 import { checkExchange, checkSendResources, exchange, sendResources } from './market';
-import { checkBreakPact, breakPact, checkTribute, pactAnswer, payTribute, proposePact } from './diplomacy';
+import { checkBreakPact, breakPact, checkTribute, ownerName, pactAnswer, payTribute, proposePact } from './diplomacy';
+import { checkFound, checkInvite, checkJoin, checkTarget, partWays, playerJoins, submissionAnswer, submit } from './aiAlliance';
+import { allianceOf, foundAlliance, say, sideOf } from './alliance';
 import { checkSend, sendArmy } from './movement';
 import { checkClaim, checkRelease, claimOasis } from './oasis';
 import { checkLearnTalent, checkSpendPoint } from './warlord';
 import { advance, MAX_LOG } from './time';
 import { cancelResearch, checkResearch, startResearch } from './research';
 import type { ActionResult, ConstructionTarget, GameAction, GameEvent, GameState } from './types';
-import { storageCaps } from './village';
+
+/** A deep copy of plain data (the state is nothing else), several times faster than structuredClone. */
+function copy<T>(x: T): T {
+  if (typeof x !== 'object' || x === null) return x;
+  if (Array.isArray(x)) {
+    const out = new Array(x.length);
+    for (let i = 0; i < x.length; i++) out[i] = copy(x[i]);
+    return out as T;
+  }
+  const out = { ...x };
+  for (const k in out) if (typeof out[k] === 'object') out[k] = copy(out[k]);
+  return out;
+}
 
 /**
  * The state copied for a change. Reports, log lines and history points never change once written, so the
@@ -19,12 +33,65 @@ import { storageCaps } from './village';
  */
 export function copyState(state: GameState): GameState {
   const { reports, log, clanHistory, worldHistory, ...rest } = state;
-  const next = structuredClone(rest) as GameState;
+  const next = copy(rest) as GameState;
   next.reports = reports.slice();
   next.log = log.slice();
   if (clanHistory) next.clanHistory = { ...clanHistory };
   if (worldHistory) next.worldHistory = worldHistory;
   return next;
+}
+
+type AllianceAction = Extract<GameAction, { type: 'foundAlliance' | 'inviteClan' | 'joinAlliance' | 'leaveAlliance' | 'expelClan' | 'demandSubmission' | 'setWarTarget' }>;
+
+/** The player's moves around alliances. Returns why one is refused, or null when it is done. Mutates state. */
+function changeAlliance(state: GameState, action: AllianceAction, events: GameEvent[]): string | null {
+  const mine = allianceOf(state, 'player');
+  switch (action.type) {
+    case 'foundAlliance': {
+      const c = checkFound(state, action.name);
+      if (!c.ok) return c.reason;
+      const a = foundAlliance(state, 'player', action.name.trim().slice(0, 28));
+      say(state, events, `You founded ${a.name}. Invite clans to it.`);
+      return null;
+    }
+    case 'inviteClan': {
+      const c = checkInvite(state, action.tribeId);
+      if (!c.ok) return c.reason;
+      playerJoins(state, mine!, action.tribeId, events);
+      return null;
+    }
+    case 'joinAlliance': {
+      const c = checkJoin(state, action.allianceId);
+      if (!c.ok) return c.reason;
+      playerJoins(state, state.alliances[action.allianceId], 'player', events);
+      return null;
+    }
+    case 'leaveAlliance':
+      if (!mine) return 'You are in no alliance';
+      partWays(state, 'player', events);
+      return null;
+    case 'expelClan':
+      if (mine?.members[0] !== 'player') return 'Only the leader of an alliance sends members away';
+      if (!mine.members.includes(action.tribeId)) return 'They are not in your alliance';
+      partWays(state, action.tribeId, events);
+      return null;
+    case 'demandSubmission': {
+      if (mine && mine.members[0] !== 'player') return 'Only the leader of an alliance demands submission';
+      const side = sideOf(state, 'player');
+      const c = submissionAnswer(state, action.tribeId, side);
+      if (!c.ok) return c.reason;
+      submit(state, action.tribeId, side, events);
+      return null;
+    }
+    case 'setWarTarget': {
+      const c = checkTarget(state, action.side);
+      if (!c.ok) return c.reason;
+      mine!.target = action.side ?? undefined;
+      mine!.targetAt = state.time;
+      if (action.side) say(state, events, `You called ${mine!.name} to war with ${ownerName(state, action.side)}.`);
+      return null;
+    }
+  }
 }
 
 /**
@@ -76,7 +143,7 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
     case 'cancelTraining': {
       const v = ownVillage(action.villageId);
       if (!v?.training[action.building]?.[action.index]) return fail('Nothing to cancel');
-      cancelTraining(next, v, action.building, action.index, storageCaps(v));
+      cancelTraining(next, v, action.building, action.index);
       return { ok: true, state: next };
     }
     case 'sendArmy': {
@@ -140,6 +207,19 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       next.log = [...next.log, ...events].slice(-MAX_LOG);
       return { ok: true, state: next };
     }
+    case 'foundAlliance':
+    case 'inviteClan':
+    case 'joinAlliance':
+    case 'leaveAlliance':
+    case 'expelClan':
+    case 'demandSubmission':
+    case 'setWarTarget': {
+      const events: GameEvent[] = [];
+      const reason = changeAlliance(next, action, events);
+      if (reason) return fail(reason);
+      next.log = [...next.log, ...events].slice(-MAX_LOG);
+      return { ok: true, state: next };
+    }
     case 'sendTribute': {
       const check = checkTribute(next, action.villageId, action.tribeId, action.resources);
       if (!check.ok) return fail(check.reason);
@@ -191,7 +271,7 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       next.quests.hidden = !next.quests.hidden;
       return { ok: true, state: next };
     case 'playOn':
-      if (!next.outcome || next.outcome.kind === 'defeat' || next.outcome.kind === 'relicLoss') return fail('Nothing to play on from');
+      if (!next.outcome || next.outcome.kind === 'defeat' || next.outcome.kind === 'relicLoss' || next.outcome.kind === 'dominionLoss') return fail('Nothing to play on from');
       next.playOn = true;
       return { ok: true, state: next };
     case 'advance':

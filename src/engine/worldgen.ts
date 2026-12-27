@@ -8,8 +8,6 @@ import type { Rng } from './rng';
 import type { Owner, Terrain, Village, World } from './types';
 import { distance, TERRAIN_CHAR } from './world';
 
-export const WORLD_SIZE = 100;
-export const BARBARIAN_COUNT = 120;
 /** The first few camps are placed within this distance of home, so there is always something to raid early. */
 const NEAR_COUNT = 4;
 /** Weak camps placed near each rival capital, so rivals have something to raid too. */
@@ -53,11 +51,15 @@ function generateTerrain(rng: Rng, size: number): string {
   return s;
 }
 
+const NAME_PREFIXES = ['Upper', 'Lower', 'New', 'Old', 'Great', 'Little', 'North', 'South', 'East', 'West'];
+
 /** A village name in the style of a culture, not yet in `used` (which it joins). */
 export function placeName(rng: Rng, culture: CultureId, used: Set<string>): string {
   const c = CULTURES[culture];
   let name = '';
   for (let i = 0; i < 20 && (!name || used.has(name)); i++) name = rng.pick(c.placeStart) + rng.pick(c.placeEnd);
+  // A wide land has more villages than plain names: "Upper Askdal", "New Askdal".
+  for (const pre of rng.next() < 0.5 ? NAME_PREFIXES : [...NAME_PREFIXES].reverse()) if (used.has(name) && !used.has(`${pre} ${name}`)) name = `${pre} ${name}`;
   if (used.has(name)) name = `${name} ${used.size}`;
   used.add(name);
   return name;
@@ -163,13 +165,13 @@ export function placeRivals(rng: Rng, world: World, home: { x: number; y: number
  * Places barbarian villages on passable tiles, with tiers rising with distance from home.
  * The first few go near home (and a couple near each rival), always tier I.
  */
-export function generateBarbarians(rng: Rng, world: World, home: { x: number; y: number }, rivals: { x: number; y: number }[], nameAt: Namer): Village[] {
+export function generateBarbarians(rng: Rng, world: World, home: { x: number; y: number }, rivals: { x: number; y: number }[], nameAt: Namer, count: number): Village[] {
   const out: Village[] = [];
   const taken: { x: number; y: number }[] = [home, ...rivals];
   const anchors = [...Array(NEAR_COUNT).fill(home), ...rivals.flatMap((r) => Array(RIVAL_NEAR_COUNT).fill(r))] as { x: number; y: number }[];
   let anchorAttempts = 0;
   let attempts = 0;
-  while (out.length < BARBARIAN_COUNT + rivals.length * RIVAL_NEAR_COUNT && attempts++ < 8000) {
+  while (out.length < count + rivals.length * RIVAL_NEAR_COUNT && attempts++ < 8000 + 60 * count) {
     const anchor = anchors[0];
     if (anchor && anchorAttempts++ > 400) {
       // This anchor has no room left: give up on it.
@@ -214,9 +216,9 @@ export function generateBarbarians(rng: Rng, world: World, home: { x: number; y:
   return out;
 }
 
-export function generateWorld(rng: Rng): World {
-  const terrain = generateTerrain(rng, WORLD_SIZE);
-  return { width: WORLD_SIZE, height: WORLD_SIZE, terrain, explored: '1'.repeat(WORLD_SIZE * WORLD_SIZE) };
+export function generateWorld(rng: Rng, size: number): World {
+  const terrain = generateTerrain(rng, size);
+  return { width: size, height: size, terrain, explored: '1'.repeat(size * size) };
 }
 
 /**
@@ -226,10 +228,12 @@ export function generateWorld(rng: Rng): World {
 export function generateShrines(rng: Rng, world: World, home: { x: number; y: number }, rivals: { x: number; y: number }[], taken: { x: number; y: number }[]): Village[] {
   const out: Village[] = [];
   const used = [...taken];
+  // A wider land spreads its shrines further, so more clans have a road to one.
+  const spread = Math.sqrt(world.width / 100);
   for (let relax = 0; out.length < RELIC_IDS.length && relax < 4; relax++) {
     for (let attempt = 0; attempt < 4000 && out.length < RELIC_IDS.length; attempt++) {
       const angle = rng.next() * Math.PI * 2;
-      const r = SHRINE_DISTANCE[0] + rng.next() * (SHRINE_DISTANCE[1] - SHRINE_DISTANCE[0] + relax * 2);
+      const r = spread * (SHRINE_DISTANCE[0] + rng.next() * (SHRINE_DISTANCE[1] - SHRINE_DISTANCE[0] + relax * 2));
       const x = Math.round(home.x + Math.cos(angle) * r);
       const y = Math.round(home.y + Math.sin(angle) * r);
       if (x < 2 || y < 2 || x > world.width - 3 || y > world.height - 3 || !passable(world, x, y)) continue;

@@ -3,16 +3,27 @@ import { RESOURCE_INFO } from '../../data/resources';
 import { RELICS } from '../../data/relics';
 import { ownerName } from '../../engine/diplomacy';
 import type { GameState } from '../../engine/types';
+import { VILLAGE_LEVELS } from '../../data/villageLevels';
+import { population } from '../../engine/village';
 import { isExplored, terrainAt, villageAt } from '../../engine/world';
 import { useClock } from '../../store/clock';
 import { Icon } from '../icons/Icon';
-import { drawMap, drawMinimap, OASIS_COLOR, TERRAIN_NAME, TIER_COLOR, TILE } from './mapDraw';
-import type { Halo } from './mapDraw';
+import { drawMap, drawMinimap, OASIS_COLOR, PLAYER_COLOR, TERRAIN_NAME, TIER_COLOR, TIER_NAME, TILE, villageUnder, setMapColors, type MapColors } from './mapDraw';
+import type { Halo, Mark } from './mapDraw';
+import { villageKind } from './villageKind';
+import { SpritePicture } from './VillagePicture';
 
 const MAP_PX = (w: { width: number }) => w.width * TILE;
-const MAX_ZOOM = 8;
+/** Closest view: this many tiles across the shorter side. */
+const CLOSEST_TILES = 12.5;
 /** Minimap size in CSS pixels. */
 const MINI = 132;
+/** How close the map opens (1 = the whole land). */
+const OPEN_TILES = 25;
+/** Going to a place zooms in at least this far. */
+const FOCUS_TILES = 33;
+/** How long new marks spread out, in ms. */
+const MARK_MS = 1400;
 
 type Tile = { x: number; y: number };
 
@@ -32,6 +43,7 @@ export function WorldMap({
   showYou = true,
   focus,
   halo,
+  mark,
 }: {
   game: GameState;
   /** Where the map opens, and what the centre button goes back to. */
@@ -48,21 +60,24 @@ export function WorldMap({
   showYou?: boolean;
   /** Overlay halos around villages (observer). */
   halo?: Halo | null;
-  /** Pans (and zooms in, if needed) to this tile whenever a new one is given. */
-  focus?: { x: number; y: number; key: number } | null;
+  /** Villages and roads to point out; a new object draws the eye with a spreading ring. */
+  mark?: Omit<Mark, 't'> | null;
+  /** Pans (and zooms in, if needed) to this tile whenever a new one is given; with `span`, zooms so that many tiles fit. */
+  focus?: { x: number; y: number; key: number; span?: number } | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [box, setBox] = useState({ w: 600, h: 600 });
+  const w = game.world;
   // The view: zoom (1 = whole map) and the tile at the centre.
   const [view, setView] = useState(() =>
     // “Show on map” from another screen opens the map right there.
-    focus ? { zoom: 3, cx: focus.x + 0.5, cy: focus.y + 0.5 } : home ? { zoom: 3, cx: home.x + 0.5, cy: home.y + 0.5 } : { zoom: 1, cx: game.world.width / 2, cy: game.world.height / 2 },
+    focus ? { zoom: focus.span ? Math.min(w.width / OPEN_TILES, w.width / focus.span) : w.width / OPEN_TILES, cx: focus.x + 0.5, cy: focus.y + 0.5 } : home ? { zoom: w.width / OPEN_TILES, cx: home.x + 0.5, cy: home.y + 0.5 } : { zoom: 1, cx: game.world.width / 2, cy: game.world.height / 2 },
   );
+  const [colors, setColors] = useState<MapColors>('clans');
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
-  const w = game.world;
 
   // The canvas fills the free space.
   useLayoutEffect(() => {
@@ -78,7 +93,7 @@ export function WorldMap({
   // Screen pixels per map pixel; at zoom 1 the whole map fits.
   const pxPerUnit = (Math.min(box.w, box.h) / MAP_PX(w)) * view.zoom;
   const clampView = (v: { zoom: number; cx: number; cy: number }) => {
-    const zoom = Math.min(MAX_ZOOM, Math.max(1, v.zoom));
+    const zoom = Math.min(w.width / CLOSEST_TILES, Math.max(1, v.zoom));
     const k = (Math.min(box.w, box.h) / MAP_PX(w)) * zoom * TILE;
     const hw = Math.min(w.width / 2, box.w / k / 2);
     const hh = Math.min(w.height / 2, box.h / k / 2);
@@ -87,10 +102,14 @@ export function WorldMap({
   const shown = clampView(view);
 
   // Draw now, and again whenever the clock moves, so armies glide along their road.
+  const markSince = useRef(-MARK_MS);
   const drawRef = useRef<() => void>(() => {});
+  const nextFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(nextFrame.current), []);
   const draw = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    setMapColors(colors);
     const dpr = window.devicePixelRatio || 1;
     if (canvas.width !== Math.round(box.w * dpr) || canvas.height !== Math.round(box.h * dpr)) {
       canvas.width = Math.round(box.w * dpr);
@@ -110,7 +129,10 @@ export function WorldMap({
       x1: Math.ceil(shown.cx + span.w / 2) + 1,
       y1: Math.ceil(shown.cy + span.h / 2) + 1,
     };
-    drawMap(ctx, game, view, selection, activeId, Math.max(game.time, useClock.getState().now), halo);
+    const done = drawMap(ctx, game, view, selection, activeId, Math.max(game.time, useClock.getState().now), halo, mark && { ...mark, t: Math.min(1, (performance.now() - markSince.current) / MARK_MS) });
+    // Land that came into view is painted over a few frames.
+    cancelAnimationFrame(nextFrame.current);
+    if (!done) nextFrame.current = requestAnimationFrame(() => drawRef.current());
     const mini = miniRef.current;
     if (mini) {
       const size = MINI * dpr;
@@ -130,11 +152,29 @@ export function WorldMap({
     [game.movements.length],
   );
 
+  // New marks: a ring spreads from each for a moment, also while the clock stands still.
+  useEffect(() => {
+    if (!mark || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    markSince.current = performance.now();
+    let frame = 0;
+    const step = () => {
+      drawRef.current();
+      if (performance.now() - markSince.current < MARK_MS) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [mark]);
+
+  /** The tile under the pointer; anywhere on a village's picture counts as the village. */
   const tileFromEvent = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const k = pxPerUnit * TILE;
-    const x = Math.floor(shown.cx + (e.clientX - rect.left - rect.width / 2) / k);
-    const y = Math.floor(shown.cy + (e.clientY - rect.top - rect.height / 2) / k);
+    const fx = shown.cx + (e.clientX - rect.left - rect.width / 2) / k;
+    const fy = shown.cy + (e.clientY - rect.top - rect.height / 2) / k;
+    const v = villageUnder(game, fx, fy, k);
+    if (v) return { x: v.x, y: v.y };
+    const x = Math.floor(fx);
+    const y = Math.floor(fy);
     return x >= 0 && y >= 0 && x < w.width && y < w.height ? { x, y } : null;
   };
 
@@ -147,7 +187,7 @@ export function WorldMap({
       const rect = canvas.getBoundingClientRect();
       setView((v0) => {
         const v = clampView(v0);
-        const zoom = Math.min(MAX_ZOOM, Math.max(1, v.zoom * Math.exp(-e.deltaY * 0.0015)));
+        const zoom = Math.min(w.width / CLOSEST_TILES, Math.max(1, v.zoom * Math.exp(-e.deltaY * 0.0015)));
         const k0 = (Math.min(box.w, box.h) / MAP_PX(w)) * v.zoom * TILE;
         const k1 = (Math.min(box.w, box.h) / MAP_PX(w)) * zoom * TILE;
         const dx = e.clientX - rect.left - rect.width / 2;
@@ -177,7 +217,7 @@ export function WorldMap({
   const [focusKey, setFocusKey] = useState(focus?.key);
   if (focus && focus.key !== focusKey) {
     setFocusKey(focus.key);
-    setView((v) => clampView({ zoom: Math.max(v.zoom, 2.5), cx: focus.x + 0.5, cy: focus.y + 0.5 }));
+    setView((v) => clampView({ zoom: focus.span ? Math.min(w.width / OPEN_TILES, w.width / focus.span) : Math.max(v.zoom, w.width / FOCUS_TILES), cx: focus.x + 0.5, cy: focus.y + 0.5 }));
   }
 
   const hoverVillage = hover && isExplored(w, hover.x, hover.y) ? villageAt(game, hover.x, hover.y) : undefined;
@@ -193,6 +233,9 @@ export function WorldMap({
                 {' '}
                 · {hoverVillage.name}
                 {hoverVillage.owner !== 'barbarian' && hoverVillage.owner !== 'player' && ` (${ownerName(game, hoverVillage.owner)})`}
+                {', '}
+                {villageKind(hoverVillage)}
+                {!hoverVillage.oasis && !hoverVillage.relic && `, ${population(hoverVillage)} people`}
                 {hoverVillage.oasis && ` (+${hoverVillage.oasis.bonus * 100}% ${RESOURCE_INFO[hoverVillage.oasis.kind].name.toLowerCase()})`}
                 {hoverVillage.relic && (
                   <>
@@ -262,6 +305,15 @@ export function WorldMap({
           <button onClick={() => zoomBy(1 / 1.5)} title="Zoom out (mouse wheel)" aria-label="Zoom out">
             −
           </button>
+          <button
+            className={colors === 'sides' ? 'active' : ''}
+            aria-pressed={colors === 'sides'}
+            onClick={() => setColors(colors === 'sides' ? 'clans' : 'sides')}
+            title={colors === 'sides' ? 'Colours show alliances. Click for clans' : 'Colours show clans. Click for alliances'}
+            aria-label="Colour the map by alliance"
+          >
+            <Icon name="banner" />
+          </button>
           {home && (
             <button onClick={() => centreOn(home.x, home.y)} title={homeLabel} aria-label={homeLabel}>
               <Icon name="village" />
@@ -275,18 +327,18 @@ export function WorldMap({
       <div className="legend">
         {showYou && (
           <span>
-            <i style={{ background: '#e0893a', borderRadius: '50%' }} /> You
+            <i style={{ background: PLAYER_COLOR, borderRadius: '50%' }} /> You
           </span>
         )}
-        <span title="Each clan has its own colour: hover a village to see whose it is">
-          {game.tribeOrder.slice(0, 5).map((id) => (
-            <i key={id} style={{ background: game.tribes[id].color, borderRadius: '50%', marginRight: 1 }} />
+        <span className="legend-sizes" title="Villages grow with their people. Roofs, ring and flag carry the clan's colour.">
+          {VILLAGE_LEVELS.map((l, i) => (
+            <SpritePicture key={l.name} kind="clan" level={i + 1} color={showYou ? PLAYER_COLOR : '#4f7fc4'} width={`${1.5 + i * 0.16}rem`} title={`${i + 1} · ${l.name}: ${i ? `from ${l.people} people` : `under ${VILLAGE_LEVELS[1].people} people`}`} />
           ))}{' '}
-          Clans
+          Hamlet to city
         </span>
-        <span title="Barbarian villages: lighter is weaker">
+        <span className="legend-sizes" title="Barbarian camps: the bigger, the stronger">
           {[1, 2, 3, 4].map((t) => (
-            <i key={t} style={{ background: TIER_COLOR[t] }} />
+            <SpritePicture key={t} kind="camp" level={t} color={TIER_COLOR[t]} width={`${1.4 + t * 0.12}rem`} title={TIER_NAME[t]} />
           ))}{' '}
           Barbarians
         </span>

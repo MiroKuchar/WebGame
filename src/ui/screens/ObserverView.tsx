@@ -1,12 +1,12 @@
 import { useEffect, useMemo } from 'react';
-import { clockOf, dayOf, whenText } from '../../engine/calendar';
+import { whenText } from '../../engine/calendar';
 import { CULTURES } from '../../data/cultures';
 import { RELICS } from '../../data/relics';
 import { PERSONALITIES } from '../../data/tribes';
 import { UNIT_IDS } from '../../data/units';
 import { totalUnits } from '../../engine/army';
-import { ownerName, rankings, standing, villagesOf } from '../../engine/diplomacy';
-import type { NewsItem } from '../../engine/news';
+import { ownerName, rankings, standing } from '../../engine/diplomacy';
+import { villagesOf } from '../../engine/lookup';
 import { relicsOf } from '../../engine/realm';
 import type { GameState, Owner, TribeId } from '../../engine/types';
 import { villageAt } from '../../engine/world';
@@ -19,9 +19,13 @@ import { ClanLink, VillageLink } from '../dossier/Links';
 import { enterVillage, openVillage } from '../dossier/store';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
+import { villageKind } from '../map/villageKind';
+import { VillagePicture } from '../map/VillagePicture';
 import { WorldMap } from '../map/WorldMap';
+import { population } from '../../engine/village';
 import { Charts } from '../observer/Charts';
 import { Ledger } from '../observer/Ledger';
+import { NewsFeed } from '../observer/News';
 import { OVERLAY_INFO, overlayHalo, overlayValues } from '../observer/overlay';
 import { OBSERVER_TABS, OVERLAYS, syncObserver, useObserver, type ObserverTab } from '../observer/store';
 import { Villages } from '../observer/Villages';
@@ -108,6 +112,8 @@ function MapPage({ game }: { game: GameState }) {
   const followed = useObserver((s) => s.followed);
   const selection = useObserver((s) => s.selection);
   const focus = useObserver((s) => s.focus);
+  const pointed = useObserver((s) => s.pointed);
+  const storyMark = useObserver((s) => s.storyMark);
   const overlay = useObserver((s) => s.overlay);
   const setOverlay = useObserver((s) => s.setOverlay);
   const follow = useObserver((s) => s.follow);
@@ -150,6 +156,7 @@ function MapPage({ game }: { game: GameState }) {
           selection={selection}
           focus={focus}
           halo={halo}
+          mark={pointed ?? storyMark}
           onSelect={(tile) => {
             select(tile);
             const v = tile ? villageAt(game, tile.x, tile.y) : undefined;
@@ -196,7 +203,8 @@ function Selected({ game }: { game: GameState }) {
         </span>
       </div>
       <p className="small">
-        <ClanLink owner={v.owner} /> · ({v.x}, {v.y}) · <Icon name="defense" /> {fmt(totalUnits(v.troops))} at home
+        <VillagePicture game={game} v={v} width="2.4rem" /> {villageKind(v)}
+        {!v.oasis && !v.relic && `, ${fmt(population(v))} people`} · <ClanLink owner={v.owner} /> · ({v.x}, {v.y}) · <Icon name="defense" /> {fmt(totalUnits(v.troops))} at home
       </p>
     </section>
   );
@@ -308,65 +316,6 @@ function ClanCard({ game, id, onClose }: { game: GameState; id: TribeId; onClose
           </span>
         ))}
       </p>
-    </section>
-  );
-}
-
-const NEWS_ICON: Record<NewsItem['kind'], string> = {
-  phase: 'banner',
-  capture: 'noble',
-  march: 'assault',
-  pact: 'tribes',
-  pactEnd: 'tribes',
-  fallen: 'rot',
-  race: 'relic',
-  victory: 'trophy',
-};
-
-/** The news of the land, newest first. */
-function NewsFeed({ game }: { game: GameState }) {
-  const news = useObserver((s) => s.news);
-  const followed = useObserver((s) => s.followed);
-  const onlyFollowed = useObserver((s) => s.onlyFollowed);
-  const setOnlyFollowed = useObserver((s) => s.setOnlyFollowed);
-  const show = useObserver((s) => s.show);
-  const canFilter = !!followed && game.tribes[followed]?.fallen === undefined;
-  const list = useMemo(() => [...(onlyFollowed && canFilter ? news.filter((n) => n.owners.includes(followed!)) : news)].reverse(), [news, onlyFollowed, canFilter, followed]);
-  const [ref, rows] = useFit<HTMLUListElement>(38, 3);
-  const paged = usePaged(list, rows);
-  return (
-    <section className="panel news">
-      <div className="panel-title">
-        <h2>News of the land</h2>
-        {canFilter && (
-          <div className="seg">
-            <button className={onlyFollowed ? '' : 'active'} onClick={() => setOnlyFollowed(false)}>
-              All
-            </button>
-            <button className={onlyFollowed ? 'active' : ''} onClick={() => setOnlyFollowed(true)}>
-              Followed
-            </button>
-          </div>
-        )}
-      </div>
-      <ul ref={ref} className="news-list">
-        {paged.items.length === 0 && <li className="muted small">Nothing yet.</li>}
-        {paged.items.map((n, i) => {
-          const v = n.villageId ? game.villages[n.villageId] : undefined;
-          return (
-            <li key={`${n.at}-${i}-${n.text}`} className={`${n.kind}${v ? ' clickable' : ''}`} onClick={v ? () => show(v.x, v.y) : undefined} title={v ? 'Show on the map' : undefined}>
-              <span className="news-when muted" title={whenText(n.at)}>
-                <b>day {dayOf(n.at)}</b> {clockOf(n.at)}
-              </span>
-              <Icon name={NEWS_ICON[n.kind]} />
-              <span className="news-text">
-                {n.owners[0] && isClan(n.owners[0]) && game.tribes[n.owners[0]] && <i className="swatch-dot" style={{ background: game.tribes[n.owners[0]].color }} />} {n.text}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      <Pager {...paged} />
     </section>
   );
 }

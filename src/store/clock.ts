@@ -24,8 +24,10 @@ export const MAX_AWAY_HOURS = 10 * HOURS_PER_DAY;
 const SYNC_MS = 500;
 /** A gap this long between frames (real ms) means the tab was hidden: play it out as time away. */
 const HIDDEN_GAP_MS = 4000;
-/** Each step of a catch-up covers at most this many game hours, so the progress bar moves. */
-const CATCH_UP_STEP = 1;
+/** A catch-up goes in steps of about this long (real ms): the progress bar moves, and little time goes into redrawing. */
+const CATCH_UP_STEP_MS = 120;
+/** Game hours a step may cover at most. */
+const CATCH_UP_MAX_HOURS = 24;
 const PAUSE_ON_ATTACK_KEY = 'emberwild.pauseOnAttack';
 
 export interface Away {
@@ -191,10 +193,14 @@ export const useClock = create<Clock>((set, get) => {
       const from = game.time;
       const to = from + hours;
       set({ catchUp: { from, to, at: from } });
+      let step = 1;
       while (true) {
         const g = useGame.getState().game;
         if (!g || g.gameId !== game.gameId || timeStands(g) || g.time >= to - 1e-9) break;
-        sync(Math.min(to, g.time + CATCH_UP_STEP), true);
+        const began = performance.now();
+        sync(Math.min(to, g.time + step), true);
+        // Never more than twice the last step: the first ones are short, and hours get busier.
+        step = Math.max(1, Math.min(CATCH_UP_MAX_HOURS, step * 2, (step * CATCH_UP_STEP_MS) / Math.max(1, performance.now() - began)));
         set({ catchUp: { from, to, at: useGame.getState().game?.time ?? to } });
         await new Promise((r) => setTimeout(r, 0));
       }

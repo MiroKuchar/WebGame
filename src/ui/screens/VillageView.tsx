@@ -5,7 +5,8 @@ import { TRAINING_BUILDINGS, UNIT_IDS, UNITS, type TrainingBuilding, type UnitId
 import { DOCTRINE_IDS, DOCTRINES } from '../../data/tactics';
 import { checkTrain, totalExpansionSlots, totalUnits, trainingHoursLeft, unitsUpkeep, usedExpansionSlots } from '../../engine/army';
 import { checkExchange, checkSendResources, exchangeLeft, exchangeReturn, merchantsAvailable, merchantsNeeded } from '../../engine/market';
-import { oasesHeldBy, oasisSlots } from '../../engine/oasis';
+import { oasisSlots } from '../../engine/oasis';
+import { oasesHeldBy } from '../../engine/lookup';
 import { unitCost } from '../../engine/realm';
 import { guardBonus, warlordAt } from '../../engine/warlord';
 import { describeStrength } from '../../engine/barbarians';

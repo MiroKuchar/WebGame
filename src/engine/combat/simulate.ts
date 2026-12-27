@@ -1,6 +1,6 @@
 import { wallBonus } from '../../data/buildings';
 import { RESOURCE_KEYS, zeroResources, type Resources } from '../../data/resources';
-import { attackKind, emptyUnits, UNIT_IDS, UNITS, type AttackKind, type UnitClass, type UnitCounts, type UnitId } from '../../data/units';
+import { attackKind, emptyUnits, UNIT_IDS, UNITS, type AttackKind, type UnitCounts, type UnitId } from '../../data/units';
 import { carryCapacity, totalUnits } from '../army';
 import type { Rng } from '../rng';
 import type { BattleMission, BattleResult, BattleRound } from '../types';
@@ -51,17 +51,23 @@ export interface BattleOutcome {
   defenderLosses: UnitCounts;
 }
 
-const fighting = (u: UnitCounts) => UNIT_IDS.some((id) => u[id] > 0);
+const fighting = (u: UnitCounts) => totalUnits(u) > 0;
+
+const times = <K extends string>(a: Record<K, number>, b: Record<K, number>): Record<K, number> => {
+  const out = { ...a };
+  for (const k in out) out[k] *= b[k];
+  return out;
+};
 
 const combine = (a: Mods, b: Mods): Mods => ({
   att: a.att * b.att,
   def: a.def * b.def,
   attMounted: a.attMounted * b.attMounted,
   attLoss: a.attLoss * b.attLoss,
-  attClass: Object.fromEntries(Object.keys(a.attClass).map((k) => [k, a.attClass[k as UnitClass] * b.attClass[k as UnitClass]])) as Mods['attClass'],
-  defClass: Object.fromEntries(Object.keys(a.defClass).map((k) => [k, a.defClass[k as UnitClass] * b.defClass[k as UnitClass]])) as Mods['defClass'],
-  attUnit: Object.fromEntries(UNIT_IDS.map((k) => [k, a.attUnit[k] * b.attUnit[k]])) as Mods['attUnit'],
-  defUnit: Object.fromEntries(UNIT_IDS.map((k) => [k, a.defUnit[k] * b.defUnit[k]])) as Mods['defUnit'],
+  attClass: times(a.attClass, b.attClass),
+  defClass: times(a.defClass, b.defClass),
+  attUnit: times(a.attUnit, b.attUnit),
+  defUnit: times(a.defUnit, b.defUnit),
 });
 
 type Parts = Record<AttackKind, number>;
@@ -71,6 +77,7 @@ const sumParts = (p: Parts) => p.inf + p.cav + p.arch;
 export function attackParts(u: UnitCounts, mods: Mods): Parts {
   const out: Parts = { inf: 0, cav: 0, arch: 0 };
   for (const id of UNIT_IDS) {
+    if (!u[id]) continue;
     const def = UNITS[id];
     out[attackKind(def.class)] += u[id] * def.attack * mods.attClass[def.class] * mods.attUnit[id] * (def.mounted ? mods.attMounted : 1);
   }
@@ -87,6 +94,7 @@ function unitDefense(defender: UnitCounts, attacker: UnitCounts, mods: Mods): nu
   const w = total > 0 ? { inf: p.inf / total, cav: p.cav / total, arch: p.arch / total } : { inf: 1, cav: 0, arch: 0 };
   let d = 0;
   for (const id of UNIT_IDS) {
+    if (!defender[id]) continue;
     const def = UNITS[id];
     d += defender[id] * (def.defInf * w.inf + def.defCav * w.cav + def.defArch * w.arch) * mods.defClass[def.class] * mods.defUnit[id];
   }
@@ -147,11 +155,26 @@ function atLeast(losses: UnitCounts, army: UnitCounts, share: number): UnitCount
  * the defender loses 2·w·s and the attacker 2·w·(1−s), where w is the round intensity.
  * The battle ends when a side breaks, the attacker reaches its retreat point, or time runs out.
  */
-export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
+export const simulateBattle = (input: BattleInput, rng: Rng): BattleOutcome => fight(prepareBattle(input), rng);
+
+/** Everything about a battle that chance does not touch, so a forecast of many battles works it out once. */
+export interface PreparedBattle {
+  input: BattleInput;
+  effects: BattleEffects;
+  defenders: UnitCounts;
+  defenderCount: number;
+  defenderCavShare: number;
+  wallKnocked: number;
+  /** Defense multiplier of what is left of the wall. */
+  wall: number;
+  openingAttLoss: number;
+  /** Full strength in the opening and in the clashes. */
+  fullAttack: [number, number];
+  fullDefense: [number, number];
+}
+
+export function prepareBattle(input: BattleInput): PreparedBattle {
   const effects = input.effects ?? neutralEffects();
-  const rules = RULES[input.mission];
-  const retreatAt = input.retreatAt ?? 1;
-  const luck = (rng.next() * 2 - 1) * MAX_LUCK;
   const defenders = effects.defendersFight ? input.defender : emptyUnits();
   // Rams batter the wall before the lines meet; what is left counts (times plan and culture).
   const wallKnocked = ramDamage(input.attacker.ram, input.wallLevel, effects.ramFactor);
@@ -159,17 +182,50 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
   const openingMods = combine(effects.all, effects.opening);
   // The troop mixes never change inside a battle (losses are tracked as shares), so each side's full
   // strength is worked out once for the opening and once for the clashes, not again every round.
-  const fullAttack = [sumParts(attackParts(input.attacker, openingMods)), sumParts(attackParts(input.attacker, effects.all))];
-  const fullDefense = [unitDefense(defenders, input.attacker, openingMods), unitDefense(defenders, input.attacker, effects.all)];
+  const defenderCount = totalUnits(defenders);
+  return {
+    input,
+    effects,
+    defenders,
+    defenderCount,
+    defenderCavShare: defenderCount > 0 ? mountedCount(defenders) / defenderCount : 0,
+    wallKnocked,
+    wall,
+    openingAttLoss: openingMods.attLoss,
+    fullAttack: [sumParts(attackParts(input.attacker, openingMods)), sumParts(attackParts(input.attacker, effects.all))],
+    fullDefense: [unitDefense(defenders, input.attacker, openingMods), unitDefense(defenders, input.attacker, effects.all)],
+  };
+}
+
+/** How a battle ran, in shares of each side; whole troops come later. */
+interface Clash {
+  result: BattleResult;
+  attackerWon: boolean;
+  /** Share of each side still standing. */
+  a: number;
+  d: number;
+  /** The least share of itself the winner loses. */
+  attackerFloor: number;
+  defenderFloor: number;
+  firstA: number;
+  firstD: number;
+  luck: number;
+}
+
+/** The battle itself. Rounds are written down only when somebody will read them. */
+function clash(b: PreparedBattle, rng: Rng, rounds: BattleRound[] | null): Clash {
+  const { input, effects, defenderCavShare, wall, fullAttack, fullDefense } = b;
+  const rules = RULES[input.mission];
+  const retreatAt = input.retreatAt ?? 1;
+  const luck = (rng.next() * 2 - 1) * MAX_LUCK;
 
   let a = 1; // share of the attacker still fighting
   let d = 1; // share of the defender still fighting
-  const rounds: BattleRound[] = [];
   let result: BattleResult | null = null;
   let firstA = 0;
   let firstD = 0;
 
-  if (!fighting(defenders)) {
+  if (b.defenderCount <= 0) {
     result = 'undefended';
   } else if (!fighting(input.attacker) || fullAttack[1] === 0) {
     result = 'attackerRouted';
@@ -177,7 +233,6 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
   }
 
   for (let r = 0; result === null && r < rules.maxRounds; r++) {
-    const mods = r === 0 ? openingMods : effects.all;
     const noise = 1 + (rng.next() * 2 - 1) * ROUND_NOISE;
     const phase = r === 0 ? 0 : 1;
     const A = a * fullAttack[phase] * (1 + luck) * noise;
@@ -186,10 +241,11 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
       firstA = A;
       firstD = D;
     }
-    const s = Math.pow(A, LOSS_EXPONENT) / (Math.pow(A, LOSS_EXPONENT) + Math.pow(D, LOSS_EXPONENT));
-    a *= 1 - Math.min(1, 2 * rules.intensity * (1 - s) * mods.attLoss);
+    const attackWeight = Math.pow(A, LOSS_EXPONENT);
+    const s = attackWeight / (attackWeight + Math.pow(D, LOSS_EXPONENT));
+    a *= 1 - Math.min(1, 2 * rules.intensity * (1 - s) * (r === 0 ? b.openingAttLoss : effects.all.attLoss));
     d *= 1 - Math.min(1, 2 * rules.intensity * s);
-    rounds.push({ phase: r === 0 ? 'opening' : 'clash', attackPower: Math.round(A), defensePower: Math.round(D), attackerAlive: a, defenderAlive: d });
+    rounds?.push({ phase: r === 0 ? 'opening' : 'clash', attackPower: Math.round(A), defensePower: Math.round(D), attackerAlive: a, defenderAlive: d });
 
     if (d <= rules.defenderBreaksAt) result = input.mission === 'assault' ? 'defendersWiped' : 'defendersRouted';
     else if (a <= ATTACKER_BREAKS_AT) result = 'attackerRouted';
@@ -203,7 +259,6 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
   }
 
   // Aftermath and pursuit.
-  const defenderCavShare = totalUnits(defenders) > 0 ? mountedCount(defenders) / totalUnits(defenders) : 0;
   switch (result) {
     case 'defendersWiped':
       d = 0;
@@ -234,6 +289,13 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
       else defenderFloor = share;
     }
   }
+  return { result, attackerWon, a, d, attackerFloor, defenderFloor, firstA, firstD, luck };
+}
+
+export function fight(b: PreparedBattle, rng: Rng): BattleOutcome {
+  const { input, defenders, wallKnocked, wall, fullAttack } = b;
+  const rounds: BattleRound[] = [];
+  const { result, attackerWon, a, d, attackerFloor, defenderFloor, firstA, firstD, luck } = clash(b, rng, rounds);
   return {
     attackerWon,
     wallKnocked,
@@ -245,6 +307,28 @@ export function simulateBattle(input: BattleInput, rng: Rng): BattleOutcome {
     attackerLosses: atLeast(lossesFor(input.attacker, 1 - a, attackerWon ? null : rng), input.attacker, attackerFloor),
     defenderLosses: atLeast(lossesFor(defenders, 1 - d, attackerWon || result === 'stalemate' ? rng : null), defenders, defenderFloor),
   };
+}
+
+/** What a clan's captains expect of a battle: the chance to win and the middle share each side loses. */
+export interface Reckoning {
+  winChance: number;
+  loss: number;
+  killed: number;
+}
+
+/** Fights a prepared battle a number of times, in shares only: much faster than counting every soldier. */
+export function reckon(b: PreparedBattle, samples: number, rng: Rng): Reckoning {
+  let wins = 0;
+  const loss: number[] = [];
+  const killed: number[] = [];
+  for (let i = 0; i < samples; i++) {
+    const c = clash(b, rng, null);
+    if (c.attackerWon) wins++;
+    loss.push(Math.max(1 - c.a, c.attackerFloor));
+    killed.push(b.defenderCount > 0 ? Math.max(1 - c.d, c.defenderFloor) : 1);
+  }
+  const middle = (xs: number[]) => xs.sort((x, y) => x - y)[Math.floor(xs.length / 2)];
+  return { winChance: wins / samples, loss: middle(loss), killed: middle(killed) };
 }
 
 /** Takes as much as the survivors can carry, spread evenly over the four resources. */

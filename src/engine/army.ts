@@ -11,9 +11,11 @@ import {
   type UnitCounts,
   type UnitId,
 } from '../data/units';
+import { marchesFrom, villagesOf } from './lookup';
 import type { GameEvent, GameState, Owner, Village } from './types';
 import { trainingSpeed, unitCost } from './realm';
 import { factorOf } from '../data/speed';
+import { store } from './village';
 
 export const MAX_TRAIN_QUEUE = 5;
 
@@ -31,23 +33,48 @@ export const subUnits = (a: UnitCounts, b: UnitCounts): UnitCounts => {
   return out;
 };
 
-export const totalUnits = (u: UnitCounts): number => UNIT_IDS.reduce((s, id) => s + u[id], 0);
+// These run many thousands of times an hour, so they are plain loops that make no garbage.
+const totalOf = (weight: (id: UnitId) => number) => {
+  const weights = UNIT_IDS.map(weight);
+  return (u: UnitCounts): number => {
+    let s = 0;
+    for (let i = 0; i < UNIT_IDS.length; i++) {
+      const n = u[UNIT_IDS[i]];
+      if (n) s += n * weights[i];
+    }
+    return s;
+  };
+};
+
+export const totalUnits = totalOf(() => 1);
 
 export const hasUnits = (have: UnitCounts, need: UnitCounts): boolean => UNIT_IDS.every((id) => have[id] >= need[id]);
 
-export const unitsUpkeep = (u: UnitCounts): number => UNIT_IDS.reduce((s, id) => s + u[id] * UNITS[id].upkeep, 0);
+export const unitsUpkeep = totalOf((id) => UNITS[id].upkeep);
 
-export const carryCapacity = (u: UnitCounts): number => UNIT_IDS.reduce((s, id) => s + u[id] * UNITS[id].carry, 0);
+export const carryCapacity = totalOf((id) => UNITS[id].carry);
 
-export const attackStrength = (u: UnitCounts): number => UNIT_IDS.reduce((s, id) => s + u[id] * UNITS[id].attack, 0);
+export const attackStrength = totalOf((id) => UNITS[id].attack);
 
 /** Tiles per game hour of the slowest unit in the group (mounted units get the culture's bonus). Infinity for an empty group. */
-export const armySpeed = (u: UnitCounts, mountedBonus = 0): number =>
-  UNIT_IDS.filter((id) => u[id] > 0).reduce((s, id) => Math.min(s, UNITS[id].speed + (UNITS[id].mounted ? mountedBonus : 0)), Infinity);
+export const armySpeed = (u: UnitCounts, mountedBonus = 0): number => {
+  let slowest = Infinity;
+  for (const id of UNIT_IDS) if (u[id] > 0) slowest = Math.min(slowest, UNITS[id].speed + (UNITS[id].mounted ? mountedBonus : 0));
+  return slowest;
+};
 
 /** All troops a village owns: at home and on the march. */
 export function ownedTroops(state: GameState, v: Village): UnitCounts {
-  return state.movements.filter((m) => m.homeId === v.id).reduce((acc, m) => addUnits(acc, m.troops), v.troops);
+  const out = { ...v.troops };
+  for (const m of marchesFrom(state, v.id)) for (const id of UNIT_IDS) out[id] += m.troops[id];
+  return out;
+}
+
+/** Grain all of a village's troops eat per game hour, at home and on the march. */
+export function troopUpkeep(state: GameState, v: Village): number {
+  let s = unitsUpkeep(v.troops);
+  for (const m of marchesFrom(state, v.id)) s += unitsUpkeep(m.troops);
+  return s;
 }
 
 // ---------- training ----------
@@ -56,20 +83,18 @@ export type TrainCheck = { cost: Resources; maxAffordable: number } & ({ ok: tru
 
 // ---------- expansion slots ----------
 
-const ownVillages = (state: GameState, owner: Owner) => state.villageOrder.map((id) => state.villages[id]).filter((v) => v.owner === owner);
-
 /** Villages a tribe may hold beyond its first, from all its Academies. */
 export const totalExpansionSlots = (state: GameState, owner: Owner = 'player'): number =>
-  ownVillages(state, owner).reduce((s, v) => s + expansionSlots(v.buildings.lodge), 0);
+  villagesOf(state, owner).reduce((s, v) => s + expansionSlots(v.buildings.lodge), 0);
 
 /** Slots taken: extra villages already held, plus every Noble alive or in training. */
 export function usedExpansionSlots(state: GameState, owner: Owner = 'player'): number {
-  const mine = ownVillages(state, owner);
+  const mine = villagesOf(state, owner);
   let envoys = 0;
   for (const v of mine) {
     envoys += v.troops.noble + v.training.lodge.reduce((s, t) => s + (t.unitId === 'noble' ? t.remaining : 0), 0);
   }
-  for (const m of state.movements) if (state.villages[m.homeId]?.owner === owner) envoys += m.troops.noble;
+  for (const v of mine) for (const m of marchesFrom(state, v.id)) envoys += m.troops.noble;
   return Math.max(0, mine.length - 1) + envoys;
 }
 
@@ -107,11 +132,10 @@ export function enqueueTraining(state: GameState, v: Village, unitId: UnitId, co
 }
 
 /** Cancels a training batch, refunding the units not yet trained (capped by storage). */
-export function cancelTraining(state: GameState, v: Village, building: TrainingBuilding, index: number, caps: Resources): void {
+export function cancelTraining(state: GameState, v: Village, building: TrainingBuilding, index: number): void {
   const item = v.training[building][index];
   if (!item) throw new Error('No such training batch');
-  const refund = mapResources(unitCost(state, v.owner, item.unitId), (c) => c * item.remaining);
-  v.resources = mapResources(v.resources, (have, k) => Math.min(caps[k], have + refund[k]));
+  store(v, mapResources(unitCost(state, v.owner, item.unitId), (c) => c * item.remaining));
   v.training[building].splice(index, 1);
   if (index === 0) v.trainProgress[building] = 0;
 }

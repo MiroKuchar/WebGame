@@ -1,7 +1,7 @@
 import { nextHour } from './testing';
 import { describe, expect, it } from 'vitest';
 import { STAT_EVERY, MAX_HISTORY } from './chronicle';
-import { villagesOf } from './diplomacy';
+import { villagesOf } from './lookup';
 import { applyAction } from './actions';
 import { newGame } from './newGame';
 import { MAX_REPORTS, OBSERVER_MAX_MINOR } from './time';

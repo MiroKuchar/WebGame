@@ -9,7 +9,8 @@ import { TRAITS } from '../../data/traits';
 import { attitudeLabel, PERSONALITIES } from '../../data/tribes';
 import { UNIT_IDS, UNITS } from '../../data/units';
 import { totalUnits } from '../../engine/army';
-import { attitude, findPact, standing, villagesOf } from '../../engine/diplomacy';
+import { attitude, findPact, standing } from '../../engine/diplomacy';
+import { villagesOf } from '../../engine/lookup';
 import { relicsOf } from '../../engine/realm';
 import type { BattleReport, GameState, Movement, Owner, Report, TribeId } from '../../engine/types';
 import { knownVillage, type Known, type VillageFacts } from '../../engine/villageFacts';
@@ -21,7 +22,9 @@ import { Help } from '../components/Help';
 import { Pager } from '../components/Pager';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
-import { OASIS_NAME, TERRAIN_NAME, TIER_NAME } from '../map/mapDraw';
+import { TERRAIN_NAME } from '../map/mapDraw';
+import { villageKind } from '../map/villageKind';
+import { VillagePicture } from '../map/VillagePicture';
 import { ClanLink, VillageLink } from './Links';
 import { enterVillage, openReportAnywhere, showOnMap, useDossier } from './store';
 
@@ -89,19 +92,18 @@ function VillageDossier({ id }: { id: string }) {
   const facts = knownVillage(game, id, game.observer ? 'all' : 'player');
   if (!facts) return <p className="muted">This village is gone.</p>;
   const v = facts.village;
-  const kind = v.relic ? 'Relic shrine' : v.oasis ? OASIS_NAME[v.oasis.tier] : v.barbarian ? TIER_NAME[v.barbarian.tier] : v.owner === 'player' ? 'Your village' : 'Village';
   const setActive = useGame.getState().setActiveVillage;
   const setView = useGame.getState().setView;
   return (
     <div className="dossier-body">
       <header className="dossier-head">
         <div className="dossier-medal">
-          <Icon name={v.relic ? RELICS[v.relic].icon : v.oasis ? 'wolf' : 'village'} size="1.8rem" />
+          {v.relic || v.oasis ? <Icon name={v.relic ? RELICS[v.relic].icon : 'wolf'} size="1.8rem" /> : <VillagePicture game={game} v={v} width="3rem" />}
         </div>
         <div className="dossier-title">
           <h2>{v.name}</h2>
           <p className="small">
-            {kind} of <ClanLink owner={v.owner} /> · ({v.x}, {v.y}) · {TERRAIN_NAME[facts.terrain]} · <Icon name="population" /> {fmt(facts.population)} people
+            {villageKind(v)} of <ClanLink owner={v.owner} /> · ({v.x}, {v.y}) · {TERRAIN_NAME[facts.terrain]} · <Icon name="population" /> {fmt(facts.population)} people
           </p>
         </div>
         <div className="dossier-actions">
@@ -576,6 +578,9 @@ function ClanOverview({ game, id, villages, people, might }: { game: GameState; 
           </p>
         )}
         <p className="small">
+          Alliance: {t.alliance ? <ClanLink owner={t.alliance} /> : 'none'}
+        </p>
+        <p className="small">
           Pacts:{' '}
           {pacts.length
             ? pacts.map((p, i) => (
@@ -642,7 +647,7 @@ function ClanOverview({ game, id, villages, people, might }: { game: GameState; 
 }
 
 function ClanVillages({ game, id }: { game: GameState; id: TribeId }) {
-  const vs = villagesOf(game, id);
+  const vs = [...villagesOf(game, id)];
   const [ref, rows] = useFit<HTMLDivElement>(30, 4);
   const paged = usePaged(vs, rows - 1);
   return (

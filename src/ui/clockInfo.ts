@@ -34,14 +34,20 @@ export function awaySummary(game: GameState, from: number, to: number): AwayLine
   const pick = (kinds: GameEvent['kind'][]) => events.filter((e) => kinds.includes(e.kind)).map((e) => e.text);
   const battles = game.reports.filter((r) => r.kind === 'battle' && inRange(r.at) && (r.attackerOwner === 'player' || r.defenderOwner === 'player'));
   const won = battles.filter((r) => r.kind === 'battle' && (r.attackerOwner === 'player') === r.attackerWon).length;
+  // Only the player's own captures name a village; the rest is word of what other clans did.
+  const conquests = events.filter((e) => e.kind === 'conquest');
+  const warnings = pick(['warning']);
+  const isLoss = (text: string) => text.includes('has fallen to');
   const lines: AwayLine[] = [
     { icon: 'hourglass', label: 'Builds finished', count: 0, items: pick(['construction']) },
     { icon: 'axe', label: 'Troops trained', count: 0, items: pick(['training']) },
     { icon: 'research', label: 'Research done', count: 0, items: pick(['research']) },
     { icon: 'assault', label: battles.length ? `Battles: ${won} won, ${battles.length - won} lost` : 'Battles', count: battles.length, items: pick(['battle']) },
-    { icon: 'banner', label: 'Villages won or lost', count: 0, items: pick(['conquest']) },
-    { icon: 'warning', label: 'Warnings', count: 0, items: pick(['warning']) },
+    { icon: 'banner', label: 'Villages won', count: 0, items: conquests.filter((e) => e.villageId).map((e) => e.text) },
+    { icon: 'warning', label: 'Villages lost', count: 0, items: warnings.filter(isLoss) },
+    { icon: 'warning', label: 'Warnings', count: 0, items: warnings.filter((t) => !isLoss(t)) },
     { icon: 'trophy', label: 'Achievements', count: 0, items: pick(['achievement']) },
+    { icon: 'map', label: 'News of other clans', count: 0, items: conquests.filter((e) => !e.villageId).map((e) => e.text) },
   ];
   return lines.map((l) => ({ ...l, count: l.count || l.items.length })).filter((l) => l.count > 0);
 }

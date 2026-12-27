@@ -1,7 +1,7 @@
 import type { UnitCounts } from './units';
 import { emptyUnits } from './units';
 
-/** Five relics rest in guarded shrines. Hold three of them long enough and the land is yours. */
+/** Five relics rest in guarded shrines. Hold four of them long enough and the land is yours. */
 export const RELIC_IDS = ['crown', 'horn', 'seal', 'loom', 'antlers'] as const;
 export type RelicId = (typeof RELIC_IDS)[number];
 
@@ -24,13 +24,9 @@ export const RELICS: Record<RelicId, RelicDef> = {
 };
 
 /** Relics needed for a relic victory. */
-export const RELICS_TO_WIN = 3;
+export const RELICS_TO_WIN = 4;
 /** Game hours the relics must be held without a break. */
-export const RELIC_HOLD_HOURS = 20;
-/** A tribe whose villages hold this share of all people in the land wins by dominion. */
-export const DOMINION_SHARE = 0.25;
-/** No dominion victory before this many people live in your villages (it would be too early to mean much). */
-export const DOMINION_MIN_POP = 600;
+export const RELIC_HOLD_HOURS = 24;
 
 /** The guardians of a shrine. */
 export const SHRINE_GARRISON: UnitCounts = { ...emptyUnits(), spear: 28, sword: 16, axe: 10, archer: 22, lightCav: 5, scout: 5 };

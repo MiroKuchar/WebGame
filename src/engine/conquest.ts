@@ -1,5 +1,6 @@
 import { emptyUnits } from '../data/units';
 import { forgetVillage } from './aiIntel';
+import { villagesChanged, villagesOf } from './lookup';
 import type { Rng } from './rng';
 import { releaseOasesOf } from './oasis';
 import { warlordFlees } from './warlord';
@@ -37,7 +38,7 @@ export function regenLoyalty(state: GameState): void {
 /** Total population of an owner's realm: the player's whole tribe, or a single barbarian camp. */
 export function realmPopulation(state: GameState, owner: Owner, village: Village): number {
   if (owner === 'barbarian') return population(village);
-  return state.villageOrder.map((id) => state.villages[id]).filter((v) => v.owner === owner).reduce((s, v) => s + population(v), 0);
+  return villagesOf(state, owner).reduce((s, v) => s + population(v), 0);
 }
 
 /**
@@ -59,6 +60,7 @@ export function captureVillage(state: GameState, v: Village, newOwner: Owner, ga
   const wasCamp = !!v.barbarian;
   v.owner = newOwner;
   v.barbarian = undefined;
+  villagesChanged(state);
   v.loyalty = LOYALTY_AFTER_CAPTURE;
   v.unrestUntil = undefined;
   v.doctrine = 'hold';
@@ -69,7 +71,7 @@ export function captureVillage(state: GameState, v: Village, newOwner: Owner, ga
   // The player's own villages have no hidden traits; a village in rival hands gets new ones to find.
   v.traits = newOwner === 'player' ? [] : rollTraits(rng, 2, v.troops);
 
-  const refuges = oldOwner === 'barbarian' ? [] : state.villageOrder.map((id) => state.villages[id]).filter((o) => o.owner === oldOwner);
+  const refuges = oldOwner === 'barbarian' ? [] : villagesOf(state, oldOwner);
   state.movements = state.movements.flatMap((m) => {
     if (m.homeId !== v.id) return [m];
     if (refuges.length === 0) return [];

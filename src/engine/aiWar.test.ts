@@ -8,7 +8,7 @@ import { defendVillages, farmCamps, FARM_ODDS, FARM_SHARE, planConquest, planStr
 import { attackStrength, ownedTroops, totalUnits } from './army';
 import { applyAction } from './actions';
 import { defensePower } from './combat/simulate';
-import { villagesOf } from './diplomacy';
+import { villagesOf } from './lookup';
 import { newGame } from './newGame';
 import { nextHour, setTime } from './testing';
 import { advance, OBSERVER_MAX_MINOR, trimWorldReports } from './time';

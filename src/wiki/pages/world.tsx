@@ -1,5 +1,7 @@
 import { CULTURE_IDS, CULTURES, type CultureId } from '../../data/cultures';
-import { DOMINION_MIN_POP, DOMINION_SHARE, RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN, SHRINE_GARRISON, SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_WALL, type RelicId } from '../../data/relics';
+import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../../data/alliances';
+import { WORLD_SIZE_IDS, WORLD_SIZES, clansIn } from '../../data/worldSize';
+import { RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN, SHRINE_GARRISON, SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_WALL, type RelicId } from '../../data/relics';
 import { DIFFICULTIES, DIFFICULTY_IDS, PERSONALITIES, PERSONALITY_IDS, type Difficulty, type Personality } from '../../data/tribes';
 import { describeUnits } from '../../engine/army';
 import {
@@ -249,7 +251,7 @@ function difficultyPage(id: Difficulty): WikiPage {
           <>
             <Facts
               items={[
-                ['Rival tribes', d.rivals],
+                ['Rival clans', WORLD_SIZE_IDS.map((s) => `${clansIn(s, id)} (${WORLD_SIZES[s].name})`).join(', ')],
                 ['Their production', pct(d.production)],
                 ['Peace', `they leave you alone for the first ${d.peaceHours} game hours`],
                 ['Rival capitals', `start with fields at level ${d.startFields}`],
@@ -310,20 +312,24 @@ export const VICTORY_TOPIC: WikiPage = {
   title: 'Victory and defeat',
   icon: 'trophy',
   category: 'world',
-  summary: 'Win by relics or by dominion; lose your last village and the game ends.',
-  keywords: ['win', 'lose', 'victory', 'defeat', 'dominion', 'end'],
+  summary: 'Hold 80% of the settled villages or 4 relics with your side for a day; lose your last village and the game ends.',
+  keywords: ['win', 'lose', 'victory', 'defeat', 'dominion', 'end', '80%', 'alliance', 'conditions', 'rules'],
   sections: [
     {
       heading: 'How a game ends',
       body: () => (
         <Prose>
           <ul>
-            <li><b>Relic victory:</b> hold {RELICS_TO_WIN} <L to="topic:relics">relics</L> for {RELIC_HOLD_HOURS} game hours without a break. A countdown shows in the top bar.</li>
-            <li><b>Dominion:</b> {pct(DOMINION_SHARE)} of all people in the land live in your villages (at least {DOMINION_MIN_POP}).</li>
-            <li><b>Defeat:</b> you lose your last village, or a rival completes a relic victory first.</li>
+            <li><b>Sides:</b> a side is a whole <L to="topic:alliances">alliance</L>, or a clan (or you) standing alone. A side wins together.</li>
+            <li><b>Rule the land:</b> one side holds {pct(DOMINION_SHARE)} of all settled villages for {DOMINION_HOLD_HOURS} game hours in a row.</li>
+            <li><b>Hold the relics:</b> one side holds {RELICS_TO_WIN} of the {RELIC_IDS.length} <L to="topic:relics">relics</L> for {RELIC_HOLD_HOURS} game hours in a row.</li>
+            <li><b>What counts:</b> settled villages are those of the clans and yours, captured shrines included. Barbarian villages, guarded shrines and oases don't count.</li>
+            <li><b>The count</b> starts over when a side falls below the mark, even for an hour, and when the clan holding it enters an alliance. If both are due in the same hour, ruling the land counts.</li>
+            <li><b>Defeat:</b> you lose your last village, or another side wins first.</li>
+            <li><b>Where you stand:</b> Tribes, then Victory, shows every condition and every side's share. Observers find it in the Ledger. A countdown shows in the top bar.</li>
             <li>After a victory you can keep playing. In <L to="topic:saves">Ironman</L>, defeat erases the save.</li>
           </ul>
-          <Tip>Rival tribes gang up on whoever leads the relic race, including you. Hold relics in well-walled villages.</Tip>
+          <Tip>Rival tribes gang up on whoever is about to win, including you. Hold relics in well-walled villages.</Tip>
         </Prose>
       ),
     },
