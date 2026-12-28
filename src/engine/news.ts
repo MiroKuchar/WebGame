@@ -1,8 +1,9 @@
 import { whenText } from './calendar';
-import { membersOf } from './alliance';
+import { membersOf, sideStandings, villagesToRule } from './alliance';
 import { totalUnits } from './army';
 import { ownerName } from './diplomacy';
 import { type AllianceId, type BattleReport, type ClanPhase, type GameState, type Owner, reportClass, type Side, type VillageId } from './types';
+import { sideRelics } from './realm';
 import { population } from './village';
 import { RELICS, RELIC_HOLD_HOURS, RELICS_TO_WIN } from '../data/relics';
 import { levelForPeople, levelName } from '../data/villageLevels';
@@ -288,6 +289,20 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
     });
   }
   return out;
+}
+
+/** How near the strongest sides are to winning, for whoever walks into a world that has been going on. The leader comes last: the newest line. */
+export function raceNews(state: GameState): NewsItem[] {
+  const { total, sides } = sideStandings(state);
+  const line = (side: Side, place: number, villages: number): NewsPart[] => {
+    const relics = sideRelics(state, side).length;
+    const relicText = relics ? ` and ${relics} of the ${RELICS_TO_WIN} relics` : '';
+    return place ? [{ clan: side }, ` hold ${villages} villages${relicText}.`] : [{ clan: side }, ` lead: ${villages} of the ${villagesToRule(total)} villages it takes to rule the land${relicText ? `,${relicText}` : ''}.`];
+  };
+  return sides
+    .slice(0, 3)
+    .map((s, i): NewsItem => ({ id: `race${i}`, at: state.time, kind: 'race', parts: line(s.side, i, s.villages), owners: [...membersOf(state, s.side)] }))
+    .reverse();
 }
 
 /** The places a story is about: villages to ring and roads to draw. Clans stand for all their villages when nothing closer is known. */

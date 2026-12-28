@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+import type { SeasonId } from '../../data/seasons';
 
 /*
  * A small isometric (2:1) drawing kit. Positions are in "iso units": `a` runs down-right, `b` runs
@@ -7,6 +8,16 @@ import type { ReactNode } from 'react';
  */
 
 export type P = [number, number];
+
+/** The season the picture is drawn in: it changes trees, fields and roofs. */
+export const Season = createContext<SeasonId>('summer');
+const SNOW = '#f3f7fa';
+const SNOW_SHADE = '#cfdbe6';
+/** Trodden earth: roads, yards and paths share it, so that they join without a seam. */
+const EARTH = { fill: '#c4a876', edge: '#96794c', rut: '#a3875a' };
+export const earthIn = (season: SeasonId) => (season === 'winter' ? { fill: '#cdbfa6', edge: '#a4957c', rut: '#ab9c82' } : EARTH);
+/** A point between two others. */
+const between = (p: P, q: P, k: number): P => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
 
 /** Screen offset of an iso position. */
 export const iso = (a: number, b: number): P => [a - b, (a + b) / 2];
@@ -104,14 +115,7 @@ export function FaceQuad({
   stroke?: string;
 }) {
   const on = side === 'left' ? onLeft : onRight;
-  return (
-    <polygon
-      points={pts(on(w, d, t0, z0), on(w, d, t1, z0), on(w, d, t1, z1), on(w, d, t0, z1))}
-      fill={fill}
-      stroke={stroke}
-      strokeWidth={stroke ? 0.8 : undefined}
-    />
-  );
+  return <polygon points={pts(on(w, d, t0, z0), on(w, d, t1, z0), on(w, d, t1, z1), on(w, d, t0, z1))} fill={fill} stroke={stroke} strokeWidth={stroke ? 0.8 : undefined} />;
 }
 
 /** A soft shadow cast to the lower right. */
@@ -159,6 +163,7 @@ export function Gable({
   over?: number;
   tiles?: boolean;
 }) {
+  const snowy = useContext(Season) === 'winter';
   const W = w + over * 2;
   const D = d + over * 2;
   const { f, r, b, l } = footprint(W, D);
@@ -183,7 +188,8 @@ export function Gable({
           const a1: P = [p1[0] + (rb[0] - p1[0]) * k, p1[1] + (rb[1] - p1[1]) * k];
           return <line key={k} x1={a0[0]} y1={a0[1]} x2={a1[0]} y2={a1[1]} stroke={m.line ?? stroke} strokeWidth={0.7} opacity={0.55} />;
         })}
-        <line x1={ra[0]} y1={ra[1]} x2={rb[0]} y2={rb[1]} stroke={tone(m.lit, 1.25)} strokeWidth={1.4} />
+        {snowy && <polygon points={pts(ra, rb, between(rb, up(f, hh), 0.5), between(ra, up(l, hh), 0.62))} fill={SNOW} opacity={0.92} />}
+        <line x1={ra[0]} y1={ra[1]} x2={rb[0]} y2={rb[1]} stroke={snowy ? SNOW : tone(m.lit, 1.25)} strokeWidth={snowy ? 2.6 : 1.4} />
       </g>
     );
   }
@@ -202,14 +208,16 @@ export function Gable({
         const a1: P = [p1[0] + (ra[0] - p1[0]) * k, p1[1] + (ra[1] - p1[1]) * k];
         return <line key={k} x1={a0[0]} y1={a0[1]} x2={a1[0]} y2={a1[1]} stroke={m.line ?? stroke} strokeWidth={0.7} opacity={0.5} />;
       })}
+      {snowy && <polygon points={pts(ra, rb, between(rb, up(f, hh), 0.5), between(ra, up(r, hh), 0.62))} fill={SNOW_SHADE} opacity={0.92} />}
       <polygon points={pts(...gable)} fill={wall.lit} stroke={stroke} strokeWidth={0.8} />
-      <line x1={ra[0]} y1={ra[1]} x2={rb[0]} y2={rb[1]} stroke={tone(m.lit, 1.25)} strokeWidth={1.4} />
+      <line x1={ra[0]} y1={ra[1]} x2={rb[0]} y2={rb[1]} stroke={snowy ? SNOW : tone(m.lit, 1.25)} strokeWidth={snowy ? 2.6 : 1.4} />
     </g>
   );
 }
 
 /** A four-sided pointed roof. */
 export function Pyramid({ w, d, h, rise, m, over = 3 }: { w: number; d: number; h: number; rise: number; m: Material; over?: number }) {
+  const snowy = useContext(Season) === 'winter';
   const { f, r, l } = footprint(w + over * 2, d + over * 2);
   const apex: P = [0, -(h + rise)];
   const stroke = 'rgba(40,26,12,0.6)';
@@ -217,6 +225,12 @@ export function Pyramid({ w, d, h, rise, m, over = 3 }: { w: number; d: number; 
     <g strokeLinejoin="round" strokeWidth={0.8} stroke={stroke}>
       <polygon points={pts(up(l, h - 1), up(f, h - 1), apex)} fill={m.lit} />
       <polygon points={pts(up(f, h - 1), up(r, h - 1), apex)} fill={m.shade} />
+      {snowy && (
+        <g stroke="none" opacity={0.92}>
+          <polygon points={pts(apex, between(apex, up(l, h - 1), 0.6), between(apex, up(f, h - 1), 0.5))} fill={SNOW} />
+          <polygon points={pts(apex, between(apex, up(f, h - 1), 0.5), between(apex, up(r, h - 1), 0.6))} fill={SNOW_SHADE} />
+        </g>
+      )}
     </g>
   );
 }
@@ -237,29 +251,27 @@ export function Framing({ w, d, h, side, posts = 3, color }: { w: number; d: num
   );
 }
 
-/** A door on the lit face, at t (0–1 along the face). */
-export const Door = ({ w, d, t, wd = 0.16, hd = 13, fill = '#3b2614' }: { w: number; d: number; t: number; wd?: number; hd?: number; fill?: string }) => (
-  <FaceQuad side="left" w={w} d={d} t0={t - wd / 2} t1={t + wd / 2} z0={0} z1={hd} fill={fill} stroke="rgba(30,18,8,0.7)" />
-);
-
-/** A row of small windows on a face. */
-export function Windows({
+/** A door at t (0–1 along the face), on the lit face unless said otherwise. */
+export const Door = ({
   w,
   d,
-  side,
-  z,
-  n,
-  size = 5,
-  fill = '#3a2a1a',
+  t,
+  wd = 0.16,
+  hd = 13,
+  fill = '#3b2614',
+  side = 'left',
 }: {
   w: number;
   d: number;
-  side: 'left' | 'right';
-  z: number;
-  n: number;
-  size?: number;
+  t: number;
+  wd?: number;
+  hd?: number;
   fill?: string;
-}) {
+  side?: 'left' | 'right';
+}) => <FaceQuad side={side} w={w} d={d} t0={t - wd / 2} t1={t + wd / 2} z0={0} z1={hd} fill={fill} stroke="rgba(30,18,8,0.7)" />;
+
+/** A row of small windows on a face. */
+export function Windows({ w, d, side, z, n, size = 5, fill = '#3a2a1a' }: { w: number; d: number; side: 'left' | 'right'; z: number; n: number; size?: number; fill?: string }) {
   const len = side === 'left' ? w : d;
   const tw = size / Math.max(1, len);
   return (
@@ -301,11 +313,30 @@ export const Smoke = () => (
   </g>
 );
 
-/** A broadleaf tree: shadow, trunk and a shaded crown. */
+const LEAVES = [
+  { dark: '#3f5f2a', mid: '#5d8436', light: '#88ad52' },
+  { dark: '#4a6a2c', mid: '#6b8f3a', light: '#97b558' },
+  { dark: '#3b5a34', mid: '#557d44', light: '#7ea463' },
+];
+const AUTUMN_LEAVES = [
+  { dark: '#8a4a1c', mid: '#bf6d25', light: '#e09a3e' },
+  { dark: '#8c6a1e', mid: '#c4962f', light: '#e6c257' },
+  { dark: '#7d3520', mid: '#a94a2a', light: '#d0713f' },
+];
+const BRANCHES = 'M0,0 V-15 M0,-9 L-8,-20 M0,-11 L8,-22 M0,-15 L-3,-30 M0,-15 L5,-31 M-5,-16 L-11,-19 M5,-18 L11,-19 M-6,-18 L-7,-26 M-2,-24 L-7,-29';
+
+/** A broadleaf tree: green, turning in autumn, bare in winter. */
 export function Tree({ s = 1, hue = 0 }: { s?: number; hue?: number }) {
-  const dark = ['#3f5f2a', '#4a6a2c', '#3b5a34'][hue % 3];
-  const mid = ['#5d8436', '#6b8f3a', '#557d44'][hue % 3];
-  const light = ['#88ad52', '#97b558', '#7ea463'][hue % 3];
+  const season = useContext(Season);
+  if (season === 'winter')
+    return (
+      <g transform={`scale(${s})`} fill="none" strokeLinecap="round">
+        <ellipse cx={5} cy={1} rx={9} ry={3.4} fill="rgba(36,26,10,0.16)" />
+        <path d={BRANCHES} stroke="#6a5442" strokeWidth={1.7} />
+        <path d={BRANCHES} stroke={SNOW} strokeWidth={0.7} transform="translate(-0.7,-0.7)" opacity={0.9} />
+      </g>
+    );
+  const { dark, mid, light } = (season === 'autumn' ? AUTUMN_LEAVES : LEAVES)[hue % 3];
   return (
     <g transform={`scale(${s})`}>
       <ellipse cx={8} cy={2} rx={13} ry={5} fill="rgba(36,26,10,0.25)" />
@@ -317,14 +348,16 @@ export function Tree({ s = 1, hue = 0 }: { s?: number; hue?: number }) {
   );
 }
 
-/** A conifer. */
+/** A conifer, with snow on its branches in winter. */
 export function Pine({ s = 1 }: { s?: number }) {
+  const snowy = useContext(Season) === 'winter';
   return (
     <g transform={`scale(${s})`}>
       <ellipse cx={7} cy={2} rx={10} ry={4} fill="rgba(36,26,10,0.25)" />
       <rect x={-1.3} y={-6} width={2.6} height={7} fill="#5a3d22" />
       <path d="M0,-34 L-9,-14 L-5,-14 L-11,-4 L11,-4 L5,-14 L9,-14 Z" fill="#33532e" />
       <path d="M0,-34 L-9,-14 L-5,-14 L-11,-4 L0,-4 Z" fill="#4c7340" />
+      {snowy && <path d="M0,-34 L-6.3,-20 L-2.5,-22 L0,-19 L3,-22 L6,-21 Z M-5,-14 L-9,-7.4 L-4,-9 L0,-6.5 L4,-9 L8.4,-8 L5,-14 L0,-12 Z" fill={SNOW} opacity={0.93} />}
     </g>
   );
 }

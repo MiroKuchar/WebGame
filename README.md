@@ -7,7 +7,8 @@ Blitz, or Custom with separate speeds for building, training, resources and marc
 economy, conquer villages among rival clans on a land of your chosen size (Small 100×100 tiles with about 22
 clans, up to Huge 400×400 with over 150), found or join alliances, and win battles by scouting the enemy's weaknesses and
 choosing a battle plan. Or choose **Observe a world** on the main menu and watch the clans play it out
-on their own.
+on their own, or **Observe the end game** to walk in when one side holds half of the land or 3 relics
+(`src/store/endgame.ts`).
 
 ## Run
 

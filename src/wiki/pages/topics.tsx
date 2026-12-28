@@ -10,6 +10,7 @@ import { levelHours } from '../../engine/village';
 import { MAX_CUSTOM_SPEED, realMs, SPEED_PRESETS, speedLabel } from '../../data/speed';
 import { WORLD_SIZE_IDS, WORLD_SIZES } from '../../data/worldSize';
 import { LEADER, MEMBER, POST_IDS, POSTS, SWORN } from '../../data/allianceTexts';
+import { END_GAME_RELICS, END_GAME_SHARE } from '../../data/endgame';
 import { ALLIANCE_GROWS_EVERY, ALLIANCE_GROWTH, ALLIANCE_MIN_LIMIT, ALLIANCE_RANGE, ALLIANCE_SHARE, ALLIANCE_SHARE_MAX, ALLIANCE_SETTLES, ALLIANCE_SWAY, ALLIANCE_TRUST, SWAY_COST, SUBMIT_EASE, SUBMIT_EASE_EVERY, SUBMIT_EASE_START, SUBMIT_MEMORY, SUBMIT_RATIO, SUBMIT_RATIO_MIN, SUBMIT_START } from '../../data/alliances';
 import { MANUAL_SLOTS } from '../../store/persistence';
 import { FIGHTER_IDS, trainingPointsPerHour, UNITS, type UnitId } from '../../data/units';
@@ -477,6 +478,10 @@ export const TOPIC_PAGES: WikiPage[] = [
               would have been yours belongs to one more clan, and all of them play by the same rules the rivals use against you. The world size and the difficulty
               set how many clans there are, and a seed gives the same world again.
             </p>
+            <p>
+              <b>Observe the end game</b> skips the quiet part. It plays a new world until one side holds {END_GAME_SHARE * 100}% of the land or {END_GAME_RELICS} relics, one short of
+              winning, and lets you in there. That takes a few seconds, longer on bigger worlds. The reports and charts of the days before are there to look at; the news begins as you walk in, with how near each side is.
+            </p>
             <ul>
               <li>
                 <b>Time</b> runs at the world speed chosen on the menu, and you can watch up to 16× faster on top of it. Pause with Space, change the
@@ -494,8 +499,7 @@ export const TOPIC_PAGES: WikiPage[] = [
                 Pick one kind of news (war, land, pacts, relics, clans), or only the followed clan's. <b>Live</b> takes the map to each new battle, capture and march by itself.
               </li>
               <li>
-                When a side meets a condition of <L to="topic:victory">victory</L> it has won; Ledger, then Victory, shows how near each one is. The game pauses to tell you, then the world goes on as long as you like. Dominion by people
-                is off here, so the relics decide.
+                When a side meets a condition of <L to="topic:victory">victory</L> it has won; Ledger, then Victory, shows how near each one is. The world then goes on as long as you like.
               </li>
               <li>You can only watch. An observed world is never saved; Leave goes back to the main menu.</li>
             </ul>

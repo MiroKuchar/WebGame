@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import type { BuildingId } from '../../data/buildings';
-import { FaceQuad, At, Banner, Battlements, Box, Door, Framing, Gable, MAT, Pyramid, Shadow, Smoke, Windows, tone, type Material } from './iso';
+import { FaceQuad, At, Banner, Battlements, Box, Door, Framing, Gable, MAT, Pyramid, Season, Shadow, Smoke, Windows, footprint, iso, pts, tone, type Material } from './iso';
 
 /*
  * Every building in four looks: levels 1–4, 5–9, 10–14 and 15+. Each grows and gains material:
@@ -73,12 +73,13 @@ function House({
 }
 
 /** A square tower with a pointed roof. */
-function Tower({ s, h, c, banner = true }: { s: number; h: number; c: Ctx; banner?: boolean }) {
+function Tower({ s, h, c, banner = true, door = false }: { s: number; h: number; c: Ctx; banner?: boolean; door?: boolean }) {
   const wall = c.t >= 3 ? MAT.stone : MAT.timber;
   return (
     <g>
       <Box w={s} d={s} h={h} m={wall} />
       <Windows w={s} d={s} side="left" z={h * 0.65} n={1} size={4} />
+      {door && <Door w={s} d={s} t={0.5} wd={0.4} hd={12} />}
       {c.t >= 3 && <Battlements w={s} d={s} h={h} m={wall} n={2} />}
       <Pyramid w={s} d={s} h={h} rise={s * 0.9} m={roofOf(c)} />
       {banner && (
@@ -161,26 +162,36 @@ const Crates = () => (
 
 const warehouse = (c: Ctx): Art => {
   const { t } = c;
-  const w = [0, 52, 62, 70, 76][t];
+  const w = [0, 52, 62, 0, 0][t];
   const d = [0, 34, 38, 42, 46][t];
   const h = [0, 18, 22, 26, 30][t];
   return {
-    w: w + 20,
-    d: d + 14,
+    w: t >= 3 ? 92 : w + 18,
+    d: d + 8,
     h: h + 26,
-    node: (
-      <>
-        {t >= 3 && (
-          <At a={-6} b={-34}>
-            <House w={w * 0.7} d={d * 0.8} h={h * 0.9} rise={18} c={c} door={null} />
+    node:
+      t >= 3 ? (
+        <>
+          <At a={-26} b={-4}>
+            <House w={36} d={d - 8} h={h * 0.8} rise={16} c={c} door={0.5} windows={1} />
           </At>
-        )}
-        <House w={w} d={d} h={h} rise={22} c={c} along="b" door={0.6} windows={1} />
-        <At a={w / 2 + 6} b={d / 2 + 6}>
-          <Crates />
-        </At>
-      </>
-    ),
+          <At a={18} b={0}>
+            <House w={54} d={d} h={h} rise={24} c={c} along="b" door={0.5} windows={2} />
+          </At>
+          <At a={-8} b={d / 2 + 1}>
+            <Crates />
+          </At>
+        </>
+      ) : (
+        <>
+          <At a={-8} b={-2}>
+            <House w={w} d={d} h={h} rise={22} c={c} along="b" door={0.6} windows={1} />
+          </At>
+          <At a={w / 2} b={d / 2 - 6}>
+            <Crates />
+          </At>
+        </>
+      ),
   };
 };
 
@@ -223,12 +234,12 @@ const granary = (c: Ctx): Art => {
     node: (
       <>
         {t >= 2 && (
-          <At a={-s * 0.6} b={-s * 0.55}>
+          <At a={-s * 0.55} b={-s * 0.15}>
             {one(s * 0.85, h * 0.85)}
           </At>
         )}
         <At a={t >= 2 ? s * 0.45 : 0}>{one(s, h)}</At>
-        <At a={s * 0.5 + 12} b={s * 0.6}>
+        <At a={-s * 0.1} b={s * 0.62}>
           <Sacks />
         </At>
       </>
@@ -261,6 +272,26 @@ const Well = () => (
   </g>
 );
 
+/** A paved square. */
+const Paving = ({ w, d }: { w: number; d: number }) => {
+  const { f, r, b, l } = footprint(w, d);
+  return (
+    <g stroke="#8f7f60" strokeWidth={0.7}>
+      <polygon points={pts(l, f, r, b)} fill="#cdbb95" />
+      {Array.from({ length: 6 }, (_, i) => {
+        const a = -w / 2 + ((i + 1) * w) / 7;
+        const [p, q] = [iso(a, -d / 2), iso(a, d / 2)];
+        return <line key={`a${i}`} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} opacity={0.45} />;
+      })}
+      {Array.from({ length: 4 }, (_, i) => {
+        const v = -d / 2 + ((i + 1) * d) / 5;
+        const [p, q] = [iso(-w / 2, v), iso(w / 2, v)];
+        return <line key={`b${i}`} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} opacity={0.45} />;
+      })}
+    </g>
+  );
+};
+
 const market = (c: Ctx): Art => {
   const { t } = c;
   const spots: [number, number][] = [
@@ -278,7 +309,7 @@ const market = (c: Ctx): Art => {
     h: 40,
     node: (
       <>
-        <ellipse cx={0} cy={2} rx={46} ry={22} fill="#b89e72" opacity={0.55} />
+        <Paving w={76} d={58} />
         {spots
           .slice(0, n)
           .sort((p, q) => p[0] + p[1] - (q[0] + q[1]))
@@ -322,7 +353,6 @@ const barracks = (c: Ctx): Art => {
             <Tower s={18} h={[0, 0, 0, 46, 58][t]} c={c} />
           </At>
         )}
-        <ellipse cx={-6} cy={28} rx={34} ry={13} fill="#b89e72" opacity={0.6} />
         {[-16, -2, 12].slice(0, t >= 2 ? 3 : 2).map((a) => (
           <At key={a} a={a} b={24}>
             <Dummy />
@@ -384,7 +414,7 @@ const stable = (c: Ctx): Art => {
             <Horse />
           </At>
         )}
-        <At a={w / 2 + 6} b={6}>
+        <At a={w / 2 - 4} b={14}>
           <ellipse cx={0} cy={-3} rx={6} ry={5} fill="#d9b86a" stroke="#a6823f" strokeWidth={0.8} />
         </At>
       </>
@@ -491,6 +521,18 @@ const smithy = (c: Ctx): Art => {
   };
 };
 
+/** Grass over the cellar, or snow. */
+const Mound = ({ s }: { s: number }) => {
+  const [low, mid, top] = useContext(Season) === 'winter' ? ['#b9c4c6', '#dbe4e8', '#f3f7fa'] : ['#5f7d34', '#7f9f48', '#93b35a'];
+  return (
+    <>
+      <ellipse cx={0} cy={0} rx={s * 0.95} ry={s * 0.48} fill={low} />
+      <ellipse cx={-2} cy={-3} rx={s * 0.8} ry={s * 0.38} fill={mid} />
+      <ellipse cx={-4} cy={-5} rx={s * 0.45} ry={s * 0.2} fill={top} />
+    </>
+  );
+};
+
 /** Hiding Place: a grassy mound with a stone-framed door into the ground. */
 const cellar = (c: Ctx): Art => {
   const { t } = c;
@@ -501,9 +543,7 @@ const cellar = (c: Ctx): Art => {
     h: 14,
     node: (
       <>
-        <ellipse cx={0} cy={0} rx={s * 0.95} ry={s * 0.48} fill="#5f7d34" />
-        <ellipse cx={-2} cy={-3} rx={s * 0.8} ry={s * 0.38} fill="#7f9f48" />
-        <ellipse cx={-4} cy={-5} rx={s * 0.45} ry={s * 0.2} fill="#93b35a" />
+        <Mound s={s} />
         <At a={2} b={s * 0.25}>
           <Box w={s * 0.55} d={8} h={5 + t} m={t >= 3 ? MAT.stone : MAT.timber} />
           <FaceQuad side="left" w={s * 0.55} d={8} t0={0.28} t1={0.72} z0={0} z1={4 + t} fill="#3b2614" />
@@ -530,7 +570,7 @@ const lodge = (c: Ctx): Art => {
           <House w={56} d={40} h={[0, 20, 24, 28, 30][t]} rise={24} c={c} door={null} windows={3} />
         </At>
         <At a={0} b={18}>
-          <Tower s={20} h={[0, 34, 42, 54, 62][t]} c={c} />
+          <Tower s={20} h={[0, 34, 42, 54, 62][t]} c={c} door />
         </At>
       </>
     ),
@@ -561,7 +601,7 @@ const watchtower = (c: Ctx): Art => {
         </g>
       ),
     };
-  return { w: 26, d: 26, h: h + 30, node: <Tower s={22} h={h} c={c} /> };
+  return { w: 26, d: 26, h: h + 30, node: <Tower s={22} h={h} c={c} door /> };
 };
 
 /** A family home: decoration that fills the yard as the village grows. Not clickable. */
@@ -571,15 +611,14 @@ export function Dwelling({ t, roof, variant }: { t: Tier; roof: Material; varian
   const d = [18, 20, 22][variant % 3];
   return (
     <g>
-      <Shadow w={w} d={d} h={14} />
       <House w={w} d={d} h={t >= 3 ? 16 : 13} rise={11} c={c} along={variant % 2 ? 'b' : 'a'} windows={1} chimney={variant % 3 === 0 && t >= 2} />
       {variant % 4 === 1 && (
-        <At a={w / 2 + 6} b={-4}>
-          <Fence len={14} />
+        <At a={-w / 2} b={d / 2 + 1}>
+          <Fence len={8} />
         </At>
       )}
       {variant % 4 === 3 && (
-        <At a={-6} b={d / 2 + 6}>
+        <At a={w / 2 - 6} b={d / 2 + 1}>
           <Crates />
         </At>
       )}
@@ -601,18 +640,10 @@ export const BUILDING_ART: Record<Exclude<BuildingId, 'wall'>, (c: Ctx) => Art> 
   cellar,
 };
 
-/** A building of a given level, with its shadow underneath. */
-export function buildingArt(id: Exclude<BuildingId, 'wall'>, level: number, roof: Material, banner: string): Art {
+/** A building of a given level. Its shadow belongs to the ground, under everything that stands. */
+export function buildingArt(id: Exclude<BuildingId, 'wall'>, level: number, roof: Material, banner: string): Art & { shadow: ReactNode } {
   const art = BUILDING_ART[id]({ t: tierOf(level), roof, banner });
-  return {
-    ...art,
-    node: (
-      <>
-        <Shadow w={art.w * 0.8} d={art.d * 0.8} h={Math.min(40, art.h * 0.4)} />
-        {art.node}
-      </>
-    ),
-  };
+  return { ...art, shadow: id === 'market' ? null : <Shadow w={art.w * 0.8} d={art.d * 0.8} h={Math.min(40, art.h * 0.4)} /> };
 }
 
 /** Scaffolding and stacked timber: a building going up or being raised a level. */

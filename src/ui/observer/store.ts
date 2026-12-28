@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { type NewsItem, type NewsKind, type NewsTopic, storyPlaces, worldNews } from '../../engine/news';
+import { type NewsItem, type NewsKind, type NewsTopic, raceNews, storyPlaces, worldNews } from '../../engine/news';
 import type { GameState, TribeId, VillageId } from '../../engine/types';
 import { useGame } from '../../store/gameStore';
 import type { Mark } from '../map/mapDraw';
@@ -83,8 +83,12 @@ function frame(game: GameState, ids: VillageId[]): Omit<MapFocus, 'key'> | null 
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, span: vs.length > 1 ? Math.max(x1 - x0, y1 - y0) + 8 : undefined };
 }
 
-/** A world's first news: the clans wake, and some already stand together. */
-const dawn = (game: GameState): NewsItem[] => (game.time < 1 ? worldNews({ ...game, alliances: {} }, game).filter((n) => n.kind === 'alliance') : []);
+/** A world's first news: the clans wake, and some already stand together. In one that has been going on: how near each side is to winning. */
+function firstNews(clans: number, game?: GameState): NewsItem[] {
+  if (game && game.time >= 1) return raceNews(game);
+  const wake: NewsItem = { id: 'dawn', at: 0, kind: 'phase', parts: [`${clans} clans wake in a wide land.`], owners: [] };
+  return game ? [wake, ...worldNews({ ...game, alliances: {} }, game).filter((n) => n.kind === 'alliance')] : [wake];
+}
 
 const fresh = (gameId: string | null, clans: number, game?: GameState): Pick<ObserverUi, 'gameId' | 'tab' | 'villageId' | 'followed' | 'selection' | 'focus' | 'overlay' | 'news' | 'onlyFollowed' | 'topic' | 'live' | 'storyId' | 'storyMark' | 'pointed'> => ({
   gameId,
@@ -94,7 +98,7 @@ const fresh = (gameId: string | null, clans: number, game?: GameState): Pick<Obs
   selection: null,
   focus: null,
   overlay: 'none',
-  news: [{ id: 'dawn', at: 0, kind: 'phase', parts: [`${clans} clans wake in a wide land.`], owners: [] }, ...(game ? dawn(game) : [])],
+  news: firstNews(clans, game),
   onlyFollowed: false,
   topic: 'all',
   live: false,

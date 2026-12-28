@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { CULTURE_IDS, CULTURES, type CultureId } from '../../data/cultures';
 import { DIFFICULTIES, DIFFICULTY_IDS, type Difficulty } from '../../data/tribes';
 import { isCompatible } from '../../store/persistence';
+import { useEndGame } from '../../store/endgame';
 import { useGame } from '../../store/gameStore';
+import { EndGameOverlay } from '../components/EndGameOverlay';
 import { Emblem } from '../components/Emblem';
 import { Help } from '../components/Help';
 import { useWiki } from '../../wiki/store';
@@ -14,6 +16,7 @@ import type { RegionId } from '../../data/regions';
 import { RegionPicker } from '../components/RegionPicker';
 import { SizePicker } from '../components/SizePicker';
 import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../../data/alliances';
+import { END_GAME_RELICS, END_GAME_SHARE } from '../../data/endgame';
 import { RELIC_HOLD_HOURS, RELICS_TO_WIN } from '../../data/relics';
 import { clansIn, DEFAULT_WORLD_SIZE, type WorldSizeId } from '../../data/worldSize';
 
@@ -22,6 +25,7 @@ export function MainMenu() {
   const startNewGame = useGame((s) => s.startNewGame);
   const continueLatest = useGame((s) => s.continueLatest);
   const startObserver = useGame((s) => s.startObserver);
+  const startEndGame = useEndGame((s) => s.start);
   const [seed, setSeed] = useState('');
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [culture, setCulture] = useState<CultureId>('norse');
@@ -119,10 +123,16 @@ export function MainMenu() {
           <div className="observe-row">
             <Icon name="eye" />
             <span className="small">
-              Or just watch: {clansIn(size, difficulty) + 1} clans and no player, playing out on their own. At the world speed above; pause and watch up to 16× faster.
+              Or just watch {clansIn(size, difficulty) + 1} clans play it out, up to 16× faster than the world speed above: from the first day, or from the end game.
             </span>
             <button onClick={() => startObserver({ seed: parsedSeed(), difficulty, speed, size })} title="Watch a world of AI clans (not saved)">
               Observe a world
+            </button>
+            <button
+              onClick={() => void startEndGame({ seed: parsedSeed(), difficulty, speed, size })}
+              title={`Plays a world of AI clans until one side holds ${END_GAME_SHARE * 100}% of the land or ${END_GAME_RELICS} relics (a few seconds), then you watch who wins (not saved)`}
+            >
+              Observe the end game
             </button>
           </div>
         </section>
@@ -140,6 +150,7 @@ export function MainMenu() {
           <SaveList />
         </section>
       </div>
+      <EndGameOverlay />
     </div>
   );
 }

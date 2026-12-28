@@ -24,6 +24,13 @@ export interface NewGameSettings {
   region?: RegionId;
 }
 
+export interface ObserverSettings {
+  seed?: number;
+  difficulty: Difficulty;
+  speed?: WorldSpeed;
+  size?: WorldSizeId;
+}
+
 /** Time passing is saved at most this often (real ms); the player's own moves are saved at once. */
 const AUTOSAVE_EVERY_MS = 10_000;
 
@@ -51,7 +58,9 @@ interface Store {
   setMenuOpen(open: boolean): void;
   startNewGame(settings: NewGameSettings): void;
   /** A world of AI clans only, to watch. Never saved. */
-  startObserver(settings: { seed?: number; difficulty: Difficulty; speed?: WorldSpeed; size?: WorldSizeId }): void;
+  startObserver(settings: ObserverSettings): void;
+  /** Opens an observed world that has been played on already. */
+  openObserved(game: GameState): void;
   continueLatest(): Promise<void>;
   loadSlot(slot: SlotId): Promise<void>;
   saveToSlot(slot: SlotId, name?: string): Promise<void>;
@@ -68,6 +77,12 @@ const saves = createSaveService();
 
 const firstPlayerVillage = (game: GameState) => playerVillages(game)[0]?.id ?? null;
 const freshGameId = () => `g${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+
+/** A new world of AI clans only. */
+export function observedWorld({ seed, difficulty, speed, size }: ObserverSettings): GameState {
+  const s = seed ?? Date.now() >>> 0;
+  return newGame(s, difficulty, CULTURE_IDS[s % CULTURE_IDS.length], { observer: true, gameId: freshGameId(), speed, size });
+}
 
 /** Screen state for a game that has just been opened. */
 const opened = (game: GameState) => ({
@@ -137,12 +152,9 @@ export const useGame = create<Store>((setState, getState) => {
       setState(opened(game));
     },
 
-    startObserver({ seed, difficulty, speed, size }) {
-      const s = seed ?? Date.now() >>> 0;
-      const culture = CULTURE_IDS[s % CULTURE_IDS.length];
-      const game = newGame(s, difficulty, culture, { observer: true, gameId: freshGameId(), speed, size });
-      setState({ ...opened(game), view: 'map' });
-    },
+    startObserver: (settings) => getState().openObserved(observedWorld(settings)),
+
+    openObserved: (game) => setState({ ...opened(game), view: 'map' }),
 
     async continueLatest() {
       const latest = await saves.latest();

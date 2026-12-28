@@ -1,139 +1,176 @@
-import { seasonOf, type SeasonId } from '../../data/seasons';
 import { memo, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { BUILDINGS, type BuildingId } from '../../data/buildings';
+import { BUILDINGS } from '../../data/buildings';
 import { CULTURES } from '../../data/cultures';
 import { FIELD_NAMES } from '../../data/fields';
 import type { ResourceKey } from '../../data/resources';
+import { seasonOf, type SeasonId } from '../../data/seasons';
 import { checkUpgrade, currentLevel, maxLevel, pendingLevel, sameTarget } from '../../engine/village';
 import type { ConstructionTarget, GameState, Village } from '../../engine/types';
 import { buildingArt, Construction, Dwelling, tierOf } from './buildings';
-import { footprint, Pine, rand, roofMat, Tree, type P } from './iso';
-import { ClayPit, Farm, IronMine, WallRing, Woodcutter } from './sites';
+import { earthIn, footprint, iso, Pine, pts, rand, roofMat, Season, Tree, type Material, type P } from './iso';
+import {
+  GARDEN_BACK,
+  GARDEN_FRONT,
+  ground,
+  H,
+  HOMES,
+  lanesFor,
+  MAIN_A,
+  MAIN_B,
+  MAIN_ROADS,
+  onMainStreet,
+  planAt,
+  PLOTS,
+  ROAD_OUT,
+  SITE_AT,
+  W,
+  WALL_R,
+  YARD,
+  type Plot,
+  type Slot,
+  type Stretch,
+  wild,
+} from './layout';
+import { ClayPit, Farm, IronMine, SITE_SCALE, WallRing, Woodcutter } from './sites';
 
 /*
- * The village as one isometric picture (viewBox 1000×640), drawn in code: the main hall in the middle,
- * the other buildings packed around it inside the wall, and the four resource sites in the corners.
+ * The village as one isometric picture, drawn in code after the plan in layout.ts: two streets that cross before
+ * the main hall and lead through the four gates to the resource sites, with the buildings standing along them.
  * Only what is built is drawn; new buildings are started from the Main Building's list.
  * Everything drawn can be clicked or reached with Tab and Enter.
  */
 
-const W = 1000;
-const H = 640;
-/** The wall's ring. */
-const RING = { cx: 500, cy: 330, rx: 272, ry: 136 };
-/** Buildings are drawn a little larger than their iso units, so the yard feels full. */
-const SCALE = 1.22;
-
-type Plot = Exclude<BuildingId, 'wall'>;
-/** Ground centre of each building. */
-const PLOTS: Record<Plot, P> = {
-  market: [392, 258],
-  lodge: [616, 252],
-  watchtower: [246, 300],
-  warehouse: [328, 352],
-  hall: [500, 326],
-  granary: [690, 338],
-  barracks: [388, 420],
-  stable: [626, 424],
-  // The smithy and its fires stand outside the wall, across the road from the workshop.
-  smithy: [384, 532],
-  cellar: [452, 444],
-  // The siege workshop stands outside the wall, by the road.
-  workshop: [612, 528],
+/**
+ * Each site's click area in the picture; and on the plan, from the site's anchor, where its shield sits (beside its
+ * yard) and the ring that marks it when it is selected: middle and radius.
+ */
+const SITES: Record<ResourceKey, { area: string; badge: P; ring: [number, number, number] }> = {
+  timber: { area: '-160,-100 440,-100 440,130 300,195 176,300 -160,340', badge: [-2, 46], ring: [-12, 0, 62] },
+  ore: { area: '1200,-100 600,-100 600,130 740,195 864,300 1200,340', badge: [-46, 6], ring: [18, 6, 66] },
+  clay: { area: '-160,350 176,370 300,475 440,540 440,780 -160,780', badge: [152, 65], ring: [102, 15, 74] },
+  grain: { area: '1200,350 864,370 740,475 600,540 600,780 1200,780', badge: [-46, 34], ring: [-46, -26, 54] },
 };
+const KINDS = Object.keys(SITES) as ResourceKey[];
 
-/** The resource sites are drawn larger than buildings: they are the village's land. */
-const SITE_SCALE = 1.35;
-/** Each site's anchor, click area, and where its shield sits (relative to the anchor, before scaling). */
-const SITES: Record<ResourceKey, { at: P; area: string; badge: P }> = {
-  timber: {
-    at: [190, 190],
-    area: '-120,-60 330,-60 330,170 250,250 -120,260',
-    badge: [40, 30],
-  },
-  ore: {
-    at: [830, 180],
-    area: '670,-60 1120,-60 1120,260 760,250 670,170',
-    badge: [-10, 18],
-  },
-  clay: {
-    at: [190, 540],
-    area: '-120,410 250,420 340,520 340,700 -120,700',
-    badge: [36, 26],
-  },
-  grain: {
-    at: [810, 535],
-    area: '750,420 1120,410 1120,700 660,700 660,520',
-    badge: [-50, 30],
-  },
-};
+/** Where a building of this depth stands on its plot: its front at the street. */
+const stand = (s: Slot, d: number): P => ground(s.a, s.front - d / 2);
+/** A circle on the ground around a selected site. */
+function SiteRing({ kind }: { kind: ResourceKey }) {
+  const [a, b, r] = SITES[kind].ring;
+  const [x, y] = ground(SITE_AT[kind].a + a, SITE_AT[kind].b + b);
+  return <ellipse cx={x} cy={y} rx={r * Math.SQRT2} ry={r / Math.SQRT2} className="sel-ring" />;
+}
+const move = (p: P) => `translate(${p[0].toFixed(1)},${p[1].toFixed(1)})`;
 
-/** Family homes, in the order they appear as the Main Building grows. Inside the wall first, then along the road. */
-const HOMES: P[] = [
-  [452, 222],
-  [300, 408],
-  [702, 404],
-  [334, 244],
-  [686, 262],
-  [752, 322],
-  [270, 372],
-  [546, 456],
-  [540, 236],
-  [442, 616],
-  [566, 616],
-  [330, 610],
-];
-/** Spots kept free for the Hiding Place, so homes never sit there. */
-const RESERVED: P[] = [[455, 440]];
+/** The wall's ellipse in the picture, for the yard and the wall's click area. */
+const [CX, CY] = ground(0, 0);
+const RX = WALL_R * Math.SQRT2;
+const RY = RX / 2;
 
 /** How each season colours the ground. */
 const GROUND_TINT: Partial<Record<SeasonId, { fill: string; opacity: number }>> = {
   spring: { fill: '#b9f07a', opacity: 0.07 },
   autumn: { fill: '#c98b3a', opacity: 0.28 },
-  winter: { fill: '#f1f5f8', opacity: 0.62 },
+  winter: { fill: '#f1f5f8', opacity: 0.74 },
 };
+const YARD_IN_SEASON: Partial<Record<SeasonId, string>> = { winter: '#eef2f5' };
 
-/** Groves of trees around the village, kept off the yard, the roads and the sites. */
-function groves(seed: number) {
+/** The square where they cross. */
+const SQUARE = 25;
+
+const stretchPts = (r: Stretch) => pts(ground(r.a0, r.b0), ground(r.a1, r.b0), ground(r.a1, r.b1), ground(r.a0, r.b1));
+
+/** All roads as one: every edge first and every surface over them, so that crossings and joins have no seams. */
+function Roads({ roads, season }: { roads: Stretch[]; season: SeasonId }) {
+  const c = earthIn(season);
+  const square = pts(ground(MAIN_A - SQUARE, MAIN_B), ground(MAIN_A, MAIN_B - SQUARE), ground(MAIN_A + SQUARE, MAIN_B), ground(MAIN_A, MAIN_B + SQUARE));
+  // Wheel ruts, broken off before the crossing.
+  const ruts = [-5, 5].flatMap((k) => {
+    const line = (a0: number, b0: number, a1: number, b1: number) =>
+      `M${ground(a0, b0)
+        .map((v) => v.toFixed(1))
+        .join(',')} L${ground(a1, b1)
+        .map((v) => v.toFixed(1))
+        .join(',')}`;
+    return [
+      line(-YARD, MAIN_B + k, MAIN_A - SQUARE, MAIN_B + k),
+      line(MAIN_A + SQUARE, MAIN_B + k, ROAD_OUT, MAIN_B + k),
+      line(MAIN_A + k, -YARD, MAIN_A + k, MAIN_B - SQUARE),
+      line(MAIN_A + k, MAIN_B + SQUARE, MAIN_A + k, ROAD_OUT),
+    ];
+  });
+  return (
+    <g strokeLinejoin="round" pointerEvents="none">
+      <g fill={c.edge} stroke={c.edge} strokeWidth={5}>
+        {roads.map((r, i) => (
+          <polygon key={i} points={stretchPts(r)} />
+        ))}
+        <polygon points={square} />
+      </g>
+      <g fill={c.fill} stroke={c.fill} strokeWidth={2}>
+        {roads.map((r, i) => (
+          <polygon key={i} points={stretchPts(r)} />
+        ))}
+        <polygon points={square} />
+      </g>
+      <path d={ruts.join(' ')} stroke={c.rut} strokeWidth={1.6} strokeDasharray="9 7" fill="none" opacity={0.75} />
+    </g>
+  );
+}
+
+interface Growth {
+  x: number;
+  y: number;
+  s: number;
+  pine: boolean;
+  h: number;
+}
+
+/** Groves of trees around the village, on the free land. */
+function groves(seed: number): Growth[] {
   const r = rand(seed * 7 + 3);
-  const out: { x: number; y: number; s: number; pine: boolean; h: number }[] = [];
-  const blocked = (x: number, y: number) => {
-    const ex = (x - RING.cx) / (RING.rx + 40);
-    const ey = (y - RING.cy) / (RING.ry + 34);
-    if (ex * ex + ey * ey < 1) return true;
-    if (y > RING.cy && Math.abs(x - 500) < 44) return true;
-    if (Math.hypot(x - 612, y - 528) < 70 || Math.hypot(x - 384, y - 532) < 75) return true;
-    if (Math.hypot(x - 500, y - 600) < 160 && y > 520) return true;
-    return (Object.values(SITES) as { at: P }[]).some(({ at }) => Math.hypot((x - at[0]) / 1.6, y - at[1]) < 110);
-  };
+  const out: Growth[] = [];
   const centres: P[] = [
-    [500, 70],
-    [370, 60],
-    [640, 64],
-    [40, 360],
-    [960, 360],
-    [330, 640],
-    [690, 650],
-    [-80, 120],
-    [1080, 470],
+    [520, 60],
+    [400, 40],
+    [640, 40],
+    [40, 350],
+    [1000, 350],
+    [130, 300],
+    [910, 300],
+    [520, 600],
+    [440, 650],
+    [610, 650],
+    [-90, 330],
+    [1130, 330],
   ];
   for (const [cx, cy] of centres) {
-    const n = 7 + Math.floor(r() * 7);
+    const n = 8 + Math.floor(r() * 7);
     for (let i = 0; i < n; i++) {
-      const x = cx + (r() - 0.5) * 140;
-      const y = cy + (r() - 0.5) * 70;
-      if (!blocked(x, y))
-        out.push({
-          x,
-          y,
-          s: 0.85 + r() * 0.45,
-          pine: r() < 0.35,
-          h: Math.floor(r() * 3),
-        });
+      const x = cx + (r() - 0.5) * 150;
+      const y = cy + (r() - 0.5) * 80;
+      const [s, pine, h] = [0.85 + r() * 0.45, r() < 0.35, Math.floor(r() * 3)];
+      const { a, b } = planAt(x, y);
+      if (wild(a, b)) out.push({ x, y, s, pine, h });
     }
   }
-  return out.sort((a, b) => a.y - b.y);
+  return out.sort((p, q) => p.y - q.y);
 }
+
+const Trees = ({ list }: { list: Growth[] }) => (
+  <g pointerEvents="none">
+    {list.map((t, i) => (
+      <g key={i} transform={move([t.x, t.y])}>
+        {t.pine ? <Pine s={t.s} /> : <Tree s={t.s} hue={t.h} />}
+      </g>
+    ))}
+  </g>
+);
+
+/** The few trees inside the wall. */
+const Garden = memo(function Garden({ at }: { at: P[] }) {
+  return <Trees list={at.map(([a, b], i) => ({ x: ground(a, b)[0], y: ground(a, b)[1], s: 0.8 + (i % 3) * 0.1, pine: i % 4 === 2, h: i % 3 }))} />;
+});
 
 interface ElementState {
   level: number;
@@ -212,21 +249,18 @@ const diamond = (w: number, d: number) => {
 };
 
 /**
- * The land under the village: meadow, grass, flowers, roads and the trees around it. It only changes with
- * the season, so it is drawn once and kept while time passes and the pointer moves over buildings.
+ * The land under the village: meadow, grass and flowers. It only changes with the season, so it is drawn once and
+ * kept while time passes and the pointer moves over buildings.
  */
 const Land = memo(function Land({ seed, season }: { seed: number; season: SeasonId }) {
-  const { tufts, flowers, edgeTrees } = useMemo(() => {
+  const { tufts, flowers } = useMemo(() => {
     const deco = rand(seed);
-    return {
-      tufts: Array.from({ length: 150 }, () => ({ x: -150 + deco() * (W + 300), y: -60 + deco() * (H + 120), s: 0.6 + deco() * 0.8 })),
-      flowers: Array.from({ length: 55 }, () => ({
-        x: -150 + deco() * (W + 300),
-        y: -60 + deco() * (H + 120),
-        c: ['#f1e4a0', '#e9a0a0', '#d8d0f0'][Math.floor(deco() * 3)],
-      })),
-      edgeTrees: groves(seed),
-    };
+    const spots = (n: number) =>
+      Array.from({ length: n }, () => ({ x: -150 + deco() * (W + 300), y: -60 + deco() * (H + 120), k: deco() })).filter(({ x, y }) => {
+        const { a, b } = planAt(x, y);
+        return Math.hypot(a, b) > WALL_R + 8 && !onMainStreet(a, b, 6);
+      });
+    return { tufts: spots(170), flowers: spots(70) };
   }, [seed]);
   return (
     <>
@@ -237,8 +271,8 @@ const Land = memo(function Land({ seed, season }: { seed: number; season: Season
           <stop offset="100%" stopColor="#5c7a36" />
         </radialGradient>
         <radialGradient id="vs-yard" cx="50%" cy="45%" r="55%">
-          <stop offset="0%" stopColor="#c7ad7c" />
-          <stop offset="75%" stopColor="#b39a6a" />
+          <stop offset="0%" stopColor="#b9a171" />
+          <stop offset="75%" stopColor="#a69262" />
           <stop offset="100%" stopColor="#a08a5c" stopOpacity="0" />
         </radialGradient>
         <filter id="vs-grain" x="0" y="0" width="100%" height="100%">
@@ -263,39 +297,16 @@ const Land = memo(function Land({ seed, season }: { seed: number; season: Season
       <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="#7c9a48" filter="url(#vs-patches)" />
       <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="#7c9a48" filter="url(#vs-grain)" />
       {tufts.map((t, i) => (
-        <path
-          key={i}
-          d={`M${t.x},${t.y} l${-2.5 * t.s},${-5 * t.s} M${t.x},${t.y} l0,${-7 * t.s} M${t.x},${t.y} l${2.5 * t.s},${-5 * t.s}`}
-          stroke="#5f7d34"
-          strokeWidth={1.1}
-          opacity={0.7}
-        />
+        <path key={i} d={`M${t.x},${t.y} l-2.5,-5 M${t.x},${t.y} v-7 M${t.x},${t.y} l2.5,-5`} stroke="#5f7d34" strokeWidth={1.1} opacity={0.7} />
       ))}
       {season !== 'winter' &&
-        flowers.map((f, i) => <circle key={i} cx={f.x} cy={f.y} r={1.6} fill={season === 'autumn' ? '#d9822b' : f.c} opacity={0.85} />)}
+        flowers.map((f, i) => (
+          <circle key={i} cx={f.x} cy={f.y} r={1.6} fill={season === 'autumn' ? '#d9822b' : ['#f1e4a0', '#e9a0a0', '#d8d0f0'][Math.floor(f.k * 3)]} opacity={0.85} />
+        ))}
       {/* the season on the land */}
       {GROUND_TINT[season] && (
         <rect x={-200} y={-120} width={W + 400} height={H + 240} fill={GROUND_TINT[season]!.fill} opacity={GROUND_TINT[season]!.opacity} pointerEvents="none" />
       )}
-
-      {/* roads: from the gate, and out to each site */}
-      <g stroke="#b89c6c" strokeLinecap="round" fill="none">
-        <path d={`M500,${RING.cy + RING.ry - 6} L500,${H + 10}`} strokeWidth={26} />
-        <path d="M300,250 Q260,225 235,205" strokeWidth={16} />
-        <path d="M700,250 Q740,225 770,205" strokeWidth={16} />
-        <path d="M300,420 Q262,450 240,478" strokeWidth={16} />
-        <path d="M700,420 Q735,445 750,470" strokeWidth={16} />
-      </g>
-      <g stroke="#a3875a" strokeLinecap="round" fill="none" strokeDasharray="2 7" opacity={0.6}>
-        <path d={`M494,${RING.cy + RING.ry} L494,${H}`} strokeWidth={2} />
-        <path d={`M506,${RING.cy + RING.ry} L506,${H}`} strokeWidth={2} />
-      </g>
-
-      {edgeTrees.map((t, i) => (
-        <g key={i} transform={`translate(${t.x.toFixed(1)},${t.y.toFixed(1)})`}>
-          {t.pine ? <Pine s={t.s} /> : <Tree s={t.s} hue={t.h} />}
-        </g>
-      ))}
     </>
   );
 });
@@ -315,6 +326,18 @@ const Snow = memo(function Snow({ seed }: { seed: number }) {
   );
 });
 
+// What only changes with its level (or the season) keeps its drawing while time passes.
+const WallArt = memo(WallRing);
+const HomeArt = memo(Dwelling);
+const BuildingArt = memo(function BuildingArt({ id, level, roof, banner }: { id: Plot; level: number; roof: Material; banner: string }) {
+  return buildingArt(id, level, roof, banner).node;
+});
+const SiteArt = memo(function SiteArt({ kind, level, seed, roof }: { kind: ResourceKey; level: number; seed: number; roof: Material }) {
+  if (kind === 'timber') return <Woodcutter level={level} seed={seed} roof={roof} />;
+  if (kind === 'ore') return <IronMine level={level} />;
+  return kind === 'clay' ? <ClayPit level={level} /> : <Farm level={level} roof={roof} />;
+});
+
 export function VillageScene({
   game,
   village,
@@ -331,146 +354,144 @@ export function VillageScene({
   const [hover, setHover] = useState<string | null>(null);
   const hoverAs = (key: string) => (on: boolean) => setHover((h) => (on ? key : h === key ? null : h));
   const clan = village.owner !== 'player' && village.owner !== 'barbarian' ? game.tribes[village.owner] : undefined;
-  const culture = CULTURES[village.owner === 'player' ? game.culture : (clan?.culture ?? 'norse')];
-  const roof = roofMat(culture.roof);
+  const roofColor = CULTURES[village.owner === 'player' ? game.culture : (clan?.culture ?? 'norse')].roof;
+  const roof = useMemo(() => roofMat(roofColor), [roofColor]);
   const banner = clan?.color ?? '#c0392b';
   const seed = village.x * 131 + village.y * 7;
   const season = seasonOf(game.time).id;
+  const trees = useMemo(() => {
+    const all = groves(seed);
+    return { behind: all.filter((t) => t.y <= CY), before: all.filter((t) => t.y > CY) };
+  }, [seed]);
   const hallLevel = village.buildings.hall;
-  const homes = HOMES.slice(0, Math.min(HOMES.length, 1 + Math.floor(hallLevel / 1.7))).filter((h) =>
-    RESERVED.every((r) => Math.hypot(h[0] - r[0], h[1] - r[1]) > 40),
-  );
+  const homes = HOMES.slice(0, 1 + Math.floor(hallLevel / 1.7));
   const homeTier = tierOf(Math.max(1, hallLevel));
 
   const wallT: ConstructionTarget = { type: 'building', id: 'wall' };
   const wallSt = elementState(game, village, wallT, selected);
-  const plots = (Object.keys(PLOTS) as Plot[]).sort((a, b) => PLOTS[a][1] - PLOTS[b][1]);
-  const built = plots.map((id) => {
+  const visible = (Object.keys(PLOTS) as Plot[]).flatMap((id) => {
     const target: ConstructionTarget = { type: 'building', id };
     const st = elementState(game, village, target, selected);
+    if (st.level <= 0 && st.pending <= 0) return [];
     const art = st.level > 0 ? buildingArt(id, st.level, roof, banner) : null;
-    return { id, target, st, art, at: PLOTS[id] };
+    const [w, d] = art ? [art.w, art.d] : [Math.min(50, PLOTS[id].w), Math.min(40, PLOTS[id].d)];
+    return [{ id, target, st, art, w, d, slot: PLOTS[id], at: stand(PLOTS[id], d) }];
   });
-  const visible = built.filter((b) => b.st.level > 0 || b.st.pending > 0);
+  const roads = [...MAIN_ROADS, ...lanesFor([...visible.map((b) => b.slot), ...homes])];
+  // From the back row to the front one, and along each row from the left: nothing covers what stands before it.
+  const standing = [...visible.map((b) => ({ slot: b.slot, b })), ...homes.map((slot) => ({ slot, b: null }))].sort((p, q) => p.slot.front - q.slot.front || p.slot.a - q.slot.a);
+  const wallHit = (front: boolean) => `M${CX - RX},${CY} A${RX},${RY} 0 0 ${front ? 0 : 1} ${CX + RX},${CY}`;
+  const wall = (half: 'back' | 'front') => (
+    <Clickable label={describe('Wall', wallSt)} selected={wallSt.selected} onSelect={() => onSelect(wallT)} className="wall-el" onHover={hoverAs('wall')}>
+      <path d={wallHit(half === 'front')} className="hit wall-hit" />
+      <WallArt level={wallSt.level} half={half} roof={roof} />
+    </Clickable>
+  );
 
   return (
-    <svg
-      className={showNames ? 'village-scene names' : 'village-scene'}
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="xMidYMid meet"
-      overflow="visible"
-      role="group"
-      aria-label={`${village.name}: fields and buildings`}
-    >
-      <Land seed={seed} season={season} />
+    <Season.Provider value={season}>
+      <svg
+        className={showNames ? 'village-scene names' : 'village-scene'}
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="xMidYMid meet"
+        overflow="visible"
+        role="group"
+        aria-label={`${village.name}: fields and buildings`}
+      >
+        <Land seed={seed} season={season} />
+        <ellipse cx={CX} cy={CY} rx={RX} ry={RY} fill="url(#vs-yard)" />
+        {YARD_IN_SEASON[season] && <ellipse cx={CX} cy={CY} rx={RX - 6} ry={RY - 3} fill={YARD_IN_SEASON[season]} opacity={0.42} />}
+        <Roads roads={roads} season={season} />
+        <Trees list={trees.behind} />
 
-      {/* the resource sites */}
-      {(Object.keys(SITES) as ResourceKey[]).map((kind) => {
-        const target: ConstructionTarget = { type: 'field', kind };
-        const st = elementState(game, village, target, selected);
-        const s = SITES[kind];
-        return (
-          <Clickable key={kind} label={describe(FIELD_NAMES[kind], st)} selected={st.selected} onSelect={() => onSelect(target)} onHover={hoverAs(kind)}>
-            <polygon points={s.area} className="hit site-hit" />
-            <g transform={`translate(${s.at[0]},${s.at[1]}) scale(${SITE_SCALE})`}>
-              {kind === 'timber' && <Woodcutter level={st.level} seed={seed} roof={roof} />}
-              {kind === 'ore' && <IronMine level={st.level} />}
-              {kind === 'clay' && <ClayPit level={st.level} />}
-              {kind === 'grain' && <Farm level={st.level} roof={roof} />}
-            </g>
-          </Clickable>
-        );
-      })}
-
-      {/* the yard, and the back of the wall */}
-      <ellipse cx={RING.cx} cy={RING.cy + 4} rx={RING.rx - 4} ry={RING.ry - 2} fill="url(#vs-yard)" />
-      <path d={`M500,${RING.cy + RING.ry} L500,${RING.cy + 40}`} stroke="#c7ad7c" strokeWidth={22} strokeLinecap="round" />
-      <Clickable label={describe('Wall', wallSt)} selected={wallSt.selected} onSelect={() => onSelect(wallT)} className="wall-el" onHover={hoverAs('wall')}>
-        <path d={`M${RING.cx - RING.rx},${RING.cy} A${RING.rx},${RING.ry} 0 0 1 ${RING.cx + RING.rx},${RING.cy}`} className="hit wall-hit" />
-        <WallRing level={wallSt.level} half="back" {...RING} roof={roof} />
-      </Clickable>
-
-      {/* buildings and homes, back to front */}
-      {[
-        ...visible.map((b) => ({
-          y: b.at[1],
-          key: b.id as string,
-          b,
-          home: null as P | null,
-        })),
-        ...homes.map((h, i) => ({
-          y: h[1],
-          key: `home${i}`,
-          b: null,
-          home: h,
-        })),
-      ]
-        .sort((p, q) => p.y - q.y)
-        .map(({ key, b, home }, i) => {
-          if (!b) {
-            const [hx, hy] = home!;
-            return (
-              <g key={key} transform={`translate(${hx},${hy}) scale(${SCALE})`} pointerEvents="none">
-                <Dwelling t={homeTier} roof={roof} variant={i + (seed % 5)} />
-              </g>
-            );
-          }
-          const { id, target, st, art, at } = b;
-          const w = art?.w ?? 50;
-          const d = art?.d ?? 40;
-          const h = art?.h ?? 30;
+        {/* the resource sites */}
+        {KINDS.map((kind) => {
+          const target: ConstructionTarget = { type: 'field', kind };
+          const st = elementState(game, village, target, selected);
           return (
-            <Clickable key={id} label={describe(BUILDINGS[id].name, st)} selected={st.selected} onSelect={() => onSelect(target)} onHover={hoverAs(id)}>
-              <g transform={`translate(${at[0]},${at[1]}) scale(${SCALE})`}>
-                <polygon points={diamond(w + 6, d + 6)} className="hit" />
-                {st.selected && <polygon points={diamond(w + 18, d + 18)} className="sel-ring" />}
-                {art?.node}
-                {st.pending > st.level && <Construction w={Math.min(w, 60)} d={Math.min(d, 40)} h={Math.min(h, 46)} />}
+            <Clickable key={kind} label={describe(FIELD_NAMES[kind], st)} selected={st.selected} onSelect={() => onSelect(target)} onHover={hoverAs(kind)}>
+              <polygon points={SITES[kind].area} className="hit site-hit" />
+              {st.selected && <SiteRing kind={kind} />}
+              <g transform={`${move(ground(SITE_AT[kind].a, SITE_AT[kind].b))} scale(${SITE_SCALE})`}>
+                <SiteArt kind={kind} level={st.level} seed={seed} roof={roof} />
               </g>
             </Clickable>
           );
         })}
 
-      {/* the front of the wall, over the buildings' feet */}
-      <Clickable label={describe('Wall', wallSt)} selected={wallSt.selected} onSelect={() => onSelect(wallT)} className="wall-el" onHover={hoverAs('wall')}>
-        <path d={`M${RING.cx + RING.rx},${RING.cy} A${RING.rx},${RING.ry} 0 0 1 ${RING.cx - RING.rx},${RING.cy}`} className="hit wall-hit" />
-        <WallRing level={wallSt.level} half="front" {...RING} roof={roof} />
-      </Clickable>
+        {wall('back')}
+        <Garden at={GARDEN_BACK} />
 
-      {season === 'winter' && <Snow seed={seed} />}
-      {season === 'autumn' && <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="#e0892b" opacity={0.08} pointerEvents="none" />}
-      <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="url(#vs-vignette)" pointerEvents="none" />
-
-      {/* level shields and names on top, so nothing hides them */}
-      <g aria-hidden="true">
-        {(Object.keys(SITES) as ResourceKey[]).map((kind) => {
-          const target: ConstructionTarget = { type: 'field', kind };
-          return (
-            <g key={kind} className="scene-el" onClick={() => onSelect(target)}>
-              <Shield
-                at={[SITES[kind].at[0] + SITES[kind].badge[0] * SITE_SCALE, SITES[kind].at[1] + SITES[kind].badge[1] * SITE_SCALE]}
-                st={elementState(game, village, target, selected)}
-                name={FIELD_NAMES[kind]}
-                hot={hover === kind}
-              />
+        {/* shadows and selection lie on the ground, under everything that stands */}
+        <g pointerEvents="none">
+          {visible.map((b) => (
+            <g key={b.id} transform={move(b.at)}>
+              {b.art?.shadow}
+              {b.st.selected && <polygon points={diamond(b.w + 8, b.d + 8)} className="sel-ring" />}
             </g>
+          ))}
+        </g>
+        {standing.map(({ slot, b }) => {
+          if (!b) {
+            const i = HOMES.indexOf(slot);
+            return (
+              <g key={`home${i}`} transform={move(stand(slot, 20))} pointerEvents="none">
+                <HomeArt t={homeTier} roof={roof} variant={i + (seed % 5)} />
+              </g>
+            );
+          }
+          const { id, target, st, art, w, d, at } = b;
+          return (
+            <Clickable key={id} label={describe(BUILDINGS[id].name, st)} selected={st.selected} onSelect={() => onSelect(target)} onHover={hoverAs(id)}>
+              <g transform={move(at)}>
+                <polygon points={diamond(w + 4, d + 4)} className="hit" />
+                {art && <BuildingArt id={id} level={st.level} roof={roof} banner={banner} />}
+                {st.pending > st.level && <Construction w={Math.min(w, 60)} d={Math.min(d, 40)} h={Math.min(art?.h ?? 30, 46)} />}
+              </g>
+            </Clickable>
           );
         })}
-        {visible.map(({ id, target, st, art, at }) => {
-          const w = art?.w ?? 50;
-          const d = art?.d ?? 40;
-          return (
-            <g key={id} className="scene-el" onClick={() => onSelect(target)}>
-              <Shield at={[at[0] + ((w - d) / 2 + 4) * SCALE, at[1] + ((w + d) / 4 - 6) * SCALE]} st={st} name={BUILDINGS[id].name} hot={hover === id} />
+        <Garden at={GARDEN_FRONT} />
+
+        {/* the front of the wall, over the buildings' feet */}
+        {wall('front')}
+        <Trees list={trees.before} />
+
+        {season === 'winter' && <Snow seed={seed} />}
+        {season === 'autumn' && <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="#e0892b" opacity={0.08} pointerEvents="none" />}
+        <rect x={-200} y={-120} width={W + 400} height={H + 240} fill="url(#vs-vignette)" pointerEvents="none" />
+
+        {/* level shields and names on top, so nothing hides them */}
+        <g aria-hidden="true">
+          {KINDS.map((kind) => {
+            const target: ConstructionTarget = { type: 'field', kind };
+            return (
+              <g key={kind} className="scene-el" onClick={() => onSelect(target)}>
+                <Shield
+                  at={ground(SITE_AT[kind].a + SITES[kind].badge[0], SITE_AT[kind].b + SITES[kind].badge[1])}
+                  st={elementState(game, village, target, selected)}
+                  name={FIELD_NAMES[kind]}
+                  hot={hover === kind}
+                />
+              </g>
+            );
+          })}
+          {visible.map(({ id, target, st, w, d, at }) => {
+            // At the front corner, clear of the farm gate and of the small buildings' doors.
+            const [x, y] = id === 'watchtower' ? iso(w / 2 + 8, 0) : id === 'cellar' ? iso(w / 2 + 5, d / 2 + 5) : iso(w / 2 - (id === 'warehouse' ? 24 : 5), d / 2 - 5);
+            return (
+              <g key={id} className="scene-el" onClick={() => onSelect(target)}>
+                <Shield at={[at[0] + x, at[1] + y]} st={st} name={BUILDINGS[id].name} hot={hover === id} />
+              </g>
+            );
+          })}
+          {(wallSt.level > 0 || wallSt.pending > 0) && (
+            <g className="scene-el" onClick={() => onSelect(wallT)}>
+              <Shield at={[CX, CY + RY + 2]} st={wallSt} name="Wall" hot={hover === 'wall'} />
             </g>
-          );
-        })}
-        {(wallSt.level > 0 || wallSt.pending > 0) && (
-          <g className="scene-el" onClick={() => onSelect(wallT)}>
-            <Shield at={[RING.cx + 60, RING.cy + RING.ry + 8]} st={wallSt} name="Wall" hot={hover === 'wall'} />
-          </g>
-        )}
-      </g>
-    </svg>
+          )}
+        </g>
+      </svg>
+    </Season.Provider>
   );
 }

@@ -453,13 +453,11 @@ select { background: #fbf5e4; }
 .shield .scene-label { opacity: 0; transition: opacity 0.15s; }
 .shield.hot .scene-label, .shield.sel .scene-label, .village-scene.names .scene-label { opacity: 1; }
 .site-hit { fill: transparent; }
-.scene-el:hover .site-hit, .scene-el:focus-visible .site-hit { fill: rgba(255, 244, 210, 0.07); }
-.scene-el.selected .site-hit { fill: rgba(255, 196, 110, 0.08); stroke: #ffb347; stroke-width: 2; stroke-dasharray: 8 6; }
 .scene-el:hover > g > g, .scene-el:focus-visible > g > g { filter: brightness(1.07); }
 .scene-el { cursor: pointer; outline: none; }
 .scene-el .hit { fill: transparent; transition: fill 0.15s; }
 .scene-el .wall-hit { fill: none; stroke: transparent; stroke-width: 26; pointer-events: stroke; }
-.scene-el:hover .hit, .scene-el:focus-visible .hit { fill: rgba(255, 240, 200, 0.09); }
+.scene-el:hover .hit:not(.site-hit), .scene-el:focus-visible .hit:not(.site-hit) { fill: rgba(255, 240, 200, 0.09); }
 .scene-el.wall-el:hover .wall-hit, .scene-el.wall-el:focus-visible .wall-hit { stroke: rgba(255, 240, 200, 0.12); fill: none; }
 .scene-el.selected .field-hit { fill: rgba(224, 137, 58, 0.12); stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 8 6; }
 .scene-el.selected .wall-hit { stroke: rgba(224, 137, 58, 0.25); }
@@ -1168,3 +1166,4 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .support-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; }
 .guard-note { background: color-mix(in srgb, #b0402c 12%, transparent); border: 1px solid #b0402c66; border-radius: 6px; padding: 0.3rem 0.6rem; }
 .no-engine { display: grid; place-content: center; height: 100dvh; padding: 2rem; text-align: center; font-size: 1.1rem; }
+.catch-up-actions { margin-top: 0.9rem; }
