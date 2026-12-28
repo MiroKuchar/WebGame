@@ -2,6 +2,7 @@ import { mapResources, RESOURCE_KEYS, type Resources } from '../data/resources';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
 import { storageCapacity } from '../data/buildings';
 import type { BattleReport, ClanPlan, ClanSighting, FarmRecord, GameState, IntelSnapshot, Owner, Tribe, Village, VillageId } from './types';
+import { garrisonOf } from './guests';
 import { grossProduction } from './village';
 import { BARBARIAN_TIERS } from './worldgen';
 
@@ -71,7 +72,7 @@ export function recordClanBattle(state: GameState, attacker: Owner, target: Vill
   }
   plan.sightings[target.id] = {
     at: state.time,
-    troops: { ...target.troops },
+    troops: { ...garrisonOf(target) },
     wall: target.buildings.wall,
     loyalty: target.loyalty,
     resources: { ...target.resources },

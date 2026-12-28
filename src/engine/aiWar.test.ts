@@ -17,15 +17,24 @@ import { storageCaps } from './village';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 
+/** Which way along x the land goes on. */
+const inland = (s: GameState, v: Village): number => (v.x > s.world.width / 2 ? -1 : 1);
+
 /** An observed world with a warlike clan `a` whose nearest rival `b` lives 8 tiles away; everyone else is asleep. */
 function twoClans(seed = 4, difficulty: 'easy' | 'normal' | 'hard' = 'normal') {
   const s = setTime(newGame(seed, difficulty, 'norse', { observer: true }), 40);
   const [ta, tb] = s.tribeOrder.slice(0, 2).map((id) => s.tribes[id]);
+  s.alliances = {};
+  for (const id of s.tribeOrder) s.tribes[id].alliance = undefined;
   ta.personality = 'aggressor';
   tb.personality = 'builder';
+  // Sworn enemies, so no alliance ever takes in both.
+  ta.attitude = { [tb.id]: -80 };
+  tb.attitude = { [ta.id]: -80 };
   const a = villagesOf(s, ta.id)[0];
   const b = villagesOf(s, tb.id)[0];
-  b.x = a.x + 8;
+  // Towards the middle, as a clan may start at the very edge.
+  b.x = a.x + 8 * inland(s, a);
   b.y = a.y;
   // Out of everyone's way: the other clans swear pacts with these two.
   for (const id of s.tribeOrder) for (const o of [ta.id, tb.id]) if (id !== ta.id && id !== tb.id) s.pacts.push({ a: o, b: id, until: 9999 });
@@ -39,8 +48,8 @@ function secondVillage(s: GameState, owner: TribeId, near: Village, dx: number):
   const v = s.villageOrder.map((id) => s.villages[id]).find((c) => c.barbarian && !c.relic && c.barbarian.tier === 1)!;
   v.owner = owner;
   v.barbarian = undefined;
-  v.x = near.x + dx;
-  v.y = near.y + 2;
+  v.x = near.x + dx * inland(s, near);
+  v.y = near.y + (near.y > s.world.height / 2 ? -2 : 2);
   v.troops = units({});
   v.fields = { ...near.fields };
   return v;
@@ -131,7 +140,7 @@ describe('farming', () => {
 describe('scouting and strikes', () => {
   it('scouts a rival first, and does not strike what it has not seen', () => {
     const { s, ta, a, b, plan, def } = twoClans();
-    a.troops = units({ axe: 250, lightCav: 60, scout: 10 });
+    a.troops = units({ axe: 1250, lightCav: 300, scout: 50 });
     expect(planStrike(s, ta, plan, def)).toBeNull();
     scoutRivals(s, ta, plan, def);
     const [m] = from(s, a, 'scout');
@@ -144,8 +153,8 @@ describe('scouting and strikes', () => {
 
   it('scouts bring the clan its own knowledge, not the player', () => {
     const { s, ta, a, b, plan, def } = twoClans();
-    b.troops = units({ spear: 30 });
-    a.troops = units({ axe: 250, scout: 10 });
+    b.troops = units({ spear: 150 });
+    a.troops = units({ axe: 1250, scout: 50 });
     scoutRivals(s, ta, plan, def);
     advance(s, s.time + 4);
     expect(plan.sightings[b.id]).toBeDefined();
@@ -155,36 +164,36 @@ describe('scouting and strikes', () => {
 
   it('strikes with the whole attack army once the target is seen to be weak', () => {
     const { s, ta, a, b, plan, def } = twoClans();
-    a.troops = units({ axe: 250, lightCav: 60, spear: 40, scout: 10 });
-    b.troops = units({ spear: 20 });
+    a.troops = units({ axe: 1250, lightCav: 300, spear: 200, scout: 50 });
+    b.troops = units({ spear: 100 });
     see(s, plan, b);
     expect(nukeReadiness(s, a, 'hybrid')).toBeGreaterThan(1);
     expect(planStrike(s, ta, plan, def)?.id).toBe(b.id);
     const [m] = from(s, a, 'assault');
-    expect(m.troops).toEqual(units({ axe: 250, lightCav: 60 }));
-    expect(a.troops.spear).toBe(40);
+    expect(m.troops).toEqual(units({ axe: 1250, lightCav: 300 }));
+    expect(a.troops.spear).toBe(200);
   });
 
   it('sends nothing against a village that is too strong, or with an army half built', () => {
     const { s, ta, a, b, plan, def } = twoClans();
-    a.troops = units({ axe: 250, lightCav: 60 });
-    b.troops = units({ spear: 400, sword: 600, archer: 400 });
+    a.troops = units({ axe: 1250, lightCav: 300 });
+    b.troops = units({ spear: 2000, sword: 3000, archer: 2000 });
     see(s, plan, b);
     expect(planStrike(s, ta, plan, def)).toBeNull();
     b.troops = units({});
     see(s, plan, b);
-    a.troops = units({ axe: 20 });
+    a.troops = units({ axe: 100 });
     expect(planStrike(s, ta, plan, def)).toBeNull();
     expect(s.movements).toHaveLength(0);
   });
 
   it('goes by what it saw: defenders who arrived since are a surprise', () => {
     const { s, ta, a, b, plan, def } = twoClans();
-    a.troops = units({ axe: 250, lightCav: 60 });
-    b.troops = units({ spear: 10 });
+    a.troops = units({ axe: 1250, lightCav: 300 });
+    b.troops = units({ spear: 50 });
     see(s, plan, b);
-    b.troops = units({ spear: 500, sword: 500 });
-    expect(believed(s, plan, b)!.troops.spear).toBe(10);
+    b.troops = units({ spear: 2500, sword: 2500 });
+    expect(believed(s, plan, b)!.troops.spear).toBe(50);
     expect(planStrike(s, ta, plan, def)?.id).toBe(b.id);
   });
 
@@ -194,13 +203,13 @@ describe('scouting and strikes', () => {
     t.personality = 'aggressor';
     t.attitude.player = -80;
     const cap = villagesOf(s, t.id)[0];
-    cap.x = s.villages.v1.x + 8;
+    cap.x = s.villages.v1.x + 8 * inland(s, s.villages.v1);
     cap.y = s.villages.v1.y;
-    cap.troops = units({ axe: 300 });
+    cap.troops = units({ axe: 1500 });
     const plan = planOf(t);
     see(s, plan, s.villages.v1);
     expect(planStrike(s, t, plan, PERSONALITIES.aggressor)?.id).toBe('v1');
-    expect(from(s, cap, 'assault')[0].troops.axe).toBe(180);
+    expect(from(s, cap, 'assault')[0].troops.axe).toBe(900);
   });
 });
 
@@ -210,9 +219,9 @@ describe('joint strikes', () => {
     const a2 = secondVillage(s, ta.id, a, 3);
     plan.roles = { [a.id]: 'offense', [a2.id]: 'offense' };
     plan.plannedAt = s.time;
-    a.troops = units({ axe: 260 });
-    a2.troops = units({ axe: 260 });
-    b.troops = units({ sword: 170 });
+    a.troops = units({ axe: 1300 });
+    a2.troops = units({ axe: 1300 });
+    b.troops = units({ sword: 850 });
     b.buildings.wall = 0;
     see(s, plan, b);
     expect(planStrike(s, ta, plan, def)?.id).toBe(b.id);
@@ -229,8 +238,8 @@ describe('joint strikes', () => {
 
   it('a Noble train follows a clearing army and takes the village', () => {
     const { s, ta, a, b, plan, def } = twoClans();
-    a.troops = units({ axe: 350, lightCav: 60, noble: 2 });
-    b.troops = units({ spear: 15 });
+    a.troops = units({ axe: 1750, lightCav: 300, noble: 2 });
+    b.troops = units({ spear: 75 });
     b.loyalty = 30;
     b.buildings.wall = 0;
     see(s, plan, b);
@@ -247,8 +256,8 @@ describe('joint strikes', () => {
 
   it('is called off when a pact is sworn before the armies set out', () => {
     const { s, ta, tb, a, b, plan, def } = twoClans();
-    a.troops = units({ axe: 350, lightCav: 60, noble: 1 });
-    b.troops = units({ spear: 15 });
+    a.troops = units({ axe: 1750, lightCav: 300, noble: 1 });
+    b.troops = units({ spear: 75 });
     see(s, plan, b);
     expect(planConquest(s, ta, plan, def)).toBe(true);
     const waiting = plan.operation!.waves.filter((w) => !w.sent).length;

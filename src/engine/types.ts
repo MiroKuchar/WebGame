@@ -1,3 +1,4 @@
+import type { PostId } from '../data/allianceTexts';
 import type { CultureId } from '../data/cultures';
 import type { RelicId } from '../data/relics';
 import type { BuildingId } from '../data/buildings';
@@ -11,7 +12,7 @@ import type { AchievementId } from '../data/achievements';
 import type { WorldSpeed } from '../data/speed';
 
 /** Bump when the save shape changes. Older saves are then refused. */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 13;
 
 export type VillageId = string;
 export type TribeId = `t${number}`;
@@ -24,14 +25,37 @@ export interface Alliance {
   id: AllianceId;
   name: string;
   color: string;
-  /** In order of joining; the first leads. */
+  /** Two to four letters, shown before the name. */
+  tag: string;
+  /** What the leader wrote on the alliance's page; both may be empty. */
+  motto: string;
+  about: string;
+  /** The first leads; the others in order of joining. */
   members: Owner[];
+  /** Who holds which post. */
+  posts: Partial<Record<PostId, Owner>>;
+  /** Game hour each member came in. */
+  joined: Partial<Record<Owner, number>>;
+  /** What happened to the alliance, oldest first. */
+  history: AllianceEvent[];
   /** Members that were beaten into it. They do not count towards the member limit. */
   submitted: Owner[];
   foundedAt: number;
   /** The side its members go to war with. */
   target?: Side;
   targetAt?: number;
+}
+
+export interface AllianceEvent {
+  at: number;
+  kind: 'founded' | 'joined' | 'submitted' | 'merged' | 'left' | 'sentAway' | 'fell' | 'leads' | 'post' | 'war' | 'peace';
+  /** The member it is about. */
+  who?: Owner;
+  post?: PostId;
+  /** The side a war is with. */
+  side?: Side;
+  /** That side's name, or the merged alliance's, as it was then. */
+  name?: string;
 }
 
 /** A rival tribe run by the computer. */
@@ -49,8 +73,11 @@ export interface Tribe {
   alliance?: AllianceId;
   /** Game hour it last refused to enter an alliance with the player. */
   refusedAt?: number;
-  /** Game hour the tribe lost its last village. */
+  /** Game hour the tribe lost its last village and found no place to start again. */
   fallen?: number;
+  /** How often it lost everything and started again, and when it last did. */
+  restarts?: number;
+  restartedAt?: number;
   /** What the clan knows and intends. Made when it first takes its turn. */
   ai?: ClanPlan;
 }
@@ -93,6 +120,8 @@ export interface OperationWave {
   departAt: number;
   landAt: number;
   sent?: boolean;
+  /** An ally's army that could not come. */
+  missed?: boolean;
 }
 
 /** Several armies timed to land together: clearing waves first, Nobles last. */
@@ -184,6 +213,12 @@ export interface Village {
   traits: TraitId[];
   /** How the village defends itself (player villages). */
   doctrine: DoctrineId;
+  /** Troops of other villages stationed here, by the village that sent (and feeds) them. */
+  guests?: Record<VillageId, UnitCounts>;
+  /** Villages where troops of this one are stationed. */
+  abroad?: VillageId[];
+  /** The hour the guardians next ride out at this village, when it lies in sight of a shrine they hold. */
+  wrathAt?: number;
   /** Only for relic shrines: the relic kept here. Whoever owns the village holds it. */
   relic?: RelicId;
   /** Only for oases: wild land guarded by beasts. Its owner stays 'barbarian'; a player village may hold it. */
@@ -239,11 +274,13 @@ export interface World {
   terrain: string;
   /** One char per tile: '1' explored, '0' not. */
   explored: string;
+  /** Radius of the relic land in the middle (not in lands made before it existed). */
+  heart?: number;
 }
 
 export type BattleMission = 'raid' | 'assault';
-/** Missions troops can be sent on. 'reinforce' moves troops into another of your villages for good. */
-export type ArmyMission = 'scout' | BattleMission | 'reinforce';
+/** Missions troops can be sent on. 'reinforce' moves troops into another of your villages for good; 'support' stations them there, or with an ally. */
+export type ArmyMission = 'scout' | BattleMission | 'reinforce' | 'support';
 
 export interface Movement {
   id: string;
@@ -466,6 +503,8 @@ export interface GameState {
   dominion?: { side: Side; since: number };
   alliances: Record<AllianceId, Alliance>;
   playerAlliance?: AllianceId;
+  /** Owners who started again and may not be attacked before this game hour. */
+  safeUntil?: Partial<Record<Owner, number>>;
   /** Guided goals for new players. */
   quests: QuestState;
   /** Set when the game is over. `by` is the winner when the player lost to a tribe. */
@@ -573,6 +612,7 @@ export type GameAction =
   | { type: 'cancelQueueItem'; villageId: VillageId; index: number }
   | { type: 'train'; villageId: VillageId; unitId: UnitId; count: number }
   | { type: 'cancelTraining'; villageId: VillageId; building: TrainingBuilding; index: number }
+  | { type: 'recallTroops'; homeId: VillageId; hostId: VillageId }
   | { type: 'sendArmy'; fromId: VillageId; toId: VillageId; troops: UnitCounts; mission: ArmyMission; plan?: BattlePlan; warlord?: boolean }
   | { type: 'sendResources'; fromId: VillageId; toId: VillageId; resources: Resources }
   | { type: 'exchange'; villageId: VillageId; give: ResourceKey; get: ResourceKey; amount: number }
@@ -586,6 +626,8 @@ export type GameAction =
   | { type: 'inviteClan'; tribeId: TribeId }
   | { type: 'joinAlliance'; allianceId: AllianceId }
   | { type: 'leaveAlliance' }
+  | { type: 'editAlliance'; name: string; tag: string; motto: string; about: string }
+  | { type: 'givePost'; post: PostId; to: Owner | null }
   | { type: 'expelClan'; tribeId: TribeId }
   | { type: 'demandSubmission'; tribeId: TribeId }
   /** The leader names the alliance's enemy (null for peace). */

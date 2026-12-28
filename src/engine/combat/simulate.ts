@@ -7,7 +7,7 @@ import type { BattleMission, BattleResult, BattleRound } from '../types';
 import { NEUTRAL_MODS, neutralEffects, type BattleEffects, type Mods } from './modifiers';
 
 /** Every village defends a little on its own (militia, terrain). Multiplied by the wall. */
-export const BASE_VILLAGE_DEFENSE = 10;
+export const BASE_VILLAGE_DEFENSE = 50;
 /** Exponent of the power ratio. Higher = the stronger side loses less. */
 export const LOSS_EXPONENT = 1.5;
 /** The winner's natural casualties grow with (loser ÷ winner) to this power. */
@@ -103,11 +103,11 @@ function unitDefense(defender: UnitCounts, attacker: UnitCounts, mods: Mods): nu
 
 /** Wall levels a number of Rams knock down during a battle. Higher walls take more Rams per level. */
 export const ramDamage = (rams: number, wallLevel: number, factor = 1): number =>
-  wallLevel <= 0 || rams <= 0 ? 0 : Math.min(wallLevel, (rams * factor) / (2 + 0.5 * wallLevel));
+  wallLevel <= 0 || rams <= 0 ? 0 : Math.min(wallLevel, (rams * factor) / (10 + 2.5 * wallLevel));
 
 /** Building levels surviving Catapults knock down. Bigger buildings take more. */
 export const catapultDamage = (catapults: number, level: number): number =>
-  level <= 0 || catapults <= 0 ? 0 : Math.min(level, Math.floor(catapults / (3 + 0.5 * level)));
+  level <= 0 || catapults <= 0 ? 0 : Math.min(level, Math.floor(catapults / (15 + 2.5 * level)));
 
 /** Defense power of a village (units + base, times the wall). Used for display, the AI and tests. */
 export function defensePower(defender: UnitCounts, attacker: UnitCounts, wallLevel: number): number {

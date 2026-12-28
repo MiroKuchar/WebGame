@@ -131,20 +131,20 @@ export interface LedgerRow {
 
 export function ledgerRow(state: GameState, id: TribeId): LedgerRow {
   const vs = villagesOf(state, id);
-  const own = new Set(vs.map((v) => v.id));
   let production = zeroResources();
   let stores = zeroResources();
   let caps = zeroResources();
   let upkeep = 0;
   let troopsHome = 0;
+  let troopsAway = 0;
   for (const v of vs) {
     production = addResources(production, netProduction(state, v));
     stores = addResources(stores, v.resources);
     caps = addResources(caps, storageCaps(v));
     upkeep += grainUpkeep(state, v);
     troopsHome += totalUnits(v.troops);
+    troopsAway += totalUnits(ownedTroops(state, v)) - totalUnits(v.troops);
   }
-  const troopsAway = state.movements.reduce((n, m) => n + (own.has(m.homeId) && m.kind !== 'trade' ? totalUnits(m.troops) : 0), 0);
   const st = standing(state, id);
   const levels = state.research[id]?.levels ?? {};
   return {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { emptyUnits } from '../data/units';
 import { storageCapacity } from '../data/buildings';
 import { FIELD_BASE_COST, FIELD_PRODUCTION, fieldOutput, MAX_FIELD_LEVEL } from '../data/fields';
 import { applyAction } from './actions';
@@ -56,8 +57,10 @@ describe('production', () => {
   });
 
   it('never exceeds storage', () => {
-    // Without rivals nobody plunders the idle player, so the stores fill up to the cap.
-    const s = endTurns(withoutRivals(newGame(1)), 100);
+    // With nobody to plunder the idle player, the stores fill up to the cap.
+    const alone = withoutRivals(newGame(1));
+    for (const v of Object.values(alone.villages)) if (v.barbarian) [v.troops, v.barbarian.garrison] = [emptyUnits(), emptyUnits()];
+    const s = endTurns(alone, 100);
     expect(s.villages.v1.resources.timber).toBe(storageCapacity(0));
     const withRivals = endTurns(newGame(1), 100);
     for (const v of Object.values(withRivals.villages)) {
@@ -78,7 +81,7 @@ describe('construction', () => {
     expect(s.villages.v1.fields.timber).toBe(1);
     expect(s.villages.v1.queue).toHaveLength(0);
     expect(grossProduction(s.villages.v1).timber).toBe(FIELD_PRODUCTION[1]);
-    expect(s.log.at(-1)?.text).toMatch(/level 1/);
+    expect(s.log.some((e) => e.kind === 'construction' && /level 1/.test(e.text))).toBe(true);
   });
 
   it('queues the same target twice at increasing levels and limits the queue', () => {

@@ -29,13 +29,21 @@ export const RELICS_TO_WIN = 4;
 export const RELIC_HOLD_HOURS = 24;
 
 /** The guardians of a shrine. */
-export const SHRINE_GARRISON: UnitCounts = { ...emptyUnits(), spear: 28, sword: 16, axe: 10, archer: 22, lightCav: 5, scout: 5 };
-/** Every SHRINE_GROWTH_EVERY game hours, unclaimed shrines gather more guardians. */
-export const SHRINE_GROWTH = 1.03;
-export const SHRINE_GROWTH_EVERY = 10;
+export const SHRINE_GARRISON: UnitCounts = { ...emptyUnits(), warden: 320, knight: 90 };
+/** What rides out at each village settled too near. */
+export const SHRINE_HOST: UnitCounts = { ...emptyUnits(), warden: 100, knight: 80 };
+/** Every GUARD_GROWTH_EVERY game hours shrines and their hosts grow by this much, up to GUARD_GROWTH_MAX times. */
+export const GUARD_GROWTH = 1.015;
+export const GUARD_GROWTH_EVERY = 10;
+export const GUARD_GROWTH_MAX = 3;
+/** Guardians attack villages this near to a shrine they hold; and only from that near can Nobles win it. */
+export const GUARD_RANGE = 10;
+/** Every village in their sight is attacked this often (game hours), the first time that long after it was settled. */
+export const GUARD_EVERY = 24;
+/** Loyalty a village loses when the guardians win there; it does not recover before they come again. At 0 its people go back to the wild. */
+export const GUARD_LOYALTY = 50;
+/** Shrines and the barbarian camps around them are held by few: their loyalty never rises above this, so two or three Nobles win one. */
+export const GUARDED_LOYALTY = 40;
 export const SHRINE_WALL = 5;
-/** Shrines are this far from home (and at least SHRINE_RIVAL_GAP from every rival capital). */
-export const SHRINE_DISTANCE: [min: number, max: number] = [12, 22];
-export const SHRINE_RIVAL_GAP = 7;
 /** Guardians come back slower than camp garrisons. */
-export const SHRINE_REGEN = 0.04;
+export const SHRINE_REGEN = 0.02;

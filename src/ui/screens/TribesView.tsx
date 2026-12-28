@@ -136,7 +136,8 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
   const answer = pactAnswer(game, tribe.id);
   const ally = allied(game, 'player', tribe.id);
   const theirs = allianceOf(game, tribe.id);
-  const lead = allianceOf(game, 'player')?.members[0] === 'player';
+  const ours = allianceOf(game, 'player');
+  const lead = ours && (ours.members[0] === 'player' || ours.posts.envoy === 'player');
   const invite = checkInvite(game, tribe.id);
   const yields = submissionAnswer(game, tribe.id, sideOf(game, 'player'));
 
@@ -229,8 +230,8 @@ function TribeCard({ game, tribe, village }: { game: GameState; tribe: Tribe; vi
           </button>
         )}
         <button onClick={() => setTributeOpen(true)}>Send tribute…</button>
-        {lead && !ally && !theirs && (
-          <button disabled={!invite.ok} title={invite.ok ? `${tribe.chieftain} would join` : invite.reason} onClick={() => dispatch({ type: 'inviteClan', tribeId: tribe.id })}>
+        {lead && !ally && (
+          <button disabled={!invite.ok} title={invite.ok ? (theirs ? `${tribe.chieftain} would leave ${theirs.name} for you. Its other clans will like you less` : `${tribe.chieftain} would join`) : invite.reason} onClick={() => dispatch({ type: 'inviteClan', tribeId: tribe.id })}>
             Invite to alliance
           </button>
         )}

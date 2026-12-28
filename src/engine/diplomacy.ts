@@ -84,7 +84,7 @@ export function standing(state: GameState, owner: Owner): Standing {
   const vs = villagesOf(state, owner);
   const pop = vs.reduce((s, v) => s + population(v), 0);
   const m = vs.reduce((s, v) => s + might(ownedTroops(state, v)), 0);
-  return { owner, villages: vs.length, population: pop, might: Math.round(m), score: Math.round(pop + m / 25) };
+  return { owner, villages: vs.length, population: pop, might: Math.round(m), score: Math.round(pop + m / 125) };
 }
 
 /** Player and every living tribe, strongest first. */

@@ -1,3 +1,5 @@
+import { GuardNote } from '../components/GuardNote';
+import { Guests, StationedTroops } from '../components/Support';
 import { useEffect, useState } from 'react';
 import { whenText } from '../../engine/calendar';
 import { BUILDING_IDS, BUILDINGS } from '../../data/buildings';
@@ -12,7 +14,7 @@ import { totalUnits } from '../../engine/army';
 import { attitude, findPact, standing } from '../../engine/diplomacy';
 import { villagesOf } from '../../engine/lookup';
 import { relicsOf } from '../../engine/realm';
-import type { BattleReport, GameState, Movement, Owner, Report, TribeId } from '../../engine/types';
+import type { GameState, Movement, Owner, Report, TribeId } from '../../engine/types';
 import { knownVillage, type Known, type VillageFacts } from '../../engine/villageFacts';
 import { totalsOf } from '../../engine/worldStats';
 import { useGame, useGameState } from '../../store/gameStore';
@@ -25,11 +27,14 @@ import { Icon } from '../icons/Icon';
 import { TERRAIN_NAME } from '../map/mapDraw';
 import { villageKind } from '../map/villageKind';
 import { VillagePicture } from '../map/VillagePicture';
+import { AllianceDossier } from './AllianceDossier';
+import { rankOf } from './allianceRank';
 import { ClanLink, VillageLink } from './Links';
-import { enterVillage, openReportAnywhere, showOnMap, useDossier } from './store';
+import { RecentBattles, ReportList } from './ReportLists';
+import { enterVillage, showOnMap, useDossier } from './store';
 
 /*
- * The details window: one village or one clan, opened from any name in the game. It shows only what the
+ * The details window: one village, clan or alliance, opened from any name in the game. It shows only what the
  * viewer may know (see knownVillage): an observer sees everything, a player their own villages in full and
  * the rest as far as scouts and battles have revealed.
  */
@@ -63,7 +68,9 @@ export function DossierOverlay() {
             <Icon name="close" />
           </button>
         </div>
-        {current.kind === 'village' ? <VillageDossier key={current.id} id={current.id} /> : <ClanDossier key={current.id} owner={current.id} />}
+        {current.kind === 'village' && <VillageDossier key={current.id} id={current.id} />}
+        {current.kind === 'clan' && <ClanDossier key={current.id} owner={current.id} />}
+        {current.kind === 'alliance' && <AllianceDossier key={current.id} id={current.id} />}
       </div>
     </div>
   );
@@ -138,7 +145,7 @@ function VillageDossier({ id }: { id: string }) {
       <div className="dossier-page">
         {tab === 'Overview' && <VillageOverview game={game} facts={facts} />}
         {tab === 'Buildings' && <VillageBuildings facts={facts} />}
-        {tab === 'Troops' && <VillageTroops facts={facts} />}
+        {tab === 'Troops' && <VillageTroops game={game} facts={facts} />}
         {tab === 'Battles' && <ReportList game={game} filter={(r) => about(r, v.id)} empty="No reports about this village." />}
       </div>
     </div>
@@ -178,6 +185,7 @@ function VillageOverview({ game, facts }: { game: GameState; facts: VillageFacts
             <Icon name={RELICS[v.relic].icon} /> Keeps the <strong>{RELICS[v.relic].name}</strong>: {RELICS[v.relic].effect}.
           </p>
         )}
+        <GuardNote game={game} v={v} />
         {v.oasis && (
           <p className="small">
             <Icon name={RESOURCE_INFO[v.oasis.kind].icon} /> +{Math.round(v.oasis.bonus * 100)}% {RESOURCE_INFO[v.oasis.kind].name} for the village that holds it
@@ -342,7 +350,7 @@ function MovementRow({ m, dir }: { m: Movement; dir: 'out' | 'in' }) {
   const verb = m.kind === 'return' ? 'returning' : m.kind === 'trade' ? 'goods' : m.kind;
   return (
     <li>
-      <Icon name={m.kind === 'return' ? 'back' : m.kind === 'reinforce' ? 'reinforce' : m.kind === 'trade' ? 'trade' : m.kind} />
+      <Icon name={m.kind === 'return' ? 'back' : m.kind === 'support' ? 'reinforce' : m.kind} />
       <span className="mv-what">
         {verb} {dir === 'out' ? 'to' : 'from'} <VillageLink id={other} />
       </span>
@@ -352,7 +360,7 @@ function MovementRow({ m, dir }: { m: Movement; dir: 'out' | 'in' }) {
   );
 }
 
-function VillageTroops({ facts }: { facts: VillageFacts }) {
+function VillageTroops({ game, facts }: { game: GameState; facts: VillageFacts }) {
   const t = facts.troops;
   const [refOut, rowsOut] = useFit<HTMLUListElement>(30, 2);
   const out = usePaged(facts.outgoing, rowsOut);
@@ -390,6 +398,19 @@ function VillageTroops({ facts }: { facts: VillageFacts }) {
               </tr>
             </tbody>
           </table>
+        )}
+        {facts.exact && facts.village.guests && (
+          <>
+            <h3>Standing guard here</h3>
+            <Guests game={game} village={facts.village} />
+          </>
+        )}
+        {!game.observer && facts.village.owner !== 'player' && <StationedTroops game={game} at={facts.village} />}
+        {facts.exact && facts.village.abroad && (
+          <>
+            <h3>On guard elsewhere</h3>
+            <StationedTroops game={game} from={facts.village} />
+          </>
         )}
       </section>
       <div className="dossier-cols">
@@ -432,57 +453,6 @@ export function VillageReports({ game, id }: { game: GameState; id: string }) {
   return <ReportList game={game} filter={(r) => about(r, id)} empty="No reports about this village yet." />;
 }
 
-/** Reports matching a filter, newest first; click one to read it. */
-function ReportList({ game, filter, empty }: { game: GameState; filter: (r: Report) => boolean; empty: string }) {
-  const list = game.reports.filter(filter).reverse();
-  const [ref, rows] = useFit<HTMLUListElement>(34, 3);
-  const paged = usePaged(list, rows);
-  return (
-    <section className="dossier-card fill">
-      <ul ref={ref} className="dossier-reports">
-        {list.length === 0 && <li className="muted small empty">{empty}</li>}
-        {paged.items.map((r) => (
-          <li key={r.id} className="clickable" onClick={() => openReportAnywhere(r.id)} title="Read the report">
-            <span className="muted small">{whenText(r.at)}</span>
-            {r.kind === 'scout' ? (
-              <>
-                <Icon name="scout" />
-                <span>
-                  Scouts from <VillageLink id={r.attackerVillageId} /> at <VillageLink id={r.targetVillageId} />
-                </span>
-                <span className={r.seen ? 'good small' : 'bad small'}>{r.seen ? 'seen' : 'caught'}</span>
-              </>
-            ) : (
-              <BattleLine r={r} />
-            )}
-          </li>
-        ))}
-      </ul>
-      <Pager {...paged} />
-    </section>
-  );
-}
-
-function BattleLine({ r }: { r: BattleReport }) {
-  const loot = RESOURCE_KEYS.reduce((n, k) => n + r.loot[k], 0);
-  // Green or red only from the player's side; others' battles stay neutral.
-  const mine = r.attackerOwner === 'player' ? r.attackerWon : r.defenderOwner === 'player' ? !r.attackerWon : undefined;
-  const tone = mine === undefined ? 'muted small' : mine ? 'good small' : 'bad small';
-  const result = r.captured ? 'captured' : r.attackerWon ? (r.mission === 'raid' ? 'raiders won' : 'stormed') : 'held';
-  return (
-    <>
-      <Icon name={r.mission === 'raid' ? 'raid' : 'assault'} />
-      <span>
-        <VillageLink id={r.attackerVillageId} /> {r.mission === 'raid' ? 'raided' : 'assaulted'} <VillageLink id={r.defenderVillageId} />
-      </span>
-      <span className={tone}>
-        {result}
-        {loot > 0 && ` · ${fmt(loot)} loot`}
-      </span>
-    </>
-  );
-}
-
 const CLAN_TABS = ['Overview', 'Villages', 'History', 'Battles'] as const;
 type ClanTab = (typeof CLAN_TABS)[number];
 
@@ -505,6 +475,8 @@ function ClanDossier({ owner }: { owner: Owner }) {
           <p className="small">
             {CULTURES[t.culture].name} <Help to={`culture:${t.culture}`} /> · {PERSONALITIES[t.personality].name} <Help to={`nature:${t.personality}`} /> · led by{' '}
             {t.chieftain}
+            {game.safeUntil?.[id] !== undefined && game.safeUntil[id]! > game.time && <span className="rel ok"> protected until {whenText(game.safeUntil[id]!)}</span>}
+            {t.restarts !== undefined && <span className="muted"> · started again on {whenText(t.restartedAt!)}{t.restarts > 1 ? ` (${t.restarts} times so far)` : ''}</span>}
             {t.fallen !== undefined && <span className="bad"> · fell on {whenText(t.fallen)}</span>}
           </p>
         </div>
@@ -567,7 +539,7 @@ function ClanOverview({ game, id, villages, people, might }: { game: GameState; 
           </span>
           {production !== null && (
             <span title="Resources made an hour">
-              <Icon name="grain" /> {fmt(production)}/day
+              <Icon name="grain" /> {fmt(production)} an hour
             </span>
           )}
         </div>
@@ -578,7 +550,7 @@ function ClanOverview({ game, id, villages, people, might }: { game: GameState; 
           </p>
         )}
         <p className="small">
-          Alliance: {t.alliance ? <ClanLink owner={t.alliance} /> : 'none'}
+          Alliance: {t.alliance ? <><ClanLink owner={t.alliance} /> <span className="muted">({rankOf(game.alliances[t.alliance], id).name})</span></> : 'none'}
         </p>
         <p className="small">
           Pacts:{' '}
@@ -721,35 +693,6 @@ function ClanHistory({ game, id }: { game: GameState; id: TribeId }) {
       />
       <LineChart unit="resources" caption={<><Icon name="crate" /> In store</>} series={series('Stores', (p) => RESOURCE_KEYS.reduce((n, k) => n + p.stores[k], 0))} />
     </div>
-  );
-}
-
-/** The last few reports matching a filter, as plain lines (the Battles tab has them all). */
-function RecentBattles({ game, filter }: { game: GameState; filter: (r: Report) => boolean }) {
-  const list = game.reports.filter(filter).slice(-4).reverse();
-  if (!list.length) return null;
-  return (
-    <>
-      <h3>Latest battles</h3>
-      <ul className="dossier-reports recent">
-        {list.map((r) => (
-          <li key={r.id} className="clickable" onClick={() => openReportAnywhere(r.id)} title="Read the report">
-            <span className="muted small">{whenText(r.at)}</span>
-            {r.kind === 'scout' ? (
-              <>
-                <Icon name="scout" />
-                <span>
-                  Scouts at <VillageLink id={r.targetVillageId} />
-                </span>
-                <span className={r.seen ? 'good small' : 'bad small'}>{r.seen ? 'seen' : 'caught'}</span>
-              </>
-            ) : (
-              <BattleLine r={r} />
-            )}
-          </li>
-        ))}
-      </ul>
-    </>
   );
 }
 

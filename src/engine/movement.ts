@@ -7,8 +7,13 @@ import { addUnits, armySpeed, carryCapacity, describeUnits, hasUnits, subUnits, 
 import { applyLeader, planEffects, planProblems } from './combat/modifiers';
 import { catapultDamage, ramDamage, simulateBattle, takeLoot } from './combat/simulate';
 import { startBuilding } from './construction';
-import { captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_HOURS } from './conquest';
+import { backToTheWild, captureVillage, envoyLoyaltyHit, morale, realmPopulation, UNREST_HOURS } from './conquest';
 import { allied } from './alliance';
+import { whenText } from './calendar';
+import { GUARD_EVERY, GUARD_LOYALTY, GUARD_RANGE } from '../data/relics';
+import { hasRelicLand } from './guardians';
+import { addGuests, garrisonOf, loseTroops, mayStation } from './guests';
+import { isSafe } from './restart';
 import { hasPact, ownerName, recordGrievance } from './diplomacy';
 import { recordClanBattle, recordClanScouting } from './aiIntel';
 import { DEFENDING_SCOUT_STRENGTH, observe, recordBattleIntel, recordSnapshot, tierForSurvivors } from './intel';
@@ -48,7 +53,13 @@ export function checkSend(
   if (!to) return fail('Unknown target');
   if (to.id === from.id) return fail('Choose another village as the target');
   if (mission === 'reinforce' && to.owner !== from.owner) return fail('You can only reinforce your own villages');
-  if (mission !== 'reinforce' && to.owner === from.owner) return fail('That village is yours. Choose Reinforce');
+  if (mission === 'support' && !mayStation(state, from.owner, to.owner)) return fail('You can only support your own villages and your allies');
+  if (mission === 'support' && troops.noble > 0) return fail('Nobles do not stand guard for others');
+  if (mission !== 'reinforce' && mission !== 'support' && to.owner === from.owner) return fail('That village is yours. Choose Reinforce');
+  if ((mission === 'raid' || mission === 'assault') && isSafe(state, to.owner)) return fail(`${ownerName(state, to.owner)} started again and is protected until ${whenText(state.safeUntil![to.owner]!)}`);
+  if (troops.noble > 0 && mission === 'assault' && to.relic && to.owner === 'barbarian' && hasRelicLand(state) && distance(from, to) > GUARD_RANGE) {
+    return fail(`Only Nobles from a village within ${GUARD_RANGE} tiles can win a shrine from its guardians. Settle nearby first`);
+  }
   if (from.owner === 'player' && !isExplored(state.world, to.x, to.y)) return fail('Target is not explored');
   if ((mission === 'raid' || mission === 'assault') && hasPact(state, from.owner, to.owner)) {
     if (allied(state, from.owner, to.owner)) return fail(`${ownerName(state, to.owner)} is in your alliance`);
@@ -62,6 +73,7 @@ export function checkSend(
   if (warlord) {
     if (from.owner !== 'player') return fail('Only your tribe has a Hero');
     if (mission === 'scout') return fail('The Hero does not scout');
+    if (mission === 'support') return fail('The Hero does not stand guard for others');
     const lead = canLead(state, fromId);
     if (!lead.ok) return fail(lead.reason);
   }
@@ -93,6 +105,8 @@ export function sendArmy(
   const check = checkSend(state, fromId, toId, troops, mission, plan, warlord);
   if (!check.ok) throw new Error(check.reason);
   if (warlord) state.warlord.away = true;
+  // Whoever goes to war gives up the protection of a new start.
+  if ((mission === 'raid' || mission === 'assault') && state.villages[toId].owner !== 'barbarian') delete state.safeUntil?.[state.villages[fromId].owner];
   const from = state.villages[fromId];
   from.troops = subUnits(from.troops, troops);
   const m: Movement = {
@@ -124,6 +138,9 @@ export function resolveArrival(state: GameState, m: Movement, rng: Rng, events: 
         break;
       case 'reinforce':
         arriveReinforcement(state, m, events);
+        break;
+      case 'support':
+        arriveSupport(state, m, events);
         break;
       case 'trade': {
         const [delivered, back] = deliverGoods(state, m);
@@ -210,6 +227,22 @@ function arriveReinforcement(state: GameState, m: Movement, events: GameEvent[])
     ? `${state.warlord.name}${totalUnits(m.troops) > 0 ? ` with ${describeUnits(m.troops)}` : ''}`
     : describeUnits(m.troops);
   events.push({ at: state.time, kind: 'army', villageId: target.id, text: `${who} from ${home.name} ${m.warlord ? 'arrived in' : 'joined'} ${target.name}.` });
+}
+
+/** Troops take up their post in an ally's village, or one of their own. They stay their home's. */
+function arriveSupport(state: GameState, m: Movement, events: GameEvent[]): void {
+  const target = state.villages[m.toId];
+  const home = state.villages[m.homeId];
+  if (!target || !home) return;
+  if (!mayStation(state, home.owner, target.owner)) {
+    sendHome(state, m, target, home, m.troops);
+    return;
+  }
+  if (target.id === home.id) home.troops = addUnits(home.troops, m.troops);
+  else addGuests(state, target, home.id, m.troops);
+  if (home.owner !== 'player' && target.owner !== 'player') return;
+  const whose = home.owner === 'player' ? `Your ${describeUnits(m.troops)}` : `${describeUnits(m.troops)} of ${ownerName(state, home.owner)}`;
+  events.push({ at: state.time, kind: 'army', villageId: target.owner === 'player' ? target.id : home.id, text: `${whose} now stand guard in ${target.name}.` });
 }
 
 /**
@@ -306,7 +339,9 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
     return;
   }
 
-  const involvesPlayer = home.owner === 'player' || target.owner === 'player';
+  // The player's troops standing guard in an ally's village fight there too.
+  const helping = target.owner !== 'player' && Object.keys(target.guests ?? {}).some((id) => state.villages[id].owner === 'player');
+  const involvesPlayer = home.owner === 'player' || target.owner === 'player' || helping;
   const plan = m.plan ?? defaultPlan(mission);
   const doctrine = target.owner === 'player' ? target.doctrine : 'hold';
   const effects = planEffects(plan, target.traits, doctrine);
@@ -320,12 +355,12 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   const defends = !leads && target.owner === 'player' && warlordAt(state, target.id);
   if (leads) applyLeader(effects, leaderBonus(w, target));
   effects.all.def *= guardBonus(state, target);
-  const defenders = { ...target.troops };
+  const defenders = { ...garrisonOf(target) };
   const outcome = simulateBattle(
     { mission, attacker: m.troops, defender: defenders, wallLevel: target.buildings.wall, effects, retreatAt: plan.retreatAt },
     rng,
   );
-  target.troops = subUnits(target.troops, outcome.defenderLosses);
+  loseTroops(state, target, outcome.defenderLosses);
   const survivors = subUnits(m.troops, outcome.attackerLosses);
 
   // Rams and catapults leave lasting damage after a won assault.
@@ -340,6 +375,16 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
     const before = target.loyalty;
     target.loyalty = Math.max(0, before - envoyLoyaltyHit(rng, survivors.noble, realm.envoy));
     target.unrestUntil = state.time + UNREST_HOURS;
+    loyalty = { before, after: target.loyalty };
+    captured = target.loyalty <= 0;
+  }
+
+  // The guardians come to drive settlers out: beaten twice, a village goes back to the wild.
+  const wrath = home.relic !== undefined && home.owner === 'barbarian';
+  if (wrath && outcome.attackerWon) {
+    const before = target.loyalty;
+    target.loyalty = Math.max(0, before - GUARD_LOYALTY);
+    target.unrestUntil = state.time + GUARD_EVERY + 2;
     loyalty = { before, after: target.loyalty };
     captured = target.loyalty <= 0;
   }
@@ -393,7 +438,10 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   if (!involvesPlayer && !state.observer) {
     // Battles between other tribes and camps are not reported to the player (an observer sees them all).
     if (captured && attackerOwner !== 'barbarian') captureVillage(state, target, attackerOwner, { ...survivors, noble: 0 }, rng, events);
-    else sendHome(state, m, target, home, survivors, loot);
+    else {
+      if (captured) backToTheWild(state, target, rng, events);
+      sendHome(state, m, target, home, survivors, loot);
+    }
     return;
   }
 
@@ -435,14 +483,16 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
   if (state.observer) tallyBattle(state, report);
 
   const missionName = mission === 'raid' ? 'Raid' : 'Assault';
-  if (involvesPlayer) events.push(
+  if (helping && home.owner !== 'player') {
+    events.push({ at: state.time, kind: 'battle', villageId: target.id, reportId: report.id, text: `Your troops fought for ${ownerName(state, target.owner)} at ${target.name}: ${outcome.attackerWon ? 'the village was overrun' : 'the attack was beaten off'}.` });
+  } else if (involvesPlayer) events.push(
     target.owner === 'player'
       ? {
           at: state.time,
           kind: outcome.attackerWon ? 'warning' : 'battle',
           villageId: target.id,
           reportId: report.id,
-          text: `${home.name}${home.owner !== 'barbarian' ? ` (${ownerName(state, home.owner)})` : ''} attacked ${target.name}: ${outcome.attackerWon ? (captured ? 'the village fell' : 'the village was plundered') : 'the attack was beaten off'}.`,
+          text: `${home.name}${home.owner !== 'barbarian' ? ` (${ownerName(state, home.owner)})` : ''} attacked ${target.name}: ${outcome.attackerWon ? (captured ? (wrath ? 'its people were driven out' : 'the village fell') : 'the village was plundered') : 'the attack was beaten off'}.`,
         }
       : {
           at: state.time,
@@ -462,6 +512,7 @@ function arriveAtTarget(state: GameState, m: Movement, rng: Rng, events: GameEve
     }
     return;
   }
+  if (captured) backToTheWild(state, target, rng, events);
   sendHome(state, m, target, home, survivors, loot);
 }
 

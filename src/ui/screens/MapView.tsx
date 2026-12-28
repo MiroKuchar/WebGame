@@ -35,6 +35,10 @@ import { VillagePicture } from '../map/VillagePicture';
 import { WorldMap } from '../map/WorldMap';
 import { ClanLink } from '../dossier/Links';
 import { openVillage } from '../dossier/store';
+import { allied } from '../../engine/alliance';
+import { isSafe } from '../../engine/restart';
+import { GuardNote } from '../components/GuardNote';
+import { Guests, StationedTroops } from '../components/Support';
 
 export function MapView({ village }: { village: Village }) {
   const game = useGameState();
@@ -70,7 +74,7 @@ function ActionButtons({ target, missions, onAct }: { target: Village; missions:
   return (
     <div className="send-actions">
       {missions.map((m) => (
-        <button key={m} className={m === 'raid' || m === 'reinforce' ? 'primary' : ''} onClick={() => onAct(target.id, m)}>
+        <button key={m} className={m === 'raid' || m === 'reinforce' || m === 'support' ? 'primary' : ''} onClick={() => onAct(target.id, m)}>
           <Icon name={MISSIONS[m].icon} /> {MISSIONS[m].label}
         </button>
       ))}
@@ -139,6 +143,8 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
             </button>
           )}
         </div>
+        <GuardNote game={game} v={v} />
+        {v.guests && <Guests game={game} village={v} />}
       </section>
     );
   }
@@ -171,8 +177,7 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
       </p>
       {v.relic && (
         <p className="relic-note small">
-          <Icon name={RELICS[v.relic].icon} /> Keeps the <strong>{RELICS[v.relic].name}</strong>: {RELICS[v.relic].effect}. Its guardians never leave and grow
-          stronger with time.
+          <Icon name={RELICS[v.relic].icon} /> Keeps the <strong>{RELICS[v.relic].name}</strong>: {RELICS[v.relic].effect}. {v.owner === 'barbarian' ? 'Its guardians grow stronger with time.' : 'Whoever holds this village holds the relic.'}
         </p>
       )}
       {tribe && (
@@ -187,9 +192,12 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
           </button>
         </p>
       )}
+      <GuardNote game={game} v={v} />
+      {isSafe(game, v.owner) && <p className="small rel ok">Started again: nobody may attack them until {whenText(game.safeUntil![v.owner]!)}.</p>}
+      <StationedTroops game={game} at={v} />
       <IntelPanel game={game} village={v} />
       <div className="row-between">
-        <ActionButtons target={v} missions={['scout', 'raid', 'assault']} onAct={onAct} />
+        <ActionButtons target={v} missions={allied(game, 'player', v.owner) ? ['support', 'scout'] : ['scout', 'raid', 'assault']} onAct={onAct} />
         <button onClick={() => openVillage(v.id)} title="Everything you know about this village">
           <Icon name="eye" /> Details
         </button>
@@ -198,10 +206,14 @@ function TilePanel({ game, home, selection, onAct }: { game: GameState; home: Vi
   );
 }
 
+/** The Hero leads battles and moves between your villages, but neither scouts nor stands guard for others. */
+const heroMay = (mission: ArmyMission): boolean => mission !== 'scout' && mission !== 'support';
+
 /** Which units may go on a mission: only Scouts scout, Nobles never raid, siege engines never reinforce far. */
 const unitFits = (mission: ArmyMission, id: UnitId): boolean => {
   if (mission === 'scout') return id === 'scout';
   if (mission === 'reinforce') return true;
+  if (mission === 'support') return id !== 'noble';
   if (mission === 'raid') return id !== 'scout' && id !== 'noble';
   return id !== 'scout';
 };
@@ -218,6 +230,7 @@ const MISSIONS: Record<ArmyMission, { label: string; icon: string; help: string 
     icon: 'assault',
     help: 'Fight to break the garrison. Defenders who lose are wiped out. Rams lower the wall, catapults damage a building, Nobles win the village over.',
   },
+  support: { label: 'Support', icon: 'reinforce', help: 'They stand guard here and fight for the village, but stay yours: their home feeds them, and you can call them back.' },
   reinforce: { label: 'Reinforce', icon: 'reinforce', help: 'Move troops into this village for good. It will feed and command them.' },
 };
 
@@ -225,7 +238,7 @@ const MISSIONS: Record<ArmyMission, { label: string; icon: string; help: string 
 function WarRoom({ game, home, target, initial, onClose }: { game: GameState; home: Village; target: Village; initial: ArmyMission; onClose: () => void }) {
   const dispatch = useGame((s) => s.dispatch);
   const own = target.owner === 'player';
-  const missions: ArmyMission[] = own ? ['reinforce'] : target.oasis ? ['raid', 'assault'] : ['scout', 'raid', 'assault'];
+  const missions: ArmyMission[] = own ? ['reinforce', 'support'] : allied(game, 'player', target.owner) ? ['support', 'scout'] : target.oasis ? ['raid', 'assault'] : ['scout', 'raid', 'assault'];
   const lead = canLead(game, home.id);
   const [withHero, setWithHero] = useState(false);
   const hero = withHero && lead.ok;
@@ -255,7 +268,7 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
 
   const estimate = useMemo(() => estimateDefenders(game, target.id), [game, target.id]);
   const battleMission = mission === 'raid' || mission === 'assault' ? mission : null;
-  const check = checkSend(game, home.id, target.id, clamped, mission, battleMission ? plan : undefined, hero && mission !== 'scout');
+  const check = checkSend(game, home.id, target.id, clamped, mission, battleMission ? plan : undefined, hero && heroMay(mission));
   const leader = useMemo(() => (hero && battleMission ? leaderBonus(game.warlord, target) : undefined), [hero, battleMission, game.warlord, target]);
   // Loyalty when the army gets there: it recovers every turn on the way.
   const loyalty = estimateLoyalty(game, target.id, check.travel);
@@ -281,13 +294,13 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
   };
 
   const send = (withPlan: BattlePlan = plan) => {
-    const leads = hero && mission !== 'scout';
+    const leads = hero && heroMay(mission);
     dispatch({ type: 'sendArmy', fromId: home.id, toId: target.id, troops: clamped, mission, plan: battleMission ? withPlan : undefined, warlord: leads || undefined });
     onClose();
   };
 
   const unitsForMission = UNIT_IDS.filter((id) => available[id] > 0 && unitFits(mission, id));
-  const heroHere = mission !== 'scout' && !game.warlord.away && game.warlord.homeId === home.id;
+  const heroHere = heroMay(mission) && !game.warlord.away && game.warlord.homeId === home.id;
   const bonus = leaderBonus(game.warlord, target);
   const setAll = (fill: boolean) => {
     const out = emptyUnits();
@@ -333,8 +346,8 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
                       value={clamped[id]}
                       onChange={(e) => setTroops({ ...clamped, [id]: Math.max(0, Math.min(available[id], Math.floor(Number(e.target.value) || 0))) })}
                     />
-                    <button className="ghost small-btn" onClick={() => setTroops({ ...clamped, [id]: available[id] })}>
-                      /{available[id]}
+                    <button className="ghost small-btn send-max" onClick={() => setTroops({ ...clamped, [id]: available[id] })}>
+                      /{available[id].toLocaleString('en')}
                     </button>
                   </label>
                 ))}
@@ -378,7 +391,7 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
           {!battleMission && (
             <>
               <button className="primary wide" disabled={!check.ok} onClick={() => send()}>
-                {mission === 'scout' ? 'Scout' : 'Reinforce'} {target.name}
+                {MISSIONS[mission].label} {target.name}
                 {hero && mission === 'reinforce' && count === 0 ? ` (${game.warlord.name} alone)` : ''}
               </button>
               {!check.ok && (count > 0 || hero) && <p className="reason">{check.reason}</p>}
@@ -427,7 +440,12 @@ function WarRoom({ game, home, target, initial, onClose }: { game: GameState; ho
           </>
         ) : (
           <section className="panel">
-            {own ? (
+            {mission === 'support' ? (
+              <>
+                <p className="muted">They answer to {home.name}, which goes on feeding them. Recall them from here or from the village's Troops panel.</p>
+                {own ? <Guests game={game} village={target} /> : <StationedTroops game={game} at={target} />}
+              </>
+            ) : own ? (
               <p className="muted">Troops sent here stay for good: {target.name} will feed them and can send them on.</p>
             ) : (
               <IntelPanel game={game} village={target} />
@@ -509,7 +527,7 @@ function OasisPanel({ game, home, oasis, onAct }: { game: GameState; home: Villa
         </p>
       ) : (
         <p className="good small">
-          Cleared. Nobody holds it yet{quietFor > 0 ? `; beasts drift back in ${quietFor} day${quietFor > 1 ? 's' : ''}` : ''}.
+          Cleared. Nobody holds it yet{quietFor > 0 ? `; beasts drift back in ${hoursText(quietFor)}` : ''}.
         </p>
       )}
       {holder?.owner === 'player' ? (

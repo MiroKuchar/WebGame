@@ -116,6 +116,8 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
   const out: NewsItem[] = [];
   const at = after.time;
   const add = (n: Omit<NewsItem, 'id' | 'at'>, when = at) => out.push({ id: `${when.toFixed(3)}-${n.kind}-${n.owners.join('-')}-${n.villageId ?? ''}-${out.length}`, at: when, ...n });
+  /** A clan, or the guardians of a shrine when the wild itself attacks. */
+  const who = (o: Owner): NewsPart => (o === 'barbarian' ? 'The guardians' : { clan: o });
   /** "Norse of Askdal at Tornfjord", or "the shrine Stone Chapel". */
   const place = (id: VillageId, owner: Owner = after.villages[id].owner): NewsPart[] => (owner === 'barbarian' ? ['the shrine ', { village: id }] : [{ clan: owner }, ' at ', { village: id }]);
 
@@ -168,13 +170,13 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
     add(
       {
         kind: 'battle',
-        parts: [{ clan: r.attackerOwner }, r.attackerWon ? ' beat ' : ' were thrown back by ', ...where, cost],
+        parts: [who(r.attackerOwner), r.attackerWon ? ' beat ' : ' were thrown back by ', ...where, cost],
         owners: [r.attackerOwner, r.defenderOwner],
         villageId: target.id,
         fromId: r.attackerVillageId,
         reportId: r.id,
         group: `battle:${r.attackerOwner}:${target.id}`,
-        many: (n) => [{ clan: r.attackerOwner }, ' struck ', ...where, ` ${n} times.`],
+        many: (n) => [who(r.attackerOwner), ' struck ', ...where, ` ${n} times.`],
       },
       r.at,
     );
@@ -188,7 +190,7 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
     const r = capturedBy.get(id);
     add({
       kind: 'capture',
-      parts: [
+      parts: v.owner === 'barbarian' ? ['The guardians drove ', { clan: was }, ' out of ', { village: id }, '.'] : [
         { clan: v.owner },
         ' took ',
         { village: id },
@@ -212,13 +214,13 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
     if (!home || !target || (target.owner === 'barbarian' && !target.relic)) continue;
     add({
       kind: 'march',
-      parts: [{ clan: home.owner }, ' march on ', ...place(target.id), m.troops.noble > 0 ? ' with Nobles.' : '.'],
+      parts: [who(home.owner), ' march on ', ...place(target.id), m.troops.noble > 0 ? ' with Nobles.' : '.'],
       owners: [home.owner, target.owner],
       villageId: target.id,
       fromId: home.id,
       arriveAt: m.arriveAt,
       group: `march:${home.owner}:${target.id}`,
-      many: (n) => [{ clan: home.owner }, ' march on ', ...place(target.id), ` with ${n} armies.`],
+      many: (n) => [who(home.owner), ' march on ', ...place(target.id), ` with ${n} armies.`],
     });
   }
 
@@ -235,6 +237,11 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
 
   // Clans that fell.
   for (const id of after.tribeOrder) {
+    const t = after.tribes[id];
+    if ((t.restarts ?? 0) > (before.tribes[id]?.restarts ?? 0)) {
+      const v = after.villageOrder.findLast((x) => after.villages[x].owner === id);
+      add({ kind: 'fallen', parts: [{ clan: id }, ' lost their last village', ...(v ? [' and start again at ', { village: v }] : []), '.'], owners: [id], villageId: v });
+    }
     if (after.tribes[id].fallen !== undefined && before.tribes[id]?.fallen === undefined) add({ kind: 'fallen', parts: [{ clan: id }, ' are no more: their last village has fallen.'], owners: [id] });
   }
 
@@ -242,7 +249,7 @@ export function worldNews(before: GameState, after: GameState): NewsItem[] {
   for (const a of Object.values(after.alliances)) {
     const was = before.alliances[a.id];
     const joined = a.members.filter((o) => !was?.members.includes(o));
-    if (!was) add({ kind: 'alliance', parts: [...joined.flatMap((o, i): NewsPart[] => [i ? (i === joined.length - 1 ? ' and ' : ', ') : '', { clan: o }]), ' founded ', { clan: a.id }, '.'], owners: joined });
+    if (!was) add({ kind: 'alliance', parts: [{ clan: a.id }, ' was founded by ', { clan: joined[0] }, ...(joined.length === 2 ? [' and ', { clan: joined[1] }] : joined.length > 2 ? [` and ${joined.length - 1} more clans`] : []), '.'], owners: joined });
     else {
       for (const o of joined) {
         add({

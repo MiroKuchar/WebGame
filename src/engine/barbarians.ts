@@ -46,7 +46,7 @@ export function barbarianTurn(state: GameState, rng: Rng): void {
     const troops = emptyUnits();
     const share = 0.5 + 0.3 * rng.next();
     for (const u of UNIT_IDS) if (u !== 'scout') troops[u] = Math.floor(camp.troops[u] * share);
-    if (totalUnits(troops) < 2) continue;
+    if (totalUnits(troops) < 10) continue;
 
     for (const u of UNIT_IDS) camp.troops[u] -= troops[u];
     state.movements.push({
@@ -98,5 +98,5 @@ export function spotIncoming(state: GameState, events: GameEvent[]): void {
 export function describeStrength(count: number, watchtowerLevel: number): string {
   if (watchtowerLevel >= 6) return `${count} troops`;
   if (watchtowerLevel >= 3) return `about ${Math.round(count * 0.8)}–${Math.round(count * 1.25)} troops`;
-  return count < 20 ? 'a small band' : count < 80 ? 'a sizeable force' : 'a horde';
+  return count < 100 ? 'a small band' : count < 400 ? 'a sizeable force' : count < 2000 ? 'a great army' : 'a horde';
 }

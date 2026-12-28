@@ -75,9 +75,9 @@ export function leaderBonus(w: Warlord, target: Village): LeaderBonus {
 export const guardBonus = (state: GameState, village: Village): number =>
   village.owner === 'player' && warlordAt(state, village.id) ? 1 + totalStats(state.warlord).guard / 100 : 1;
 
-/** Experience for the enemies slain: a tenth of their average fighting value. */
+/** Experience for the enemies slain: a fiftieth of their average fighting value. */
 export const xpForKills = (losses: UnitCounts): number =>
-  Math.round(UNIT_IDS.reduce((s, id) => s + losses[id] * ((UNITS[id].attack + UNITS[id].defInf + UNITS[id].defCav + UNITS[id].defArch) / 4), 0) / 10);
+  Math.round(UNIT_IDS.reduce((s, id) => s + losses[id] * ((UNITS[id].attack + UNITS[id].defInf + UNITS[id].defCav + UNITS[id].defArch) / 4), 0) / 50);
 
 /** Adds experience and handles level-ups. Returns how many levels were gained. Mutates state. */
 export function gainXp(state: GameState, amount: number, events: GameEvent[]): number {

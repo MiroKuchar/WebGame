@@ -3,7 +3,9 @@ import { uniformFields } from '../data/fields';
 import { CULTURES, type CultureId } from '../data/cultures';
 import { STRENGTHS, WEAKNESSES, type TraitId } from '../data/traits';
 import { emptyUnits, UNIT_IDS, type UnitCounts } from '../data/units';
-import { RELIC_IDS, RELICS, SHRINE_DISTANCE, SHRINE_GARRISON, SHRINE_RIVAL_GAP, SHRINE_WALL } from '../data/relics';
+import { RELIC_IDS, RELICS, SHRINE_GARRISON, SHRINE_WALL } from '../data/relics';
+import { REGIONS, type RegionId } from '../data/regions';
+import { START_MARGIN } from '../data/worldSize';
 import type { Rng } from './rng';
 import type { Owner, Terrain, Village, World } from './types';
 import { distance, TERRAIN_CHAR } from './world';
@@ -70,10 +72,10 @@ export type Namer = (x: number, y: number) => string;
 
 /** Garrison and development of barbarian villages by tier (1 = weak, near home). Field levels are per resource. */
 export const BARBARIAN_TIERS: Record<number, { garrison: UnitCounts; fields: number; storage: number; wall: number }> = {
-  1: { garrison: { ...emptyUnits(), spear: 3, axe: 1 }, fields: 2, storage: 1, wall: 0 },
-  2: { garrison: { ...emptyUnits(), spear: 12, sword: 6, axe: 6, archer: 6, scout: 2 }, fields: 4, storage: 3, wall: 1 },
-  3: { garrison: { ...emptyUnits(), spear: 40, sword: 20, axe: 20, archer: 30, lightCav: 5, scout: 5 }, fields: 8, storage: 5, wall: 3 },
-  4: { garrison: { ...emptyUnits(), spear: 110, sword: 60, axe: 60, archer: 90, lightCav: 30, scout: 12 }, fields: 12, storage: 7, wall: 6 },
+  1: { garrison: { ...emptyUnits(), spear: 15, axe: 5 }, fields: 2, storage: 1, wall: 0 },
+  2: { garrison: { ...emptyUnits(), spear: 60, sword: 30, axe: 30, archer: 30, scout: 10 }, fields: 4, storage: 3, wall: 1 },
+  3: { garrison: { ...emptyUnits(), spear: 200, sword: 100, axe: 100, archer: 150, lightCav: 25, scout: 25 }, fields: 8, storage: 5, wall: 3 },
+  4: { garrison: { ...emptyUnits(), spear: 550, sword: 300, axe: 300, archer: 450, lightCav: 150, scout: 60 }, fields: 12, storage: 7, wall: 6 },
 };
 
 /** Chance that a trait slot is a weakness, by tier. Stronger camps hide more strengths. */
@@ -134,7 +136,7 @@ export function makeVillage(opts: {
   };
 }
 
-const passable = (world: World, x: number, y: number) => {
+export const passable = (world: World, x: number, y: number) => {
   const t = world.terrain[y * world.width + x];
   return t !== 'l' && t !== 'm';
 };
@@ -142,17 +144,39 @@ const passable = (world: World, x: number, y: number) => {
 /** No rival capital starts closer than this to the player's home. */
 export const RIVAL_MIN_HOME_DISTANCE = 11;
 
+/** A place for the player's first village: open land in the part of the map they chose, never in the relic land. */
+export function placeHome(rng: Rng, world: World, region: RegionId): { x: number; y: number } {
+  const half = world.width / 2;
+  const least = (world.heart ?? 0) + START_MARGIN;
+  const wanted = REGIONS[region].angle;
+  for (let attempt = 0; attempt < 20000; attempt++) {
+    const x = rng.int(4, world.width - 5);
+    const y = rng.int(4, world.height - 5);
+    if (Math.hypot(x - half, y - half) < least) continue;
+    if (wanted !== null) {
+      const angle = (Math.atan2(y - half, x - half) * 180) / Math.PI;
+      const off = Math.abs(((angle - wanted + 540) % 360) - 180);
+      if (off > 22.5) continue;
+    }
+    if (attempt < 10000 && !passable(world, x, y)) continue;
+    return { x, y };
+  }
+  return { x: 4, y: 4 };
+}
+
 /**
  * Spreads rival capitals over the whole map, apart from the player's home and from each other.
  * Spacing starts wide and is relaxed step by step until every clan has a place.
  */
 export function placeRivals(rng: Rng, world: World, home: { x: number; y: number }, count: number): { x: number; y: number }[] {
+  const middle = { x: Math.floor(world.width / 2), y: Math.floor(world.height / 2) };
   const out: { x: number; y: number }[] = [];
   for (let spacing = 20; out.length < count && spacing >= 6; spacing -= 2) {
     for (let attempt = 0; attempt < 4000 && out.length < count; attempt++) {
       const x = rng.int(3, world.width - 4);
       const y = rng.int(3, world.height - 4);
       if (!passable(world, x, y)) continue;
+      if (distance(middle, { x, y }) < (world.heart ?? 0) + START_MARGIN) continue;
       if (distance(home, { x, y }) < Math.max(RIVAL_MIN_HOME_DISTANCE, spacing)) continue;
       if (out.some((p) => distance(p, { x, y }) < spacing)) continue;
       out.push({ x, y });
@@ -165,9 +189,9 @@ export function placeRivals(rng: Rng, world: World, home: { x: number; y: number
  * Places barbarian villages on passable tiles, with tiers rising with distance from home.
  * The first few go near home (and a couple near each rival), always tier I.
  */
-export function generateBarbarians(rng: Rng, world: World, home: { x: number; y: number }, rivals: { x: number; y: number }[], nameAt: Namer, count: number): Village[] {
+export function generateBarbarians(rng: Rng, world: World, home: { x: number; y: number }, rivals: { x: number; y: number }[], nameAt: Namer, count: number, shrines: { x: number; y: number }[] = []): Village[] {
   const out: Village[] = [];
-  const taken: { x: number; y: number }[] = [home, ...rivals];
+  const taken: { x: number; y: number }[] = [home, ...rivals, ...shrines];
   const anchors = [...Array(NEAR_COUNT).fill(home), ...rivals.flatMap((r) => Array(RIVAL_NEAR_COUNT).fill(r))] as { x: number; y: number }[];
   let anchorAttempts = 0;
   let attempts = 0;
@@ -216,50 +240,55 @@ export function generateBarbarians(rng: Rng, world: World, home: { x: number; y:
   return out;
 }
 
-export function generateWorld(rng: Rng, size: number): World {
+export function generateWorld(rng: Rng, size: number, heart?: number): World {
   const terrain = generateTerrain(rng, size);
-  return { width: size, height: size, terrain, explored: '1'.repeat(size * size) };
+  return { width: size, height: size, terrain, explored: '1'.repeat(size * size), ...(heart ? { heart } : {}) };
 }
 
 /**
- * Places the five relic shrines in a ring around home: far enough to be a mid-game goal,
- * and never right next to a rival capital, so the race is fair. Mighty barbarian garrisons guard them.
+ * Places the five relic shrines in the relic land: one in the very middle, four around it. No clan starts
+ * near them, and their guardians are a match for a whole alliance.
  */
-export function generateShrines(rng: Rng, world: World, home: { x: number; y: number }, rivals: { x: number; y: number }[], taken: { x: number; y: number }[]): Village[] {
-  const out: Village[] = [];
-  const used = [...taken];
-  // A wider land spreads its shrines further, so more clans have a road to one.
-  const spread = Math.sqrt(world.width / 100);
-  for (let relax = 0; out.length < RELIC_IDS.length && relax < 4; relax++) {
-    for (let attempt = 0; attempt < 4000 && out.length < RELIC_IDS.length; attempt++) {
-      const angle = rng.next() * Math.PI * 2;
-      const r = spread * (SHRINE_DISTANCE[0] + rng.next() * (SHRINE_DISTANCE[1] - SHRINE_DISTANCE[0] + relax * 2));
-      const x = Math.round(home.x + Math.cos(angle) * r);
-      const y = Math.round(home.y + Math.sin(angle) * r);
-      if (x < 2 || y < 2 || x > world.width - 3 || y > world.height - 3 || !passable(world, x, y)) continue;
-      if (rivals.some((p) => distance(p, { x, y }) < SHRINE_RIVAL_GAP - relax)) continue;
-      if (used.some((p) => distance(p, { x, y }) < MIN_SPACING)) continue;
-      if (out.some((p) => distance(p, { x, y }) < 7 - relax)) continue;
-      const relic = RELIC_IDS[out.length];
-      const garrison = emptyUnits();
-      for (const id of UNIT_IDS) garrison[id] = Math.round(SHRINE_GARRISON[id] * (0.85 + 0.3 * rng.next()));
-      const v = makeVillage({
-        id: `r${out.length + 1}`,
-        name: RELICS[relic].shrine,
-        owner: 'barbarian',
-        x,
-        y,
-        fieldLevel: 8,
-        buildings: { hall: 5, warehouse: 6, granary: 6, wall: SHRINE_WALL, watchtower: 3 },
-        resources: Math.floor(storageCapacity(6) * 0.5),
-      });
-      v.troops = { ...garrison };
-      v.barbarian = { tier: 4, garrison, grudge: 0 };
-      v.traits = rollTraits(rng, 4, garrison);
-      v.relic = relic;
-      out.push(v);
-      used.push({ x, y });
+/** Shrines never stand closer together than this (tiles). */
+const SHRINE_GAP = 4;
+
+export function generateShrines(rng: Rng, world: World): Village[] {
+  const middle = { x: Math.floor(world.width / 2), y: Math.floor(world.height / 2) };
+  const turn = rng.next() * Math.PI * 2;
+  const placed: { x: number; y: number }[] = [];
+  return shuffled(rng, RELIC_IDS).map((relic, i) => {
+    const at = { ...middle };
+    for (let attempt = 0; attempt < 2000; attempt++) {
+      const angle = turn + ((i - 1) * Math.PI) / 2 + (rng.next() - 0.5) * 0.5;
+      // Look a little further around when the land here is all water or rock.
+      const loose = Math.min(0.3, attempt / 1000);
+      const r = i === 0 ? rng.next() * (3 + attempt / 40) : world.heart! * (0.45 - loose + (0.1 + 2 * loose) * rng.next());
+      at.x = Math.round(middle.x + Math.cos(angle) * r);
+      at.y = Math.round(middle.y + Math.sin(angle) * r);
+      if (passable(world, at.x, at.y) && placed.every((p) => distance(p, at) >= SHRINE_GAP)) break;
     }
-  }
+    placed.push(at);
+    const garrison = { ...SHRINE_GARRISON };
+    const v = makeVillage({
+      id: `r${i + 1}`,
+      name: RELICS[relic].shrine,
+      owner: 'barbarian',
+      ...at,
+      fieldLevel: 8,
+      buildings: { hall: 5, warehouse: 6, granary: 6, wall: SHRINE_WALL, watchtower: 3 },
+      resources: Math.floor(storageCapacity(6) * 0.5),
+    });
+    v.troops = { ...garrison };
+    v.barbarian = { tier: 4, garrison, grudge: 0 };
+    v.traits = rollTraits(rng, 4, garrison);
+    v.relic = relic;
+    return v;
+  });
+}
+
+function shuffled<T>(rng: Rng, items: readonly T[]): T[] {
+  const pool = [...items];
+  const out: T[] = [];
+  while (pool.length) out.push(pool.splice(rng.int(0, pool.length - 1), 1)[0]);
   return out;
 }

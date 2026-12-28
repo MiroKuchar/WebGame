@@ -83,7 +83,10 @@ function frame(game: GameState, ids: VillageId[]): Omit<MapFocus, 'key'> | null 
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, span: vs.length > 1 ? Math.max(x1 - x0, y1 - y0) + 8 : undefined };
 }
 
-const fresh = (gameId: string | null, clans: number): Pick<ObserverUi, 'gameId' | 'tab' | 'villageId' | 'followed' | 'selection' | 'focus' | 'overlay' | 'news' | 'onlyFollowed' | 'topic' | 'live' | 'storyId' | 'storyMark' | 'pointed'> => ({
+/** A world's first news: the clans wake, and some already stand together. */
+const dawn = (game: GameState): NewsItem[] => (game.time < 1 ? worldNews({ ...game, alliances: {} }, game).filter((n) => n.kind === 'alliance') : []);
+
+const fresh = (gameId: string | null, clans: number, game?: GameState): Pick<ObserverUi, 'gameId' | 'tab' | 'villageId' | 'followed' | 'selection' | 'focus' | 'overlay' | 'news' | 'onlyFollowed' | 'topic' | 'live' | 'storyId' | 'storyMark' | 'pointed'> => ({
   gameId,
   tab: 'map',
   villageId: null,
@@ -91,7 +94,7 @@ const fresh = (gameId: string | null, clans: number): Pick<ObserverUi, 'gameId' 
   selection: null,
   focus: null,
   overlay: 'none',
-  news: [{ id: 'dawn', at: 0, kind: 'phase', parts: [`${clans} clans wake in a wide land.`], owners: [] }],
+  news: [{ id: 'dawn', at: 0, kind: 'phase', parts: [`${clans} clans wake in a wide land.`], owners: [] }, ...(game ? dawn(game) : [])],
   onlyFollowed: false,
   topic: 'all',
   live: false,
@@ -145,7 +148,7 @@ useGame.subscribe((s, prev) => {
   const b = prev.game;
   if (!a?.observer || a === b) return;
   if (useObserver.getState().gameId !== a.gameId || !b || b.gameId !== a.gameId) {
-    useObserver.setState(fresh(a.gameId, a.tribeOrder.length));
+    useObserver.setState(fresh(a.gameId, a.tribeOrder.length, a));
     return;
   }
   const items = worldNews(b, a);
@@ -160,6 +163,6 @@ useGame.subscribe((s, prev) => {
 });
 
 /** Starts a fresh screen state when this module first meets an observed world (it may load after the world began). */
-export function syncObserver(gameId: string, clans: number): void {
-  if (useObserver.getState().gameId !== gameId) useObserver.setState(fresh(gameId, clans));
+export function syncObserver(game: GameState): void {
+  if (useObserver.getState().gameId !== game.gameId) useObserver.setState(fresh(game.gameId, game.tribeOrder.length, game));
 }

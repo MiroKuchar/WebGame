@@ -24,6 +24,7 @@ export const WIKI_PAGES: WikiPage[] = [
   ...VILLAGE_PAGES,
   UNITS_TOPIC,
   ...UNIT_PAGES,
+  topic('support'),
   topic('research'),
   topic('combat'),
   PLAN_TOPIC,

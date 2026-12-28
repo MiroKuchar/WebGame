@@ -3,6 +3,8 @@ import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
 import { rankings } from '../../engine/diplomacy';
 import type { ClanPoint, GameState, TribeId } from '../../engine/types';
 import { LineChart } from '../charts/LineChart';
+import { Pager } from '../components/Pager';
+import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 
 /*
@@ -56,6 +58,25 @@ export function Charts({ game }: { game: GameState }) {
     .filter((r) => r.owner !== 'player')
     .map((r) => r.owner as TribeId);
   const gone = game.tribeOrder.filter((id) => !order.includes(id));
+  // The clans on the chart stay on top; the others, by rank, fill as many pages as they need.
+  const [query, setQuery] = useState('');
+  const wanted = query.trim().toLowerCase();
+  const rest = [...order, ...gone].filter((id) => !clans.includes(id) && game.tribes[id].name.toLowerCase().includes(wanted));
+  const [ref, fit] = useFit<HTMLUListElement>(26.4, 1);
+  const paged = usePaged(rest, fit);
+  const row = (id: TribeId) => {
+    const on = clans.includes(id);
+    return (
+      <li key={id}>
+        <label className={on ? 'on' : ''}>
+          <input type="checkbox" checked={on} disabled={!on && clans.length >= MAX_CLANS} onChange={() => toggle(id)} />
+          <i className="swatch-dot" style={{ background: game.tribes[id].color }} />
+          <span>{game.tribes[id].name}</span>
+          {game.tribes[id].fallen !== undefined && <span className="muted small">fallen</span>}
+        </label>
+      </li>
+    );
+  };
 
   return (
     <main className="observer-page charts-page">
@@ -92,21 +113,13 @@ export function Charts({ game }: { game: GameState }) {
             Clear
           </button>
         </div>
-        <ul className="clan-picks">
-          {[...order, ...gone].map((id) => {
-            const on = clans.includes(id);
-            return (
-              <li key={id}>
-                <label className={on ? 'on' : ''}>
-                  <input type="checkbox" checked={on} disabled={!on && clans.length >= MAX_CLANS} onChange={() => toggle(id)} />
-                  <i className="swatch-dot" style={{ background: game.tribes[id].color }} />
-                  <span>{game.tribes[id].name}</span>
-                  {game.tribes[id].fallen !== undefined && <span className="muted small">fallen</span>}
-                </label>
-              </li>
-            );
-          })}
+        {clans.length > 0 && <ul className="clan-picks shown">{clans.map(row)}</ul>}
+        <input type="search" value={query} placeholder="Find a clan…" aria-label="Find a clan" onChange={(e) => (setQuery(e.target.value), paged.reset())} />
+        <ul ref={ref} className="clan-picks rest">
+          {paged.items.map(row)}
         </ul>
+        {rest.length === 0 && <p className="muted small nothing">No other clan by that name.</p>}
+        <Pager {...paged} />
       </aside>
     </main>
   );

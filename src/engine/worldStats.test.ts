@@ -28,7 +28,7 @@ describe('world reports and tallies (observer)', () => {
   it('keeps tallies that agree with the reports', () => {
     const t = { won: 0, lost: 0, loot: 0 };
     // Early on, while no report has been dropped yet, so the counts must match the reports exactly.
-    const s = run(newGame(8, 'hard', 'norse', { observer: true }), 60);
+    const s = run(newGame(8, 'hard', 'norse', { observer: true }), 15);
     const battles = s.reports.filter((r): r is BattleReport => r.kind === 'battle');
     expect(battles.length).toBeGreaterThan(10);
     expect(battles.filter((r) => reportClass(r) === 'farming').length).toBeLessThan(OBSERVER_MAX_MINOR);

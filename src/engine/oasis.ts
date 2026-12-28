@@ -18,10 +18,10 @@ export const BEAST_REGEN = 0.1;
 
 /** Beasts per tier (each oasis varies ±30%). */
 export const OASIS_TIERS: Record<number, Partial<UnitCounts>> = {
-  1: { wolf: 6 },
-  2: { wolf: 12, boar: 5 },
-  3: { wolf: 10, boar: 16, bear: 4 },
-  4: { boar: 25, bear: 14 },
+  1: { wolf: 30 },
+  2: { wolf: 60, boar: 25 },
+  3: { wolf: 50, boar: 80, bear: 20 },
+  4: { boar: 125, bear: 70 },
 };
 
 /** Oases a village may hold: one at Longhall 5, two at 10, three at 15. */

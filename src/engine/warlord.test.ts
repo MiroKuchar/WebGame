@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fieldOutput } from '../data/fields';
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, type UnitCounts } from '../data/units';
+import { seasonOf } from '../data/seasons';
 import { MIN_HEALTH_TO_LEAD, POINTS_PER_LEVEL, xpToNext } from '../data/warlord';
 import { applyAction } from './actions';
 import { applyLeader, planEffects } from './combat/modifiers';
@@ -232,7 +233,8 @@ describe('oases', () => {
     s = run(s, { type: 'claimOasis', villageId: 'v1', oasisId: o.id });
     const after = netProduction(s, s.villages.v1)[kind];
     const fieldsOut = fieldOutput(kind, s.villages.v1.fields[kind]);
-    expect(after - before).toBe(Math.round(fieldsOut * (1 + o.oasis!.bonus)) - fieldsOut);
+    // The season may have turned on the way there.
+    expect(after - before).toBeCloseTo(fieldsOut * o.oasis!.bonus * seasonOf(s.time).production[kind], -0.5);
 
     // Held: the beasts never come back.
     s = endTurns(s, OASIS_QUIET_HOURS + 3);
@@ -273,7 +275,7 @@ describe('a Hero campaign (rivals present)', () => {
     const home = s.villages[s.warlord.homeId];
     Object.assign(home.buildings, { hall: 5, barracks: 5, warehouse: 12, granary: 12, wall: 5 });
     Object.assign(home.fields, { timber: 12, clay: 12, ore: 12, grain: 20 });
-    home.troops = units({ spear: 40, axe: 60, lightCav: 10 });
+    home.troops = units({ spear: 200, axe: 300, lightCav: 50 });
     const lairsAround = (st: GameState) =>
       Object.values(st.villages)
         .filter((v) => v.oasis && distance(st.villages[st.warlord.homeId], v) <= 9)
@@ -295,8 +297,8 @@ describe('a Hero campaign (rivals present)', () => {
         }
       }
       const target = lairsAround(s).find((v) => v.troops.wolf + v.troops.boar + v.troops.bear > 0);
-      const troops = units({ axe: at.troops.axe, spear: Math.min(at.troops.spear, 20) });
-      if (target && !w.away && w.health >= MIN_HEALTH_TO_LEAD && troops.axe >= 10) {
+      const troops = units({ axe: at.troops.axe, spear: Math.min(at.troops.spear, 100) });
+      if (target && !w.away && w.health >= MIN_HEALTH_TO_LEAD && troops.axe >= 50) {
         const r = applyAction(s, { type: 'sendArmy', fromId: at.id, toId: target.id, troops, mission: 'assault', plan: defaultPlan('assault'), warlord: true });
         if (r.ok) {
           s = r.state;

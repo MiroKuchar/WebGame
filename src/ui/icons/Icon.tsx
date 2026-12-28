@@ -23,6 +23,8 @@ const TINTS: Partial<Record<IconName | string, string>> = {
   wolf: '#8f8a80',
   boar: '#9b7b5c',
   bear: '#8a6243',
+  warden: '#b8913d',
+  knight: '#8c3b2e',
   fire: '#e8833a',
   moon: '#b9a65c',
   water: '#7fb2d0',

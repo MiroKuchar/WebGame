@@ -21,7 +21,7 @@ export interface BattlePlan {
   catapultTarget?: BuildingId | 'random';
 }
 /** Night raids only work with a small force. */
-export const NIGHT_RAID_MAX_UNITS = 80;
+export const NIGHT_RAID_MAX_UNITS = 400;
 
 export const defaultPlan = (mission: 'raid' | 'assault'): BattlePlan => ({
   approach: 'frontal',

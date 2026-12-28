@@ -1,7 +1,7 @@
 import { isAlliance } from '../../engine/alliance';
 import type { Side, VillageId } from '../../engine/types';
 import { useGameState } from '../../store/gameStore';
-import { openClan, openVillage } from './store';
+import { openAlliance, openClan, openVillage } from './store';
 
 /** A village's name that opens its details. */
 export function VillageLink({ id, fallback = 'a ruined village' }: { id: VillageId; fallback?: string }) {
@@ -23,7 +23,7 @@ export function VillageLink({ id, fallback = 'a ruined village' }: { id: Village
   );
 }
 
-/** A clan's name (with its colour) that opens its details. Your tribe, alliances and the barbarians are plain words. */
+/** A clan's or an alliance's name (with its colour) that opens its details. Your tribe and the barbarians are plain words. */
 export function ClanLink({ owner, dot = true }: { owner: Side; dot?: boolean }) {
   const game = useGameState();
   if (owner === 'player') return <span>your tribe</span>;
@@ -31,9 +31,17 @@ export function ClanLink({ owner, dot = true }: { owner: Side; dot?: boolean }) 
   if (isAlliance(owner)) {
     const a = game.alliances[owner];
     return a ? (
-      <span className="alliance-name" title={`${a.members.length} clans`}>
+      <button
+        type="button"
+        className="name-link alliance-name"
+        onClick={(e) => {
+          e.stopPropagation();
+          openAlliance(owner);
+        }}
+        title={`${a.name}: ${a.members.length} clans. Open its page`}
+      >
         {dot && <i className="swatch-dot" style={{ background: a.color }} />} {a.name}
-      </span>
+      </button>
     ) : (
       <span>a broken alliance</span>
     );

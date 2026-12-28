@@ -10,7 +10,7 @@ export function UnitList({ units }: { units: UnitCounts }) {
     <span className="unit-list">
       {UNIT_IDS.filter((id) => units[id] > 0).map((id) => (
         <span key={id} title={UNITS[id].name}>
-          <Icon name={UNITS[id].icon} /> {units[id]}
+          <Icon name={UNITS[id].icon} /> {units[id].toLocaleString('en')}
         </span>
       ))}
     </span>
@@ -40,7 +40,7 @@ export function UnitTable({ rows, big }: { rows: { label: string; units: UnitCou
           <tr key={r.label} className={r.className}>
             <td>{r.label}</td>
             {ids.map((id) => (
-              <td key={id}>{r.units ? r.units[id] : '?'}</td>
+              <td key={id}>{r.units ? r.units[id].toLocaleString('en') : '?'}</td>
             ))}
           </tr>
         ))}

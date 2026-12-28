@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zeroResources } from '../data/resources';
 import { defaultPlan } from '../data/tactics';
-import { emptyUnits, type UnitCounts } from '../data/units';
+import { emptyUnits, UNITS, type UnitCounts } from '../data/units';
 import { villageUnder } from '../ui/map/mapDraw';
 import { copyState } from './actions';
 import { newClanPlan } from './aiIntel';
@@ -159,8 +159,9 @@ describe('time', () => {
       return s;
     };
     // The land yields 30 grain an hour; a couple of people live there.
-    const spare = Math.round(netProduction(at(10, 0, 0), at(10, 0, 0).villages.v1, false).grain);
-    // Two mouths too many: two leave, not one or ten.
+    const grain = Math.round(netProduction(at(10, 0, 0), at(10, 0, 0).villages.v1, false).grain);
+    // An Axeman eats a tenth of a grain. Two mouths too many: two leave, not one or ten.
+    const spare = Math.round(grain / UNITS.axe.upkeep);
     const left = [2, 10, 50].map((produce) => {
       const s = at(produce, spare + 2, 0);
       advance(s, 11);
@@ -169,7 +170,7 @@ describe('time', () => {
     expect(left).toEqual([spare, spare, spare]);
     // Grain for five more: a field that brings two more people may be built.
     const ok = [1, 10, 100].map((produce) => {
-      const s = at(produce, spare - 5, 500);
+      const s = at(produce, spare - 50, 500);
       return checkUpgrade(s, s.villages.v1, { type: 'field', kind: 'timber' }).ok;
     });
     expect(ok).toEqual([true, true, true]);

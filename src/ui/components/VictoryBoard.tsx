@@ -66,7 +66,8 @@ export function VictoryBoard({ game }: { game: GameState }) {
             <li>
               <b>Settled villages</b> belong to a clan{game.observer ? '' : ' or to you'}. Barbarian villages, guarded shrines and oases don't count.
             </li>
-            {!game.observer && <li>You lose with your last village, or when another side wins.</li>}
+            {!game.observer && <li>You lose when another side wins{game.ironman ? ', or with your last village' : ''}.</li>}
+            <li>A clan that loses its last village starts again elsewhere, alone{game.observer || game.ironman ? '' : '; so do you'}.</li>
           </ul>
         </section>
       </div>

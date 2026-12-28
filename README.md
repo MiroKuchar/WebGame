@@ -34,16 +34,18 @@ A **side** is a whole alliance, or a clan (or you) standing alone. A side wins t
 
 - **Rule the land:** hold 80% of all settled villages for 24 game hours in a row. Settled villages belong to a clan or to you; barbarian villages, guarded shrines and oases don't count.
 - **Hold the relics:** hold 4 of the 5 relics for 24 game hours in a row.
-- **Defeat:** you lose your last village, or another side wins first.
+- **Defeat:** another side wins first. Whoever loses their last village starts again: a new village somewhere else, alone, and protected from attack for 24 game hours (or until they attack someone). Only in Ironman does losing the last village end the game.
 
-**Alliances:** members never attack each other and share one war target. At first 15% of the clans may join one alliance (at least 4), 5% more every 5 days, up to 50%. A clan submits to a side that attacked it in the last 72 hours and has 1.8 times the people of its own side (from day 21 on this falls by 0.1 every 2 days, down to 1.1). Clans that submitted take no place.
+**The relic land.** The five shrines stand in the middle of the map, where nobody starts; you choose the part of the land you start in (N, NE, … or anywhere) at New game. Only Nobles from a village within 10 tiles can win a guarded shrine, so someone has to settle there first. The guardians (Shrine Wardens and Relic Knights, units nobody else has) ride out every 24 hours at any clan's village within 10 tiles, and each won attack takes 50 loyalty. Holding such a base takes a whole alliance: allies send **support**, troops that stand guard in another village and still belong to their home. Computer clans do the same for each other. The numbers are in `src/data/relics.ts`.
+
+**Alliances** can be founded from the first moment of a world, and some clans have already done so when it begins. Members never attack each other and share one war target. Up to 4 clans may join one at the start; over the first 48 hours that climbs to 15% of the clans (at least 4), then by 5% every 5 days, up to 50%. Every alliance has a page (click its name): tag, motto and description, a leader with a Second, a Marshal and an Envoy, relations, members, a chronicle and, for observers, growth charts. The posts carry rights: the Marshal may pick the war, the Envoy may invite. A clan leaves another alliance for the player's if it trusts them 20 points more than an invitation usually takes. A clan submits to a side that attacked it in the last 72 hours and has 1.8 times the people of its own side (from day 21 on this falls by 0.1 every 2 days, down to 1.1). Clans that submitted take no place.
 
 ## Saves
 
 - **Normal games** save themselves as they go. The in-game menu (☰ or Esc) saves to 5 named slots, loads, exports a `.json` file and imports one. Space pauses.
 - **Time away**: the live world (the autosave, or an Ironman game) goes on while the game is closed. On Continue the time away is played out, up to 10 game days, with a "While you were away" summary. A named slot or an imported file starts exactly where it was saved.
 - **Ironman** (a checkbox at New game) keeps a single save, written after every action. There is no pause, manual save, load, export or import while it runs, and the save is erased when you are defeated. After a victory you can keep playing.
-- Saves live in IndexedDB. Saves from version 10 on (M14 to M16) are brought up to date when they are opened (`src/engine/migrate.ts`); older ones show as incompatible and can only be deleted.
+- Saves live in IndexedDB. Saves from version 10 on (M14 to M18) are brought up to date when they are opened (`src/engine/migrate.ts`); older ones show as incompatible and can only be deleted.
 
 ## Layout
 
@@ -57,7 +59,9 @@ A **side** is a whole alliance, or a clan (or you) standing alone. A side wins t
 - `src/ui/screens/ObserverView.tsx`, `src/engine/news.ts`: observer mode, and the world news worked out by comparing the world before and after each step
 - `scripts/gen-icons.ts` (`npm run icons`): picks the game-icons.net shapes the game uses and writes `src/ui/icons/gameIcons.ts`
 - `src/wiki/`: the in-game wiki. Pages are generated from `src/data/*` and engine constants, so numbers stay in step with balance changes; `src/ui/wiki/WikiOverlay.tsx` shows it
+- `src/engine/guardians.ts`, `guests.ts`, `restart.ts`, `aiRelic.ts`: the shrines' guardians, support troops, starting again, and how alliances of computer clans go for the relics; `src/data/regions.ts`: where a game can start
 - `src/engine/balance.ts`, `scripts/balance.ts`: culture backtest
+- `docs/why-typescript.txt`: why the engine is TypeScript and not Rust or C, with measurements
 - `scripts/sim.ts`: headless simulation
 
 ## Balance
@@ -78,11 +82,11 @@ All cultures share one roster. Each has two small bonuses:
 
 | Culture | Attack worth | Defense worth | Speciality |
 |---|---|---|---|
-| Norse | +5.5% | 0% | attack +5.5% |
-| Slavs | 0% | +3.2% | defense +3.2% |
-| Magyars | +2.3% | 0% | attack +4.9% |
+| Norse | +5.2% | 0% | attack +5.2% |
+| Slavs | 0% | +3.5% | defense +3.5% |
+| Magyars | +2.2% | 0% | attack +4.2% |
 | Franks | 0% | 0% | economy, not combat |
-| Celts | 0% | +2.6% | defense +5.0% |
+| Celts | 0% | +2.7% | defense +4.9% |
 
 Targets: each speciality is worth +3% to +10%, and no culture is more than 3% ahead in both attack and defense.
 
@@ -90,25 +94,27 @@ Targets: each speciality is worth +3% to +10%, and no culture is more than 3% ah
 
 | Culture | Pop. hour 100 | Pop. hour 200 | Pop. hour 300 | Villages | Relics | Wins |
 |---|---|---|---|---|---|---|
-| Norse | 149 | 275 | 465 | 2.64 | 0.00 | 0 |
-| Slavs | 145 | 279 | 451 | 2.57 | 0.01 | 0 |
-| Magyars | 145 | 282 | 462 | 2.64 | 0.01 | 0 |
-| Franks | 146 | 281 | 455 | 2.59 | 0.00 | 0 |
-| Celts | 145 | 274 | 445 | 2.51 | 0.01 | 0 |
+| Norse | 179 | 260 | 428 | 2.15 | 0.00 | 0 |
+| Slavs | 167 | 244 | 383 | 1.92 | 0.00 | 0 |
+| Magyars | 164 | 243 | 384 | 1.91 | 0.00 | 0 |
+| Franks | 167 | 244 | 384 | 1.90 | 0.00 | 0 |
+| Celts | 165 | 241 | 374 | 1.81 | 0.00 | 0 |
 
-Targets: the largest culture is at most 12% larger than the smallest at hour 200 (it is 2.8%), and no culture wins more than 1.5× its fair share. With 22 clans sharing the land, nobody wins within 300 game hours.
+Targets: the largest culture is at most 12% larger than the smallest at hour 200 (it is 8.0%), and no culture wins more than 1.5× its fair share. With 22 clans sharing the land, nobody wins within 300 game hours.
 
-**Pace.** Clans hold about 280 people at hour 200 and 455 at hour 300, a little less than in M13 (about 295 at hour 200) because more of their income goes into armies. The first barbarian villages are captured around hour 140 to 190.
+**Pace.** Clans hold about 245 people at hour 200 and 390 at hour 300. The first barbarian villages are captured around hour 190.
+
+**Army sizes.** By hour 480 a clan owns about 5,500 to 6,000 troops (the largest about 8,800), six times as many as before M19. Later on, one village in ten holds over 3,000 to 3,900, and the largest 6,000 to 7,000.
 
 **Other checks** (`src/engine/growth.test.ts` and the sims):
 
 - **Natural casualties**: with x = (loser's strength ÷ winner's strength)<sup>1.5</sup>, the winner loses at least x of its army in an assault and x ÷ (1 + x) in a raid (Travian's rule). 20 Axemen raiding 5 Spearmen lose about 1; 2000 lose none; an empty village costs nothing.
 - **Smithy research** is +3% attack and defense per level. In an even mirror battle, level 1 wins about 62%, level 2 76% and level 3 87%.
 - **Seasons** change the yearly grain by less than 3%: autumn's +25% and winter's −25% cancel out.
-- **Victory** (8 games with only clans, Normal, two or three seeds each on Small, Medium and Large, one on Huge): every one was won between hour 470 and 795, seven by ruling the land and one by relics, always by an alliance.
-- **Clan wars** (`npm run war-stats`, Normal, seeds 3, 7 and 11): from hour 288 on, a strike on another clan has a median of 150–220 troops and up to about 360 (it was 22–51 before M14), nearly always after scouting, and 97–100% of them win. By hour 480 a clan owns about 850–970 troops (the largest about 1,300) in five or six villages. Farming parties have about 13–20 troops.
-- **The player** in simulated games of up to 480 hours, with a simple bot in charge that never joins an alliance (seeds 3 and 7 on Small, 3 on Large): no clan attacks on Easy and Normal; on Hard 2 and 14 on Small and none on Large. On Small Hard worlds a rival alliance wins around hour 460.
-- **Speed:** clans take their turns spread over the hour, a few at a time. Late in a Large world (hour 700) the longest pause is about 26 ms and a whole game hour takes 90 ms; late in a Huge one, 33 ms and 125 ms. A Small world takes about 12 ms an hour.
+- **Victory** (11 games with only clans, Normal: three on Small, three on Medium, five on Large): every one was won between hour 450 and 843, eight by ruling the land and three by relics, always by an alliance.
+- **Clan wars** (`npm run war-stats`, Normal, Small, seeds 3 and 7): from hour 384 on, a strike on another clan has a median of 1,150–1,550 troops and up to about 2,900, nearly always after scouting, and 98–100% of them win. Farming parties have about 40–65 troops.
+- **The player** in simulated games of 480 hours, with a simple bot in charge that never joins an alliance (seed 7 on Small): no clan attacks on Easy, 4 on Normal and 19 on Hard. It kept its village in all three.
+- **Speed:** clans take their turns spread over the hour, a few at a time. Late in a Large world (hour 600) the longest pause is about 27 ms and a whole game hour takes 83 ms; in a Huge one (hour 480), 28 ms and 86 ms; in a Small one, 12 ms and 17 ms.
 
 ## Credits
 
@@ -140,3 +146,5 @@ In dev builds the store is on `window.__emberwild` (the wiki's on `window.__embe
 - [x] M15 Map & news: villages on the map are drawn as pictures that grow through six levels by their people (Hamlet, Village, Large village, Town, Large town, City; barbarian villages have four of their own), and shrink to dots sized by level from far away; the news of the land is a feed to explore: related events are gathered into stories, a click opens the story with its armies, battles and a countdown, marks it on the map and leads to the report, the village or the clan; topic, Followed and Live filters
 - [x] M16 Engine: about four times faster (a game hour late in a Hard world takes 12 ms instead of 47, copying the state 1 ms instead of 3.5), with an index of who owns what and which armies belong where (`src/engine/lookup.ts`). Fixed: other clans' merchants filled the player's chronicle; builds stuck in the queue after a siege; stock above a damaged Warehouse thrown away; the wrong season paid out at its turn; armies coming home in the very moment their village fell joined the conqueror; the Watchtower noticing armies up to an hour late; custom resource speeds changing how many people the land feeds. Each has a test in `src/engine/integrity.test.ts`
 - [x] M17 Wide lands & alliances: four world sizes, from 100×100 tiles to 400×400 with over 150 clans and 2,700 villages (Large, 300×300, by default); alliances with a war target, invitations, joining, submission of beaten clans and mergers; victory by holding 80% of all settled villages or 4 relics for a day, alone or as an alliance; a Victory view with every condition and each side's progress, and an Alliances view with members, both in the ledger and on the Tribes screen; map colours by alliance; saves from M14 to M16 still open. The engine works from event queues and indexes, forecasts battles without playing them out, and spreads the clans' turns over the hour; the map paints only the land in view
+- [x] M18 Living alliances: founded from the start of the world, with a page each (tag, motto, description, posts with rights, relations, members, chronicle, growth), written by the clans in their own voice or by the player; clans can be won over from other alliances; lists that stay readable with over 100 clans
+- [x] M19 Relic land & armies of thousands: choose the part of the map you start in; the five shrines in the middle, where nobody starts, with guardians (two units of their own) that attack whoever settles nearby; Nobles win a shrine only from a base within 10 tiles; support troops for allies and your own villages, with recall; computer alliances that settle, hold and supply such a base together; whoever loses their last village starts again under protection (not in Ironman); soldiers at a fifth of their old cost and a tenth of their upkeep, so developed villages hold thousands; two even alliances can no longer deadlock the end; saves from M14 to M18 still open

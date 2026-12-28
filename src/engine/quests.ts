@@ -1,6 +1,7 @@
 import { RESOURCE_KEYS, type Resources } from '../data/resources';
 import { UNITS, UNIT_IDS } from '../data/units';
 import { oasesHeldBy } from './lookup';
+import { ownedTroops } from './army';
 import type { BattleReport, GameState, Village } from './types';
 import { store } from './village';
 
@@ -20,9 +21,9 @@ const mine = (s: GameState): Village[] => s.villageOrder.map((id) => s.villages[
 const battles = (s: GameState) => s.reports.filter((r): r is BattleReport => r.kind === 'battle' && r.attackerOwner === 'player');
 const anyBuilding = (s: GameState, id: keyof Village['buildings'], level: number) => mine(s).some((v) => v.buildings[id] >= level);
 const isFighter = (u: (typeof UNIT_IDS)[number]) => UNITS[u].class !== 'scout' && UNITS[u].class !== 'beast' && u !== 'noble';
-/** Fighting troops the player owns, at home and on the march. */
+/** Fighting troops the player owns, wherever they are. */
 const fighters = (s: GameState) =>
-  [...mine(s).map((v) => v.troops), ...s.movements.filter((m) => s.villages[m.homeId]?.owner === 'player').map((m) => m.troops)].reduce(
+  mine(s).map((v) => ownedTroops(s, v)).reduce(
     (n, t) => n + UNIT_IDS.reduce((m, u) => m + (isFighter(u) ? t[u] : 0), 0),
     0,
   );
@@ -63,9 +64,9 @@ export const QUESTS: Quest[] = [
   {
     id: 'warband',
     title: 'First warband',
-    hint: 'Train 8 fighting troops at the Barracks. Axemen carry loot home; Spearmen and Swordsmen guard the village.',
+    hint: 'Train 40 fighting troops at the Barracks. Axemen carry loot home; Spearmen and Swordsmen guard the village.',
     where: 'village',
-    done: (s) => fighters(s) >= 8,
+    done: (s) => fighters(s) >= 40,
     reward: 300,
   },
   {

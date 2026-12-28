@@ -10,6 +10,8 @@ import { ImportButton, SaveList } from '../components/SaveList';
 import { Icon } from '../icons/Icon';
 import { SpeedPicker } from '../components/SpeedPicker';
 import { DEFAULT_SPEED, type WorldSpeed } from '../../data/speed';
+import type { RegionId } from '../../data/regions';
+import { RegionPicker } from '../components/RegionPicker';
 import { SizePicker } from '../components/SizePicker';
 import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../../data/alliances';
 import { RELIC_HOLD_HOURS, RELICS_TO_WIN } from '../../data/relics';
@@ -26,6 +28,7 @@ export function MainMenu() {
   const [ironman, setIronman] = useState(false);
   const [speed, setSpeed] = useState<WorldSpeed>({ ...DEFAULT_SPEED });
   const [size, setSize] = useState<WorldSizeId>(DEFAULT_WORLD_SIZE);
+  const [region, setRegion] = useState<RegionId>('any');
   const openWiki = useWiki((s) => s.openWiki);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -41,7 +44,7 @@ export function MainMenu() {
     const parsed = seed.trim() === '' ? undefined : Number.parseInt(seed, 10) >>> 0;
     return Number.isNaN(parsed) ? undefined : parsed;
   };
-  const start = () => startNewGame({ seed: parsedSeed(), difficulty, culture, ironman, speed, size });
+  const start = () => startNewGame({ seed: parsedSeed(), difficulty, culture, ironman, speed, size, region });
 
   return (
     <div className="menu">
@@ -79,8 +82,13 @@ export function MainMenu() {
               );
             })}
           </div>
-          <SizePicker value={size} difficulty={difficulty} onChange={setSize} />
-          <SpeedPicker value={speed} onChange={setSpeed} />
+          <div className="land-row">
+            <RegionPicker value={region} onChange={setRegion} />
+            <div>
+              <SizePicker value={size} difficulty={difficulty} onChange={setSize} />
+              <SpeedPicker value={speed} onChange={setSpeed} />
+            </div>
+          </div>
           <div className="new-game-row">
             <div className="segmented" role="group" aria-label="Difficulty">
               {DIFFICULTY_IDS.map((d) => (

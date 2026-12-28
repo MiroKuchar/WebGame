@@ -52,7 +52,7 @@ export function ObserverView() {
 
   // H opens the wiki and 1–6 switch screens.
   useEffect(() => {
-    syncObserver(game.gameId, game.tribeOrder.length);
+    syncObserver(game);
     // Only when a new world opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.gameId]);
@@ -210,6 +210,9 @@ function Selected({ game }: { game: GameState }) {
   );
 }
 
+/** Villages of the followed clan named on its card; the rest are in its details. */
+const MAX_NAMED = 5;
+
 /** The clans by score; click one to follow it. */
 function Standings({ game, followed, onFollow }: { game: GameState; followed: TribeId | null; onFollow: (id: TribeId) => void }) {
   const rows = useMemo(() => rankings(game).filter((r) => isClan(r.owner) && game.tribes[r.owner as TribeId].fallen === undefined), [game]);
@@ -309,12 +312,13 @@ function ClanCard({ game, id, onClose }: { game: GameState; id: TribeId; onClose
       </div>
       <p className="small clan-villages">
         <span className="muted">Villages:</span>{' '}
-        {vs.map((v, i) => (
+        {vs.slice(0, MAX_NAMED).map((v, i) => (
           <span key={v.id}>
             {i > 0 && ', '}
             <VillageLink id={v.id} />
           </span>
         ))}
+        {vs.length > MAX_NAMED && <span className="muted"> and {vs.length - MAX_NAMED} more (click the clan's name)</span>}
       </p>
     </section>
   );

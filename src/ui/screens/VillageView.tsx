@@ -1,3 +1,7 @@
+import { fmt } from '../charts/chartUtils';
+import { stationedAbroad } from '../../engine/guests';
+import { GuardNote } from '../components/GuardNote';
+import { Guests, StationedTroops } from '../components/Support';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { BUILDING_IDS, BUILDINGS, EXCHANGE_RATE, MERCHANT_CAPACITY, merchantsFor, wallBonus } from '../../data/buildings';
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type ResourceKey, type Resources } from '../../data/resources';
@@ -519,7 +523,8 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
   const dispatch = useGame((s) => s.dispatch);
   const away = game.movements.filter((m) => m.homeId === village.id);
   const incoming = threatsTo(game, village, watching);
-  const upkeep = unitsUpkeep(village.troops) + away.reduce((s, m) => s + unitsUpkeep(m.troops), 0);
+  const abroad = stationedAbroad(game, village);
+  const upkeep = unitsUpkeep(village.troops) + away.reduce((s, m) => s + unitsUpkeep(m.troops), 0) + abroad.reduce((s, g) => s + unitsUpkeep(g.troops), 0);
   const [ref, rows] = useFit<HTMLUListElement>(27, 1);
   const paged = usePaged(away, rows);
 
@@ -536,11 +541,18 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
           {incoming.length > 3 && <p className="small">…and {incoming.length - 3} more.</p>}
         </div>
       )}
+      <GuardNote game={game} v={village} />
       <div className="kv">
         <span className="muted">At home</span>
         <UnitList units={village.troops} />
+        {village.guests && (
+          <>
+            <span className="muted">Guests</span>
+            <Guests game={game} village={village} />
+          </>
+        )}
         <span className="muted">Upkeep</span>
-        <span><Icon name="grain" /> {upkeep} an hour</span>
+        <span><Icon name="grain" /> {fmt(Math.round(upkeep))} an hour</span>
         {!watching && warlordAt(game, village.id) && (
           <>
             <span className="muted">Hero</span>
@@ -591,8 +603,9 @@ function TroopsPanel({ game, village }: { game: GameState; village: Village }) {
           </button>
         )}
       </div>
+      <StationedTroops game={game} from={village} />
       <ul className="movements fill" ref={ref}>
-        {away.length === 0 && <li className="muted small">No one is away.</li>}
+        {away.length === 0 && abroad.length === 0 && <li className="muted small">No one is away.</li>}
         {paged.items.map((m) => (
           <li key={m.id}>
             <span className="mv-what">

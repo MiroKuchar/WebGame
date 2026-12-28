@@ -1,3 +1,4 @@
+import { GUARD_RANGE } from '../../data/relics';
 import type { ResourceKey } from '../../data/resources';
 import { seasonOf } from '../../data/seasons';
 import { allianceOf } from '../../engine/alliance';
@@ -448,7 +449,7 @@ export function drawMap(
       ? '#ff3c3c'
       : m.merchants
         ? '#f2b46b'
-        : m.kind === 'reinforce'
+        : m.kind === 'reinforce' || m.kind === 'support'
           ? '#ffffff'
           : m.kind === 'return'
             ? '#8fc46a'
@@ -483,7 +484,10 @@ export function drawMap(
   const minR = 3 * px;
   const seen = game.villageOrder
     .map((id) => game.villages[id])
-    .filter((v) => v.x >= view.x0 - 1 && v.x <= view.x1 + 1 && v.y >= view.y0 - 1 && v.y <= view.y1 + 2 && isExplored(w, v.x, v.y))
+    .filter((v) => {
+      const out = v.relic ? GUARD_RANGE : 0;
+      return v.x >= view.x0 - 1 - out && v.x <= view.x1 + 1 + out && v.y >= view.y0 - 1 - out && v.y <= view.y1 + 2 + out && isExplored(w, v.x, v.y);
+    })
     .sort((p, q) => p.y - q.y);
   for (const v of seen) {
     const cx = v.x * TILE + TILE / 2;
@@ -491,6 +495,16 @@ export function drawMap(
     ctx.lineWidth = Math.max(1, 1.2 * px);
     ctx.strokeStyle = '#1a140f';
     if (v.relic) {
+      if (v.owner === 'barbarian' && w.heart !== undefined) {
+        // How far its guardians look: whoever settles inside is attacked.
+        ctx.strokeStyle = 'rgba(200,60,40,0.55)';
+        ctx.setLineDash([6 * px, 5 * px]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, GUARD_RANGE * TILE, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#1a140f';
+      }
       const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, TILE * 1.6);
       glow.addColorStop(0, 'rgba(255,210,110,0.6)');
       glow.addColorStop(1, 'rgba(255,210,110,0)');

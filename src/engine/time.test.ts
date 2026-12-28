@@ -41,7 +41,8 @@ describe('real time', () => {
     const rate = netProduction(s, s.villages.v1).timber;
     s = to(s, 0.25);
     expect(s.villages.v1.resources.timber).toBeCloseTo(start + rate * 0.25, 6);
-    s = to(s, 20);
+    // Before the first war parties set out.
+    s = to(s, 14);
     expect(s.villages.v1.resources.timber).toBe(storageCaps(s.villages.v1).timber);
   });
 

@@ -111,7 +111,7 @@ export interface DifficultyDef {
   peaceHours: number;
   /** Field level of rival capitals at the start. */
   startFields: number;
-  /** From today, rival tribes mass their armies to take relic shrines. */
+  /** From this hour, alliances reach for the relic land. */
   relicStart: number;
   /** Share of an attack army a clan commits against the player. */
   commit: number;
@@ -132,7 +132,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     production: 0.9,
     peaceHours: 40,
     startFields: 1,
-    relicStart: 140,
+    relicStart: 240,
     commit: 0.6,
     coordinate: 2,
     farmGroups: 4,
@@ -146,7 +146,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     production: 1.1,
     peaceHours: 30,
     startFields: 2,
-    relicStart: 90,
+    relicStart: 200,
     commit: 1,
     coordinate: 3,
     farmGroups: 6,
@@ -160,7 +160,7 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     production: 1.35,
     peaceHours: 20,
     startFields: 2,
-    relicStart: 60,
+    relicStart: 160,
     commit: 1,
     coordinate: 8,
     farmGroups: 8,

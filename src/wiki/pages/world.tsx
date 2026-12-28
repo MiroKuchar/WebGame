@@ -1,7 +1,7 @@
 import { CULTURE_IDS, CULTURES, type CultureId } from '../../data/cultures';
 import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../../data/alliances';
-import { WORLD_SIZE_IDS, WORLD_SIZES, clansIn } from '../../data/worldSize';
-import { RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN, SHRINE_GARRISON, SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_WALL, type RelicId } from '../../data/relics';
+import { WORLD_SIZE_IDS, WORLD_SIZES, clansIn, SAFE_HOURS, START_MARGIN } from '../../data/worldSize';
+import { RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN, GUARD_EVERY, GUARD_GROWTH, GUARD_GROWTH_EVERY, GUARD_GROWTH_MAX, GUARD_LOYALTY, GUARD_RANGE, GUARDED_LOYALTY, SHRINE_GARRISON, SHRINE_HOST, SHRINE_WALL, type RelicId } from '../../data/relics';
 import { DIFFICULTIES, DIFFICULTY_IDS, PERSONALITIES, PERSONALITY_IDS, type Difficulty, type Personality } from '../../data/tribes';
 import { describeUnits } from '../../engine/army';
 import {
@@ -18,7 +18,9 @@ import {
   xpToNext,
   type TalentId,
 } from '../../data/warlord';
+import { RELIC_ARMIES } from '../../engine/aiRelic';
 import { MAX_NOBLE_WAVES } from '../../engine/aiWar';
+import { guardHost, hasRelicLand, shrineGarrison } from '../../engine/guardians';
 import { relicHolder } from '../../engine/realm';
 import { ownerName } from '../../engine/diplomacy';
 import { pct } from '../format';
@@ -81,10 +83,10 @@ function relicPage(id: RelicId): WikiPage {
         heading: 'Overview',
         body: () => (
           <>
-            <Facts items={[['Effect', `${r.effect}, while you hold it`], ['Shrine', r.shrine], ['Guarded by', describeUnits(SHRINE_GARRISON)], ['Wall', SHRINE_WALL]]} />
+            <Facts items={[['Effect', `${r.effect}, while you hold it`], ['Shrine', r.shrine], ['Guarded by', `${describeUnits(SHRINE_GARRISON)} at the start, more as time goes by`], ['Wall', SHRINE_WALL]]} />
             <Prose>
               <p>
-                Take the shrine with an <L to="topic:plan">assault</L> and <L to="unit:noble">Nobles</L>: the relic belongs to whoever holds the village. Unclaimed guardians grow {Math.round((SHRINE_GROWTH - 1) * 100)}% every {SHRINE_GROWTH_EVERY} days.
+                Take the shrine with an <L to="topic:plan">assault</L> and <L to="unit:noble">Nobles</L>: the relic belongs to whoever holds the village. Settle within {GUARD_RANGE} tiles first: see <L to="topic:relics">Relics and shrines</L>.
                 Hold {RELICS_TO_WIN} relics for {RELIC_HOLD_HOURS} game hours to <L to="topic:victory">win</L>.
               </p>
             </Prose>
@@ -120,8 +122,40 @@ export const RELICS_TOPIC: WikiPage = {
               </li>
             ))}
           </ul>
-          <p>Shrines show as glowing stars on the map once you have explored them. Rival tribes march on them later in the game: see <L to="topic:rivals">Rival tribes</L>.</p>
+          <p>Shrines show as glowing stars in the middle of the map. A red ring shows how far their guardians look.</p>
         </Prose>
+      ),
+    },
+    {
+      heading: 'The relic land',
+      body: () => (
+        <Prose>
+          <ul>
+            <li><b>The middle of the land</b> belongs to the shrines. Nobody starts there, only barbarians live there. It reaches {WORLD_SIZE_IDS.map((s) => `${WORLD_SIZES[s].heart} tiles (${WORLD_SIZES[s].name})`).join(', ')} from the centre.</li>
+            <li><b>Settle first:</b> only <L to="unit:noble">Nobles</L> from a village within {GUARD_RANGE} tiles can win a shrine from its guardians. Take a barbarian village there as a base.</li>
+            <li><b>Low loyalty:</b> shrines and the barbarian villages in their sight never have more than {GUARDED_LOYALTY} loyalty, so two or three Nobles win one.</li>
+            <li><b>The guardians' anger:</b> any village of a clan, or yours, within {GUARD_RANGE} tiles of a guarded shrine is attacked {GUARD_EVERY} hours after it was settled, and every {GUARD_EVERY} hours after that.</li>
+            <li><b>Losing to them</b> costs the village {GUARD_LOYALTY} loyalty. At 0 its people flee and it goes back to the wild.</li>
+            <li><b>It ends</b> when the shrine is taken, or when you leave.</li>
+          </ul>
+        </Prose>
+      ),
+    },
+    {
+      heading: 'The guardians',
+      body: () => (
+        <>
+          <Prose>
+            <p>
+              <L to="unit:warden">Wardens</L> hold the shrines and <L to="unit:knight">Relic Knights</L> ride out. They grow {((GUARD_GROWTH - 1) * 100).toFixed(1)}% stronger every {GUARD_GROWTH_EVERY} hours, up to {GUARD_GROWTH_MAX} times their first strength.
+            </p>
+          </Prose>
+          <Facts items={[['A shrine', describeUnits(SHRINE_GARRISON)], ['A host', describeUnits(SHRINE_HOST)]]} />
+          <InYourGame render={(g) => (hasRelicLand(g) ? `now ${describeUnits(shrineGarrison(g.time))} in a shrine, and ${describeUnits(guardHost(g.time))} in a host.` : 'this land is older than the relic land. Its shrines lie scattered, and their guardians stay at home.')} />
+          <Prose>
+            <p>One village alone cannot stand them. Let your <L to="topic:alliances">allies</L> <L to="topic:support">support</L> the base, build its Wall, and storm the shrine together.</p>
+          </Prose>
+        </>
       ),
     },
   ],
@@ -299,6 +333,7 @@ export const RIVALS_TOPIC: WikiPage = {
             <li><b>Scouting:</b> before it strikes another clan, or you, it sends <L to="topic:scouting">Scouts</L>. It doesn't bother with barbarians.</li>
             <li><b>Strikes:</b> it waits until an attack army is nearly full, then sends all of it, or nothing when the target is too strong. When one army is not enough, several villages land theirs minutes apart.</li>
             <li><b>Conquest:</b> an army clears the village, and up to {MAX_NOBLE_WAVES} <L to="unit:noble">Nobles</L> follow right behind.</li>
+            <li><b>The relic land:</b> once the campaign begins, the member of an alliance that lives nearest takes a base there. The others send it defenders, and up to {RELIC_ARMIES} armies storm the shrine together. If the base is yours, your allies defend it and clear the way for your Nobles.</li>
             <li><b>Defense:</b> neighbours lend troops to a village under threat, and an attack army that cannot hold leaves before the blow.</li>
           </ul>
         </Prose>
@@ -312,7 +347,7 @@ export const VICTORY_TOPIC: WikiPage = {
   title: 'Victory and defeat',
   icon: 'trophy',
   category: 'world',
-  summary: 'Hold 80% of the settled villages or 4 relics with your side for a day; lose your last village and the game ends.',
+  summary: 'Hold 80% of the settled villages or 4 relics with your side for a day. Lose your last village and you start again, except in Ironman.',
   keywords: ['win', 'lose', 'victory', 'defeat', 'dominion', 'end', '80%', 'alliance', 'conditions', 'rules'],
   sections: [
     {
@@ -325,11 +360,25 @@ export const VICTORY_TOPIC: WikiPage = {
             <li><b>Hold the relics:</b> one side holds {RELICS_TO_WIN} of the {RELIC_IDS.length} <L to="topic:relics">relics</L> for {RELIC_HOLD_HOURS} game hours in a row.</li>
             <li><b>What counts:</b> settled villages are those of the clans and yours, captured shrines included. Barbarian villages, guarded shrines and oases don't count.</li>
             <li><b>The count</b> starts over when a side falls below the mark, even for an hour, and when the clan holding it enters an alliance. If both are due in the same hour, ruling the land counts.</li>
-            <li><b>Defeat:</b> you lose your last village, or another side wins first.</li>
+            <li><b>Defeat:</b> another side wins first. In <L to="topic:saves">Ironman</L>, also when you lose your last village.</li>
+            <li><b>Starting again:</b> a clan that loses its last village gets a new one somewhere else, and so do you outside Ironman. See the next section.</li>
             <li><b>Where you stand:</b> Tribes, then Victory, shows every condition and every side's share. Observers find it in the Ledger. A countdown shows in the top bar.</li>
             <li>After a victory you can keep playing. In <L to="topic:saves">Ironman</L>, defeat erases the save.</li>
           </ul>
           <Tip>Rival tribes gang up on whoever is about to win, including you. Hold relics in well-walled villages.</Tip>
+        </Prose>
+      ),
+    },
+    {
+      heading: 'Starting again',
+      body: () => (
+        <Prose>
+          <ul>
+            <li><b>Where:</b> a free place anywhere on the map, at least {START_MARGIN} tiles from the relic land and as far from neighbours as the land allows.</li>
+            <li><b>Protection:</b> nobody can attack the new village for {SAFE_HOURS} game hours. Attacking a clan yourself ends it.</li>
+            <li><b>A head start:</b> the later it is, the further along the new village begins.</li>
+            <li><b>What is lost:</b> research, pacts, troops and the place in the alliance. Your Hero comes along, wounded.</li>
+          </ul>
         </Prose>
       ),
     },

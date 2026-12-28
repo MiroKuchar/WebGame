@@ -1,13 +1,18 @@
-import { SHRINE_GROWTH, SHRINE_GROWTH_EVERY, SHRINE_REGEN } from '../data/relics';
+import { GUARD_GROWTH_EVERY, SHRINE_REGEN } from '../data/relics';
 import { RESOURCE_KEYS } from '../data/resources';
 import { factorOf } from '../data/speed';
-import { emptyUnits, TRAINING_BUILDINGS, UNIT_IDS, UNITS } from '../data/units';
-import { describeUnits, nextUnitHours, totalUnits, trainFor } from './army';
+import { emptyUnits, TRAINABLE_IDS, TRAINING_BUILDINGS, UNIT_IDS, UNITS } from '../data/units';
+import { describeUnits, totalUnits, trainFor, trainingRate } from './army';
 import { CLAN_SLOTS, clansTurn } from './ai';
 import { allianceTurn } from './aiAlliance';
 import { nextWaveAt, sendDueWaves } from './aiWar';
 import { barbarianTurn, spotIncoming, spottedAt } from './barbarians';
 import { regenLoyalty } from './conquest';
+import { guardiansTurn, guardStrength } from './guardians';
+import { dismissStrangers } from './guests';
+import { startAgain } from './restart';
+import { leaveAlliance } from './alliance';
+import { whenText } from './calendar';
 import { completeConstruction, nextBuildAt } from './construction';
 import { allBuildsChanged, arrivalsBy, buildsChanged, marchesFrom, marchesTo, nextArrivalAt, nextBuildDoneAt, onTheRoad, villagesBuiltBy } from './lookup';
 import { checkVictory } from './realm';
@@ -57,38 +62,42 @@ export function nextPlayerEventAt(state: GameState): number {
   return t;
 }
 
-/** Units stepping out one by one in a single settling. */
-const MAX_STEPS = 2000;
+/** A span shorter than this (game hours) is not split any further. */
+const MIN_SPLIT = 0.02;
+/** The most grain an hour one training point can add to a village's upkeep. */
+const HUNGRIEST = Math.max(...TRAINABLE_IDS.map((u) => UNITS[u].upkeep / UNITS[u].trainPoints));
 
 /**
  * Brings a village's resources and training up to `time`: both grow continuously between events.
  * Every change to what a village makes (a finished build, a battle, a capture) settles it first, so
  * the rate used here held for the whole span. Grain stops at zero; famine is dealt with each hour.
+ *
+ * New soldiers eat from the moment they step out, so the grain rate only ever falls within a span: the
+ * store rises, then sinks. That lets the span be worked out in one go, however many step out in it.
  */
 export function settle(state: GameState, v: Village, time: number, events: GameEvent[]): void {
-  let left = time - v.settledAt;
-  if (left <= 0) return;
-  const trains = v.owner !== 'barbarian' && TRAINING_BUILDINGS.some((b) => v.training[b].length > 0);
-  const out = v.owner === 'player' ? events : [];
-  // Split the span where a unit steps out: from then on it eats, so the result is the same
-  // whether time passes in one long step or many short ones.
-  for (let step = 0; left > 0; step++) {
-    let h = left;
-    // At extreme training speeds thousands of units step out in one go: past a point, take the rest at once.
-    if (trains && step < MAX_STEPS) for (const b of TRAINING_BUILDINGS) h = Math.min(h, nextUnitHours(state, v, b));
-    h = Math.max(0, h);
-    if (!v.oasis && h > 0) {
-      // The season the span lies in: a settling on the stroke of a new season still pays out the old one.
-      const net = netProduction(state, v, true, v.settledAt + EPS);
-      const caps = storageCaps(v);
-      const r = v.resources;
-      for (const k of RESOURCE_KEYS) r[k] = Math.max(0, Math.min(Math.max(caps[k], r[k]), r[k] + net[k] * h));
-    }
-    if (v.owner !== 'barbarian') trainFor(state, v, h, out);
-    v.settledAt += h;
-    left -= h;
-    if (!trains || step >= MAX_STEPS) break;
+  const h = time - v.settledAt;
+  if (h <= 0) return;
+  if (v.oasis) {
+    v.settledAt = time;
+    return;
   }
+  // The season the span lies in: a settling on the stroke of a new season still pays out the old one.
+  const net = netProduction(state, v, true, v.settledAt + EPS);
+  const caps = storageCaps(v);
+  const r = v.resources;
+  let eaten = 0;
+  if (v.owner !== 'barbarian' && TRAINING_BUILDINGS.some((b) => v.training[b].length > 0)) {
+    const f = factorOf(state.speed, 'produce');
+    // A store that fills up before the new mouths tip the balance: take the span in two.
+    if (h > MIN_SPLIT && net.grain > 0 && r.grain + net.grain * h > caps.grain && net.grain < f * h * TRAINING_BUILDINGS.reduce((s, b) => s + trainingRate(state, v, b), 0) * HUNGRIEST) {
+      settle(state, v, v.settledAt + h / 2, events);
+      settle(state, v, time, events);
+      return;
+    }
+    eaten = trainFor(state, v, h, v.owner === 'player' ? events : []) * f;
+  }
+  for (const k of RESOURCE_KEYS) r[k] = Math.max(0, Math.min(Math.max(caps[k], r[k]), r[k] + net[k] * h - (k === 'grain' ? eaten : 0)));
   v.settledAt = time;
 }
 
@@ -182,7 +191,7 @@ function resolveDue(state: GameState, rng: Rng, events: GameEvent[]): void {
     // A siege may have wrecked what was being built.
     if (state.villages[m.toId]) buildsChanged(state, state.villages[m.toId]);
   }
-  checkFallen(state, events);
+  checkFallen(state, rng, events);
 }
 
 /**
@@ -199,17 +208,21 @@ export function hourTick(state: GameState, rng: Rng, events: GameEvent[]): void 
     if (short > 0) desert(v, short, state.time, v.owner === 'player' ? events : []);
   }
   barbarianTurn(state, rng);
+  guardiansTurn(state, events);
   sendDueWaves(state);
   diplomacyTurn(state, events);
   allianceTurn(state, events);
+  dismissStrangers(state, settledVillages(state));
   regenLoyalty(state);
   regrowBeasts(state);
   healWarlord(state);
   for (const id of state.villageOrder) {
     const v = state.villages[id];
     if (v.barbarian) {
-      if (v.relic && hour % SHRINE_GROWTH_EVERY === 0) {
-        for (const u of UNIT_IDS) v.barbarian.garrison[u] = Math.round(v.barbarian.garrison[u] * SHRINE_GROWTH);
+      // Unclaimed shrines gather more guardians.
+      if (v.relic && hour % GUARD_GROWTH_EVERY === 0) {
+        const f = guardStrength(state.time) / guardStrength(state.time - 1);
+        for (const u of UNIT_IDS) v.barbarian.garrison[u] = Math.round(v.barbarian.garrison[u] * f);
       }
       recoverGarrison(v);
     }
@@ -246,19 +259,40 @@ function desert(v: Village, deficit: number, at: number, events: GameEvent[]): v
   });
 }
 
-/** Tribes without villages are gone; a player without villages has lost. */
-export function checkFallen(state: GameState, events: GameEvent[]): void {
+/**
+ * Whoever loses their last village starts again somewhere else, alone and under protection for a while.
+ * Only in Ironman is the player's fall the end. A clan is gone for good when the land has no room left.
+ */
+export function checkFallen(state: GameState, rng: Rng, events: GameEvent[]): void {
   for (const t of aliveTribes(state)) {
     if (villagesOf(state, t.id).length) continue;
-    t.fallen = state.time;
     state.pacts = state.pacts.filter((p) => p.a !== t.id && p.b !== t.id);
-    events.push({ at: state.time, kind: 'conquest', text: `${t.name} is no more: their last village has fallen.` });
+    leaveAlliance(state, t.id, 'fell');
+    delete state.research[t.id];
+    t.ai = undefined;
+    const v = startAgain(state, t.id, rng);
+    if (!v) {
+      t.fallen = state.time;
+      events.push({ at: state.time, kind: 'conquest', text: `${t.name} is no more: their last village has fallen.` });
+      continue;
+    }
+    t.restarts = (t.restarts ?? 0) + 1;
+    t.restartedAt = state.time;
+    events.push({ at: state.time, kind: 'conquest', text: `${t.name} lost their last village. ${t.chieftain} starts again at ${v.name}, protected until ${whenText(state.safeUntil![t.id]!)}.` });
   }
-  if (!state.observer && state.outcome?.kind !== 'defeat' && !villagesOf(state, 'player').length) {
+  if (state.observer || state.outcome?.kind === 'defeat' || villagesOf(state, 'player').length) return;
+  const v = state.ironman ? null : startAgain(state, 'player', rng);
+  if (!v) {
     state.outcome = { kind: 'defeat', at: state.time };
     state.playOn = undefined;
     events.push({ at: state.time, kind: 'warning', text: 'Your last village has fallen. Your tribe is scattered.' });
+    return;
   }
+  state.pacts = state.pacts.filter((p) => p.a !== 'player' && p.b !== 'player');
+  leaveAlliance(state, 'player', 'fell');
+  delete state.research.player;
+  Object.assign(state.warlord, { homeId: v.id, away: false, health: Math.min(state.warlord.health, 50) });
+  events.push({ at: state.time, kind: 'warning', villageId: v.id, text: `Your last village has fallen. The survivors start again at ${v.name}. Nobody may attack you before ${whenText(state.safeUntil!.player!)}, unless you attack someone first.` });
 }
 
 function recoverGarrison(v: Village): void {

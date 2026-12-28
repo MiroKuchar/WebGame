@@ -1,4 +1,6 @@
-import { ALLIANCE_COLORS, ALLIANCE_GROWS_EVERY, ALLIANCE_GROWTH, ALLIANCE_MIN_LIMIT, ALLIANCE_SHARE, ALLIANCE_SHARE_MAX, DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../data/alliances';
+import { ALLIANCE_COLORS, ALLIANCE_GROWS_EVERY, ALLIANCE_GROWTH, ALLIANCE_MIN_LIMIT, ALLIANCE_SETTLES, ALLIANCE_SHARE, ALLIANCE_SHARE_MAX, DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../data/alliances';
+import { POST_IDS } from '../data/allianceTexts';
+import { mayHoldPost, record, tagFor, writeCharter } from './allianceCharter';
 import { villagesOf } from './lookup';
 import type { Alliance, AllianceId, GameEvent, GameState, Owner, Side, TribeId } from './types';
 
@@ -31,7 +33,9 @@ export const onSide = (state: GameState, side: Side | undefined, owner: Owner): 
 /** How many may join one alliance freely; it rises as the land grows together. Clans that submitted do not count towards it. */
 export const memberLimit = (state: GameState): number => {
   const share = Math.min(ALLIANCE_SHARE_MAX, ALLIANCE_SHARE + ALLIANCE_GROWTH * Math.floor(state.time / ALLIANCE_GROWS_EVERY));
-  return Math.max(ALLIANCE_MIN_LIMIT, Math.round((state.tribeOrder.length + (state.observer ? 0 : 1)) * share));
+  const full = Math.max(ALLIANCE_MIN_LIMIT, (state.tribeOrder.length + (state.observer ? 0 : 1)) * share);
+  // Over the first days it climbs from the least, so that nobody sweeps up a whole neighbourhood at once.
+  return Math.round(ALLIANCE_MIN_LIMIT + (full - ALLIANCE_MIN_LIMIT) * Math.min(1, state.time / ALLIANCE_SETTLES));
 };
 
 export const freePlaces = (state: GameState, a: Alliance): number => memberLimit(state) - (a.members.length - a.submitted.length);
@@ -48,20 +52,30 @@ export function foundAlliance(state: GameState, founder: Owner, name: string): A
     id: `a${n}`,
     name,
     color: ALLIANCE_COLORS.find((c) => !used.has(c)) ?? ALLIANCE_COLORS[n % ALLIANCE_COLORS.length],
+    tag: tagFor(state, name),
+    motto: '',
+    about: '',
     members: [founder],
     submitted: [],
+    posts: {},
+    joined: { [founder]: state.time },
+    history: [],
     foundedAt: state.time,
   };
   state.alliances[a.id] = a;
   setAlliance(state, founder, a.id);
+  record(state, a, { kind: 'founded', who: founder });
+  writeCharter(state, a);
   return a;
 }
 
-/** Adds a member; pacts inside an alliance are no longer needed. */
-export function joinAlliance(state: GameState, a: Alliance, owner: Owner, submitted = false): void {
+/** Adds a member; pacts inside an alliance are no longer needed. `from` names the alliance it came over with. */
+export function joinAlliance(state: GameState, a: Alliance, owner: Owner, submitted = false, from?: string): void {
   leaveAlliance(state, owner);
   a.members.push(owner);
   if (submitted) a.submitted.push(owner);
+  a.joined[owner] = state.time;
+  record(state, a, from ? { kind: 'merged', who: owner, name: from } : { kind: submitted ? 'submitted' : 'joined', who: owner });
   setAlliance(state, owner, a.id);
   state.pacts = state.pacts.filter((p) => !(a.members.includes(p.a) && a.members.includes(p.b)));
   retarget(state, owner, a.id);
@@ -72,16 +86,26 @@ export function retarget(state: GameState, from: Side, to: Side | undefined): vo
   for (const x of Object.values(state.alliances)) if (x.target === from) x.target = to === x.id ? undefined : to;
 }
 
-/** Takes an owner out of its alliance. The next in line leads; an alliance of one is no alliance. */
-export function leaveAlliance(state: GameState, owner: Owner): void {
+/** Takes an owner out of its alliance. The Second, or else the next free member, leads; an alliance of one is no alliance. */
+export function leaveAlliance(state: GameState, owner: Owner, how: 'left' | 'sentAway' | 'fell' = 'left'): void {
   const a = allianceOf(state, owner);
   if (!a) return;
+  const led = a.members[0] === owner;
+  const heir = led ? (a.posts.second ?? a.members.find((o) => mayHoldPost(a, o)) ?? a.members[1]) : a.members[0];
   a.members = a.members.filter((o) => o !== owner);
+  if (led && heir) a.members = [heir, ...a.members.filter((o) => o !== heir)];
   a.submitted = a.submitted.filter((o) => o !== owner);
+  for (const p of POST_IDS) if (a.posts[p] === owner || a.posts[p] === a.members[0]) delete a.posts[p];
+  delete a.joined[owner];
   setAlliance(state, owner, undefined);
+  record(state, a, { kind: how, who: owner });
   if (a.members.length >= 2 || a.members[0] === 'player') {
-    // Whoever leads is a full member.
+    // Whoever leads is a full member, and writes the page anew.
     a.submitted = a.submitted.filter((o) => o !== a.members[0]);
+    if (led) {
+      record(state, a, { kind: 'leads', who: a.members[0] });
+      writeCharter(state, a);
+    }
     return;
   }
   for (const o of a.members) setAlliance(state, o, undefined);

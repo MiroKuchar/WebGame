@@ -23,8 +23,8 @@ export const GRAIN_RESERVE = 0.08;
 export const NUKE_SHARE: Record<VillageRole, number> = { offense: 0.75, hybrid: 0.4, defense: 0 };
 /** An attack army this complete may strike. */
 export const NUKE_READY = 0.7;
-/** No attack army is planned smaller than this (grain upkeep, about 85 troops), however poor the land. */
-export const NUKE_MIN = 120;
+/** No attack army is planned smaller than this (grain upkeep, about 400 troops), however poor the land. */
+export const NUKE_MIN = 60;
 export const OFFENSE_UNITS: readonly UnitId[] = ['axe', 'lightCav', 'mountedArcher', 'heavyCav', 'ram', 'catapult'];
 export const DEFENSE_UNITS: readonly UnitId[] = ['spear', 'sword', 'archer'];
 

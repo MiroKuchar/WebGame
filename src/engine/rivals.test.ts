@@ -86,7 +86,7 @@ describe('rival tribes: growth and war', () => {
     const t = tribeWith(s, 'aggressor');
     const cap = capitalOf(s, t);
     setTime(s, DIFFICULTIES.normal.peaceHours);
-    cap.troops = units({ axe: 150, spear: 20 });
+    cap.troops = units({ axe: 750, spear: 100 });
     // Next door, whatever the seed made of the map.
     cap.x = s.villages.v1.x + 8;
     cap.y = s.villages.v1.y;
@@ -185,6 +185,8 @@ describe('diplomacy', () => {
   it('when the player is far ahead, the tribes band together against them', () => {
     const s = newGame(4);
     setTime(s, COALITION_START);
+    s.alliances = {};
+    for (const t of s.tribeOrder) s.tribes[t].alliance = undefined;
     Object.assign(s.villages.v1.fields, { timber: 20, clay: 20, ore: 20, grain: 20 });
     for (const t of s.tribeOrder) for (const o of s.tribeOrder) if (o !== t) s.tribes[t].attitude[o] = 0;
     const [a, b, c] = s.tribeOrder;
@@ -200,8 +202,8 @@ describe('diplomacy', () => {
 });
 
 describe('conquest by rivals', () => {
-  it('a tribe can take the player\'s last village: the game is lost', () => {
-    let s = newGame(4);
+  it('in Ironman, a tribe that takes the player\'s last village ends the game', () => {
+    let s = newGame(4, 'normal', 'norse', { ironman: true });
     const t = s.tribeOrder[0];
     const cap = capitalOf(s, t);
     s.villages.v1.loyalty = 10;
@@ -244,7 +246,7 @@ describe('conquest by rivals', () => {
     expect(squad.toId).toBe(second.id);
   });
 
-  it('a tribe that loses its last village is gone', () => {
+  it('a tribe that loses its last village starts again elsewhere', () => {
     let s = newGame(4);
     const t = s.tribeOrder[0];
     const cap = capitalOf(s, t);
@@ -258,7 +260,9 @@ describe('conquest by rivals', () => {
     });
     s = endTurns(s, 1);
     expect(s.villages[cap.id].owner).toBe('player');
-    expect(s.tribes[t].fallen).toBe(1);
+    expect(s.tribes[t]).toMatchObject({ restarts: 1, restartedAt: 1 });
+    expect(s.tribes[t].fallen).toBeUndefined();
+    expect(capitalOf(s, t).id).not.toBe(cap.id);
     expect(s.pacts.some((p) => p.a === t || p.b === t)).toBe(false);
   });
 });

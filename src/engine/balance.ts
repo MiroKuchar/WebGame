@@ -39,9 +39,9 @@ const scale = (u: UnitCounts, f: number): UnitCounts => {
 };
 
 /** The standard attack: axes, light cavalry, a few rams. */
-export const OFFENCE: UnitCounts = { ...emptyUnits(), axe: 150, lightCav: 45, ram: 8 };
+export const OFFENCE: UnitCounts = { ...emptyUnits(), axe: 750, lightCav: 225, ram: 40 };
 /** The standard defense: spears, swords and archers. */
-export const DEFENCE: UnitCounts = { ...emptyUnits(), spear: 90, sword: 70, archer: 50 };
+export const DEFENCE: UnitCounts = { ...emptyUnits(), spear: 450, sword: 350, archer: 250 };
 
 /**
  * Armies that play to a culture's strength, to measure what its speciality is worth to someone who uses it.
@@ -49,9 +49,9 @@ export const DEFENCE: UnitCounts = { ...emptyUnits(), spear: 90, sword: 70, arch
  */
 export const SPECIALIST: Partial<Record<CultureId, { side: 'attack' | 'defense'; army: UnitCounts }>> = {
   norse: { side: 'attack', army: OFFENCE },
-  magyars: { side: 'attack', army: { ...emptyUnits(), axe: 50, lightCav: 72, mountedArcher: 12, ram: 8 } },
+  magyars: { side: 'attack', army: { ...emptyUnits(), axe: 250, lightCav: 360, mountedArcher: 60, ram: 40 } },
   slavs: { side: 'defense', army: DEFENCE },
-  celts: { side: 'defense', army: { ...emptyUnits(), spear: 70, sword: 40, archer: 100 } },
+  celts: { side: 'defense', army: { ...emptyUnits(), spear: 350, sword: 200, archer: 500 } },
 };
 export const TEST_WALL = 5;
 const PLAN: BattlePlan = { approach: 'frontal', opening: 'advance', retreatAt: 1 };

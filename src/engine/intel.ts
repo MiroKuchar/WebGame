@@ -3,6 +3,8 @@ import { storageCapacity } from '../data/buildings';
 import { mapResources, zeroResources, type Resources } from '../data/resources';
 import { TRAITS, type TraitId } from '../data/traits';
 import { emptyUnits, UNIT_IDS, type UnitCounts } from '../data/units';
+import { garrisonOf } from './guests';
+import { loyaltyCap } from './guardians';
 import type { Rng } from './rng';
 import type { GameState, Intel, IntelSnapshot, Village, VillageId } from './types';
 import { grossProduction, population } from './village';
@@ -10,7 +12,7 @@ import { BARBARIAN_TIERS } from './worldgen';
 import { LOYALTY_REGEN } from './conquest';
 
 /** Scouts that must survive for each intel tier. */
-export const SCOUT_TIER_SURVIVORS = { 1: 1, 2: 3, 3: 6 } as const;
+export const SCOUT_TIER_SURVIVORS = { 1: 5, 2: 15, 3: 30 } as const;
 /** Home advantage of defending scouts. */
 export const DEFENDING_SCOUT_STRENGTH = 1.5;
 
@@ -29,8 +31,9 @@ export function tierForSurvivors(survivors: number): 0 | 1 | 2 | 3 {
 export function observe(v: Village, tier: 1 | 2 | 3, at: number, rng: Rng): IntelSnapshot {
   const min = emptyUnits();
   const max = emptyUnits();
+  const present = garrisonOf(v);
   for (const id of UNIT_IDS) {
-    const c = v.troops[id];
+    const c = present[id];
     if (tier >= 2) {
       min[id] = c;
       max[id] = c;
@@ -167,16 +170,18 @@ export function estimateDefenders(state: GameState, id: VillageId): DefenderEsti
  */
 export function estimateLoyalty(state: GameState, id: VillageId, travel = 0): number {
   const seen = intelFor(state, id).loyalty;
-  if (!seen) return 100;
+  const cap = loyaltyCap(state, state.villages[id]);
+  if (!seen) return cap;
   // Loyalty recovers on every whole game hour, except during unrest after a Noble's visit.
   // Hours already gone by since it was seen: (from, now]. Hours still to come before the army: (now, arrival),
   // as an army arriving on the hour fights before that hour's recovery.
   const now = state.time;
-  const from = Math.max(0, seen.at, seen.unrestUntil ?? -Infinity);
-  const past = Math.max(0, Math.floor(now + 1e-9) - Math.floor(from + 1e-9));
-  const future = travel > 0 ? Math.max(0, Math.ceil(now + travel - 1e-9) - 1 - Math.floor(Math.max(now, from) + 1e-9)) : 0;
+  // The first hour it recovers: after it was seen, and no sooner than the unrest ends.
+  const first = Math.max(Math.floor(seen.at + 1e-9) + 1, Math.ceil((seen.unrestUntil ?? 0) - 1e-9));
+  const past = Math.max(0, Math.floor(now + 1e-9) - first + 1);
+  const future = travel > 0 ? Math.max(0, Math.ceil(now + travel - 1e-9) - Math.max(Math.floor(now + 1e-9) + 1, first)) : 0;
   const ticks = past + future;
-  return Math.min(100, seen.value + LOYALTY_REGEN * ticks);
+  return Math.min(cap, seen.value + LOYALTY_REGEN * ticks);
 }
 
 export const describeQuality = (e: DefenderEstimate): string => {

@@ -67,13 +67,19 @@ export const armySpeed = (u: UnitCounts, mountedBonus = 0): number => {
 export function ownedTroops(state: GameState, v: Village): UnitCounts {
   const out = { ...v.troops };
   for (const m of marchesFrom(state, v.id)) for (const id of UNIT_IDS) out[id] += m.troops[id];
+  for (const host of v.abroad ?? none) for (const id of UNIT_IDS) out[id] += state.villages[host].guests?.[v.id]?.[id] ?? 0;
   return out;
 }
+const none: readonly string[] = [];
 
-/** Grain all of a village's troops eat per game hour, at home and on the march. */
+/** Grain all of a village's troops eat per game hour: at home, on the march and stationed elsewhere. */
 export function troopUpkeep(state: GameState, v: Village): number {
   let s = unitsUpkeep(v.troops);
   for (const m of marchesFrom(state, v.id)) s += unitsUpkeep(m.troops);
+  for (const host of v.abroad ?? none) {
+    const troops = state.villages[host].guests?.[v.id];
+    if (troops) s += unitsUpkeep(troops);
+  }
   return s;
 }
 
@@ -162,9 +168,11 @@ export function nextUnitHours(state: GameState, v: Village, building: TrainingBu
 
 /**
  * Trains for `hours` of game time: points build up continuously and units step out as they are
- * paid for. A finished batch is logged once. Mutates the village.
+ * paid for. A finished batch is logged once. Mutates the village. Returns the grain (at 1× resources)
+ * the new soldiers ate, each from the moment it stepped out.
  */
-export function trainFor(state: GameState, v: Village, hours: number, events: GameEvent[]): void {
+export function trainFor(state: GameState, v: Village, hours: number, events: GameEvent[]): number {
+  let eaten = 0;
   for (const building of TRAINING_BUILDINGS) {
     const queue = v.training[building];
     if (queue.length === 0) {
@@ -175,9 +183,13 @@ export function trainFor(state: GameState, v: Village, hours: number, events: Ga
     let points = v.trainProgress[building] + rate * hours;
     while (queue.length > 0 && points >= UNITS[queue[0].unitId].trainPoints - 1e-9) {
       const head = queue[0];
-      points -= UNITS[head.unitId].trainPoints;
-      head.remaining -= 1;
-      v.troops[head.unitId] += 1;
+      const { trainPoints, upkeep } = UNITS[head.unitId];
+      const n = Math.min(head.remaining, Math.floor((points + 1e-9) / trainPoints));
+      // The i-th of them stepped out (points − i·trainPoints) / rate hours before the end.
+      if (rate > 0) eaten += (upkeep * (n * points - (trainPoints * n * (n + 1)) / 2)) / rate;
+      points -= n * trainPoints;
+      head.remaining -= n;
+      v.troops[head.unitId] += n;
       if (head.remaining === 0) {
         queue.shift();
         // Stamped with the hour the last unit stepped out.
@@ -187,6 +199,7 @@ export function trainFor(state: GameState, v: Village, hours: number, events: Ga
     }
     v.trainProgress[building] = queue.length > 0 ? Math.max(0, points) : 0;
   }
+  return eaten;
 }
 
 export function describeUnits(u: UnitCounts): string {

@@ -17,7 +17,8 @@ import { levelHours } from '../../engine/construction';
 import { MAX_CUSTOM_SPEED, realMs, SPEED_PRESETS, speedLabel } from '../../data/speed';
 import { WAR_PARTY_START_HOUR } from '../../engine/barbarians';
 import { WORLD_SIZE_IDS, WORLD_SIZES } from '../../data/worldSize';
-import { ALLIANCE_GROWS_EVERY, ALLIANCE_GROWTH, ALLIANCE_MIN_LIMIT, ALLIANCE_RANGE, ALLIANCE_SHARE, ALLIANCE_SHARE_MAX, ALLIANCE_START, ALLIANCE_TRUST, SUBMIT_EASE, SUBMIT_EASE_EVERY, SUBMIT_EASE_START, SUBMIT_MEMORY, SUBMIT_RATIO, SUBMIT_RATIO_MIN, SUBMIT_START } from '../../data/alliances';
+import { LEADER, MEMBER, POST_IDS, POSTS, SWORN } from '../../data/allianceTexts';
+import { ALLIANCE_GROWS_EVERY, ALLIANCE_GROWTH, ALLIANCE_MIN_LIMIT, ALLIANCE_RANGE, ALLIANCE_SHARE, ALLIANCE_SHARE_MAX, ALLIANCE_SETTLES, ALLIANCE_SWAY, ALLIANCE_TRUST, SWAY_COST, SUBMIT_EASE, SUBMIT_EASE_EVERY, SUBMIT_EASE_START, SUBMIT_MEMORY, SUBMIT_RATIO, SUBMIT_RATIO_MIN, SUBMIT_START } from '../../data/alliances';
 import { MANUAL_SLOTS } from '../../store/persistence';
 import { trainingPointsPerHour, UNITS, type UnitId } from '../../data/units';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
@@ -74,7 +75,7 @@ export const TOPIC_PAGES: WikiPage[] = [
               <li>Build the <L to="building:barracks">Barracks</L>, train <L to="unit:axe">Axemen</L> and <L to="unit:scout">Scouts</L>.</li>
               <li>Scout a weak barbarian village on the map, then <L to="topic:plan">raid</L> it for loot.</li>
             </ol>
-            <Tip>Press <b>Space</b> to pause, <b>E</b> for the next day. The goal banner above the village gives one step at a time, with a reward.</Tip>
+            <Tip>Press <b>Space</b> to pause. The goal banner above the village gives one step at a time, with a reward.</Tip>
           </Prose>
         ),
       },
@@ -340,6 +341,7 @@ export const TOPIC_PAGES: WikiPage[] = [
           <Prose>
             <ul>
               <li>The whole land is in view from the start. You pick its size at New game: {WORLD_SIZE_IDS.map((id) => `${WORLD_SIZES[id].name} ${WORLD_SIZES[id].tiles}×${WORLD_SIZES[id].tiles}`).join(', ')}. What a village hides (troops, stores, weaknesses) still takes scouts.</li>
+              <li>At New game you may also pick the part of the land you start in, such as the south-west. Chance decides the exact place. Nobody starts in the middle: see <L to="topic:relics">Relics and shrines</L>.</li>
               <li>Drag to move the map and use the wheel or the + and − buttons to zoom. The minimap in the corner shows the whole land: click or drag it to jump there. The banner button colours the map by alliance instead of by clan.</li>
               <li>
                 Villages grow on the map with their people, in six sizes: {VILLAGE_LEVELS.map((l, i) => `${i + 1} ${l.name}${i ? ` (from ${l.people} people)` : ''}`).join(', ')}. The number beside
@@ -756,6 +758,7 @@ export const TOPIC_PAGES: WikiPage[] = [
             <ul>
               <li>Switch villages in the top bar; ✎ renames one. Each has its own fields, buildings, troops, doctrine and queues.</li>
               <li>Send troops between your villages with <b>Reinforce</b> (they stay), and resources with merchants (see <L to="topic:trade">Trade</L>).</li>
+              <li><b>Support</b> works too, and for allies as well: see <L to="topic:support">Support</L>.</li>
               <li>Your own villages can be taken the same way: watch loyalty in the top bar.</li>
             </ul>
           </Prose>
@@ -815,6 +818,31 @@ export const TOPIC_PAGES: WikiPage[] = [
     ],
   }),
   page({
+    id: 'topic:support',
+    title: 'Support',
+    icon: 'reinforce',
+    category: 'army',
+    summary: 'Troops that stand guard in another village, yours or an ally’s, and still belong to you.',
+    keywords: ['support', 'reinforce', 'guard', 'ally', 'defend', 'station', 'recall', 'help'],
+    sections: [
+      {
+        heading: 'How it works',
+        body: () => (
+          <Prose>
+            <ul>
+              <li><b>Send it</b> from the map: pick one of your villages or an ally's, then <b>Support</b>. Any unit can go, except Nobles and the Hero.</li>
+              <li><b>In a battle</b> they defend the village with everyone else there, and losses are shared by numbers.</li>
+              <li><b>They stay yours:</b> their home village feeds them, and you can recall them at any time.</li>
+              <li><b>Reinforce</b> is different: those troops move in for good, and only between your own villages.</li>
+              <li>They come home by themselves when the village changes hands or the alliance ends.</li>
+            </ul>
+            <Tip>A base in sight of a <L to="topic:relics">relic shrine</L> needs it: its guardians come every day.</Tip>
+          </Prose>
+        ),
+      },
+    ],
+  }),
+  page({
     id: 'topic:alliances',
     title: 'Alliances',
     icon: 'tribes',
@@ -831,7 +859,7 @@ export const TOPIC_PAGES: WikiPage[] = [
               <li>The leader picks one side to be at war with. Every member's armies may then strike it, whatever they felt about it before.</li>
               <li>Troops and merchants still move only between a clan's own villages.</li>
               <li>
-                <b>Places:</b> at first {Math.round(ALLIANCE_SHARE * 100)}% of the land's clans may join one alliance (always at least {ALLIANCE_MIN_LIMIT}). Every {ALLIANCE_GROWS_EVERY / 24} days that rises by{' '}
+                <b>Places:</b> {ALLIANCE_MIN_LIMIT} clans may join one alliance at the start. Over the first {ALLIANCE_SETTLES} game hours that climbs to {Math.round(ALLIANCE_SHARE * 100)}% of the land's clans (never fewer than {ALLIANCE_MIN_LIMIT}). Every {ALLIANCE_GROWS_EVERY / 24} days that rises by{' '}
                 {Math.round(ALLIANCE_GROWTH * 100)}%, up to {Math.round(ALLIANCE_SHARE_MAX * 100)}%. Clans that submitted take no place.
               </li>
             </ul>
@@ -843,12 +871,27 @@ export const TOPIC_PAGES: WikiPage[] = [
         body: () => (
           <Prose>
             <ul>
-              <li><b>Found one</b> at any time on the Tribes screen, then invite clans within {ALLIANCE_RANGE} tiles that belong to no other.</li>
+              <li><b>Found one</b> at any time on the Tribes screen, then invite clans within {ALLIANCE_RANGE} tiles.</li>
+              <li><b>Win one over:</b> a clan in another alliance comes to yours if it trusts you {ALLIANCE_SWAY} points more than that. Its leader and its sworn clans never do, and those left behind like you {SWAY_COST} points less.</li>
               <li><b>Join one</b> that has a free place within {ALLIANCE_RANGE} tiles, if its leader trusts you.</li>
               <li><b>Trust:</b> a clan must like you {ALLIANCE_TRUST} points better than a <L to="topic:diplomacy">pact</L> takes. Tribute helps.</li>
               <li><b>Leaving</b>, or sending a member away, costs 25 points with those left behind.</li>
-              <li>The computer's clans found alliances from {whenText(ALLIANCE_START)}, and smaller alliances may unite later on.</li>
+              <li>The computer's clans do the same from the first hour. Each starts looking for allies at a time of its own in the first {ALLIANCE_SETTLES} game hours, so ask your neighbours early. Smaller alliances may unite later on.</li>
             </ul>
+          </Prose>
+        ),
+      },
+      {
+        heading: 'Page and ranks',
+        body: () => (
+          <Prose>
+            <p>Click an alliance's name anywhere to open its page: motto and description, ranks, wars and pacts, members and a chronicle. The leader writes it. If that is you, use <b>Edit the page</b>, and hand out ranks under <b>Members</b>.</p>
+            <ul>
+              {[LEADER, ...POST_IDS.map((p) => POSTS[p]), MEMBER, SWORN].map((r) => (
+                <li key={r.name}><Icon name={r.icon} /> <b>{r.name}:</b> {r.duty}</li>
+              ))}
+            </ul>
+            <p>One clan holds each post. In an alliance led by a clan, the biggest free member becomes Second, the strongest of the rest Marshal and the longest-standing Envoy, and that can be you. A Marshal of the computer picks a war only when you have picked none.</p>
           </Prose>
         ),
       },

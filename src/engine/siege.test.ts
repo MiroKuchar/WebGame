@@ -31,9 +31,9 @@ describe('siege', () => {
   it('rams knock down more of a low wall than a high one', () => {
     expect(ramDamage(0, 5)).toBe(0);
     expect(ramDamage(10, 0)).toBe(0);
-    expect(ramDamage(9, 2)).toBe(2); // capped at the wall's level
-    expect(ramDamage(9, 10)).toBeCloseTo(9 / 7, 5);
-    expect(ramDamage(9, 10, 1.5)).toBeGreaterThan(ramDamage(9, 10));
+    expect(ramDamage(45, 2)).toBe(2); // capped at the wall's level
+    expect(ramDamage(45, 10)).toBeCloseTo(45 / 35, 5);
+    expect(ramDamage(45, 10, 1.5)).toBeGreaterThan(ramDamage(45, 10));
   });
 
   it('rams lower the defense of a walled village', () => {
@@ -42,10 +42,10 @@ describe('siege', () => {
   });
 
   it('catapults need more shots for bigger buildings', () => {
-    expect(catapultDamage(2, 5)).toBe(0);
-    expect(catapultDamage(6, 5)).toBe(1);
-    expect(catapultDamage(100, 3)).toBe(3);
-    expect(catapultDamage(12, 2)).toBeGreaterThan(catapultDamage(12, 10));
+    expect(catapultDamage(10, 5)).toBe(0);
+    expect(catapultDamage(30, 5)).toBe(1);
+    expect(catapultDamage(500, 3)).toBe(3);
+    expect(catapultDamage(60, 2)).toBeGreaterThan(catapultDamage(60, 10));
   });
 });
 

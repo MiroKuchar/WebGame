@@ -148,6 +148,33 @@ const SPECIAL: Partial<Record<UnitId, { heading: string; body: () => React.React
 
 function unitPage(id: UnitId): WikiPage {
   const u = UNITS[id];
+  if (id === 'warden' || id === 'knight') {
+    return {
+      id: `unit:${id}`,
+      title: u.name,
+      icon: u.icon,
+      category: 'army',
+      summary: u.description,
+      keywords: ['guardian', 'shrine', 'relic', u.plural],
+      sections: [
+        {
+          heading: 'Overview',
+          body: () => (
+            <>
+              <StatBars u={u} />
+              <Facts items={[['Speed', `${plural(u.speed, 'tile')} an hour`], ['Found at', <L key="r" to="topic:relics">the relic shrines</L>]]} />
+              <Prose>
+                <p>
+                  Nobody can train them. {id === 'warden' ? 'They hold the shrines, and some ride out with the Relic Knights.' : 'They ride out at every village settled in sight of a shrine.'} See{' '}
+                  <L to="topic:relics">Relics and shrines</L>.
+                </p>
+              </Prose>
+            </>
+          ),
+        },
+      ],
+    };
+  }
   if (u.wild) {
     const where = Object.entries(OASIS_TIERS)
       .filter(([, t]) => (t[id] ?? 0) > 0)
@@ -207,7 +234,7 @@ function unitPage(id: UnitId): WikiPage {
                 [
                   'Trained at',
                   <>
-                    <L to={`building:${u.building}`}>{b.name}</L> level {u.buildingLevel}, {u.trainPoints} training points (a level-1 {b.name} makes {trainingPointsPerHour(1)} a day)
+                    <L to={`building:${u.building}`}>{b.name}</L> level {u.buildingLevel}, {u.trainPoints} training points (a level-1 {b.name} makes {trainingPointsPerHour(1)} an hour)
                   </>,
                 ],
               ]}

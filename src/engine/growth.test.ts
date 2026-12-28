@@ -81,7 +81,7 @@ describe('smithy research', () => {
         const e = neutralEffects();
         e.all.attUnit.axe *= factor;
         const o = simulateBattle(
-          { mission: 'assault', attacker: units({ axe }), defender: units({ spear: 60, sword: 40 }), wallLevel: 3, effects: e, retreatAt: defaultPlan('assault').retreatAt },
+          { mission: 'assault', attacker: units({ axe }), defender: units({ spear: 300, sword: 200 }), wallLevel: 3, effects: e, retreatAt: defaultPlan('assault').retreatAt },
           rng,
         );
         if (o.attackerWon) wins++;
@@ -89,8 +89,8 @@ describe('smithy research', () => {
       return wins / n;
     };
     // The army size where Axemen without research win about half the time.
-    let axe = 60;
-    while (trial(axe, 1) < 0.4) axe += 5;
+    let axe = 300;
+    while (trial(axe, 1) < 0.47) axe += 10;
     const plain = trial(axe, 1);
     const one = trial(axe, researchFactor(1));
     const three = trial(axe, researchFactor(RESEARCH_MAX));

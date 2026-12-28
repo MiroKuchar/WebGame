@@ -1,6 +1,6 @@
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../data/achievements';
 import { RESOURCE_KEYS } from '../data/resources';
-import { totalUnits } from './army';
+import { ownedTroops, totalUnits } from './army';
 import { villagesOf } from './lookup';
 import { relicsOf } from './realm';
 import type { GameEvent, GameState, StatPoint, Stats, StatTotals } from './types';
@@ -34,11 +34,10 @@ export function statPoint(state: GameState): StatPoint {
   let production = 0;
   for (const v of mine) {
     people += population(v);
-    army += totalUnits(v.troops);
+    army += totalUnits(ownedTroops(state, v));
     const net = netProduction(state, v);
     production += RESOURCE_KEYS.reduce((t, k) => t + Math.max(0, net[k]), 0);
   }
-  for (const m of state.movements) if (state.villages[m.homeId]?.owner === 'player') army += totalUnits(m.troops);
   return { at: state.time, people, army, villages: mine.length, production };
 }
 
@@ -86,9 +85,9 @@ function earned(state: GameState, id: AchievementId, now: StatPoint): boolean {
     case 'stoneWall':
       return maxBuilding('wall') >= 15;
     case 'warband':
-      return now.army >= 100;
+      return now.army >= 500;
     case 'host':
-      return now.army >= 1000;
+      return now.army >= 5000;
     case 'firstBlood':
       return t.attacksWon >= 1;
     case 'raider':
@@ -96,7 +95,7 @@ function earned(state: GameState, id: AchievementId, now: StatPoint): boolean {
     case 'plunderer':
       return t.loot >= 100_000;
     case 'slayer':
-      return t.slain >= 1000;
+      return t.slain >= 5000;
     case 'holdTheLine':
       return t.defended >= 1;
     case 'bulwark':

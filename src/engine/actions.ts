@@ -5,8 +5,11 @@ import { cancelTraining, checkTrain, enqueueTraining } from './army';
 import { cancelQueueItem, checkUpgrade, enqueueUpgrade } from './construction';
 import { checkExchange, checkSendResources, exchange, sendResources } from './market';
 import { checkBreakPact, breakPact, checkTribute, ownerName, pactAnswer, payTribute, proposePact } from './diplomacy';
-import { checkFound, checkInvite, checkJoin, checkTarget, partWays, playerJoins, submissionAnswer, submit } from './aiAlliance';
+import { ABOUT_MAX, MOTTO_MAX, NAME_MAX } from '../data/allianceTexts';
+import { checkEdit, checkFound, checkInvite, checkJoin, checkPost, checkTarget, partWays, playerJoins, setWar, submissionAnswer, submit } from './aiAlliance';
 import { allianceOf, foundAlliance, say, sideOf } from './alliance';
+import { cleanTag, givePost } from './allianceCharter';
+import { sendGuestsHome } from './guests';
 import { checkSend, sendArmy } from './movement';
 import { checkClaim, checkRelease, claimOasis } from './oasis';
 import { checkLearnTalent, checkSpendPoint } from './warlord';
@@ -41,7 +44,7 @@ export function copyState(state: GameState): GameState {
   return next;
 }
 
-type AllianceAction = Extract<GameAction, { type: 'foundAlliance' | 'inviteClan' | 'joinAlliance' | 'leaveAlliance' | 'expelClan' | 'demandSubmission' | 'setWarTarget' }>;
+type AllianceAction = Extract<GameAction, { type: 'foundAlliance' | 'inviteClan' | 'joinAlliance' | 'leaveAlliance' | 'expelClan' | 'demandSubmission' | 'setWarTarget' | 'editAlliance' | 'givePost' }>;
 
 /** The player's moves around alliances. Returns why one is refused, or null when it is done. Mutates state. */
 function changeAlliance(state: GameState, action: AllianceAction, events: GameEvent[]): string | null {
@@ -50,7 +53,7 @@ function changeAlliance(state: GameState, action: AllianceAction, events: GameEv
     case 'foundAlliance': {
       const c = checkFound(state, action.name);
       if (!c.ok) return c.reason;
-      const a = foundAlliance(state, 'player', action.name.trim().slice(0, 28));
+      const a = foundAlliance(state, 'player', action.name.trim().slice(0, NAME_MAX));
       say(state, events, `You founded ${a.name}. Invite clans to it.`);
       return null;
     }
@@ -86,9 +89,21 @@ function changeAlliance(state: GameState, action: AllianceAction, events: GameEv
     case 'setWarTarget': {
       const c = checkTarget(state, action.side);
       if (!c.ok) return c.reason;
-      mine!.target = action.side ?? undefined;
-      mine!.targetAt = state.time;
+      setWar(state, mine!, action.side ?? undefined);
       if (action.side) say(state, events, `You called ${mine!.name} to war with ${ownerName(state, action.side)}.`);
+      return null;
+    }
+    case 'editAlliance': {
+      const c = checkEdit(state, action);
+      if (!c.ok) return c.reason;
+      const line = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
+      Object.assign(mine!, { name: line(action.name, NAME_MAX), tag: cleanTag(action.tag), motto: line(action.motto, MOTTO_MAX), about: line(action.about, ABOUT_MAX) });
+      return null;
+    }
+    case 'givePost': {
+      const c = checkPost(state, action.to);
+      if (!c.ok) return c.reason;
+      givePost(state, mine!, action.post, action.to ?? undefined);
       return null;
     }
   }
@@ -155,6 +170,12 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       sendArmy(next, action.fromId, action.toId, action.troops, action.mission, plan, !!action.warlord);
       return { ok: true, state: next };
     }
+    case 'recallTroops': {
+      const host = next.villages[action.hostId];
+      if (!ownVillage(action.homeId) || !host?.guests?.[action.homeId]) return fail('No troops of yours stand guard there');
+      sendGuestsHome(next, host, action.homeId);
+      return { ok: true, state: next };
+    }
     case 'sendResources': {
       const check = checkSendResources(next, action.fromId, action.toId, action.resources);
       if (!check.ok) return fail(check.reason);
@@ -213,7 +234,9 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
     case 'leaveAlliance':
     case 'expelClan':
     case 'demandSubmission':
-    case 'setWarTarget': {
+    case 'setWarTarget':
+    case 'editAlliance':
+    case 'givePost': {
       const events: GameEvent[] = [];
       const reason = changeAlliance(next, action, events);
       if (reason) return fail(reason);

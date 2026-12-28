@@ -1,14 +1,17 @@
+import { loyaltyCap } from './guardians';
 import { DEFAULT_SPEED, type WorldSpeed } from '../data/speed';
 import { DIFFICULTIES, PERSONALITY_IDS, tribeColor, type Difficulty, type Personality } from '../data/tribes';
 import { emptyUnits } from '../data/units';
+import type { RegionId } from '../data/regions';
 import { clansIn, WORLD_SIZES, type WorldSizeId } from '../data/worldSize';
 import { generateOases } from './oasis';
 import { createRng, type Rng } from './rng';
 import { newWarlord } from './warlord';
 import { newStats } from './chronicle';
+import { firstAlliances } from './aiAlliance';
 import { SAVE_VERSION, type GameState, type Tribe, type TribeId, type Village } from './types';
 import { reveal, tileIndex, VILLAGE_SIGHT } from './world';
-import { generateBarbarians, generateShrines, generateWorld, makeVillage, placeName, placeRivals, rollTraits } from './worldgen';
+import { generateBarbarians, generateShrines, generateWorld, makeVillage, placeHome, placeName, placeRivals, rollTraits } from './worldgen';
 import { CULTURE_IDS, CULTURES, type CultureId } from '../data/cultures';
 import { distance } from './world';
 
@@ -33,7 +36,7 @@ function cycleDistinct<T>(rng: Rng, items: readonly T[], n: number): T[] {
 const personalities = (rng: Rng, n: number): Personality[] => cycleDistinct(rng, PERSONALITY_IDS, n);
 
 /** A rival capital: a few years ahead of the player, with a small army. */
-function rivalCapital(rng: Rng, id: string, name: string, owner: TribeId, at: { x: number; y: number }, difficulty: Difficulty): Village {
+export function rivalCapital(rng: Rng, id: string, name: string, owner: TribeId | 'player', at: { x: number; y: number }, difficulty: Difficulty): Village {
   const v = makeVillage({
     id,
     name,
@@ -46,14 +49,14 @@ function rivalCapital(rng: Rng, id: string, name: string, owner: TribeId, at: { 
   });
   // The farm a step ahead, so the young army does not starve the village.
   v.fields.grain += 2;
-  v.troops = { ...emptyUnits(), spear: 8, sword: 4, axe: 8, scout: 2 };
+  v.troops = { ...emptyUnits(), spear: 40, sword: 20, axe: 40, scout: 10 };
   v.traits = rollTraits(rng, 2, v.troops);
   return v;
 }
 
 export interface NewGameOptions {
   ironman?: boolean;
-  /** A world of AI clans only: the village in the middle goes to one more clan, and nobody plays. */
+  /** A world of AI clans only: the player's place goes to one more clan, and nobody plays. */
   observer?: boolean;
   /** Defaults to one derived from the seed. */
   gameId?: string;
@@ -61,14 +64,15 @@ export interface NewGameOptions {
   speed?: WorldSpeed;
   /** How big the land is; small when left out (quick to make, for tests and scripts). */
   size?: WorldSizeId;
+  /** The part of the land to start in; anywhere when left out. */
+  region?: RegionId;
 }
 
 export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty = 'normal', culture: CultureId = 'norse', opts: NewGameOptions = {}): GameState {
   const rng = createRng(seed);
   const size = WORLD_SIZES[opts.size ?? 'small'];
-  const world = generateWorld(rng, size.tiles);
-  const hx = Math.floor(size.tiles / 2);
-  const hy = Math.floor(size.tiles / 2);
+  const world = generateWorld(rng, size.tiles, size.heart);
+  const { x: hx, y: hy } = placeHome(rng, world, opts.region ?? 'any');
   // The home tile is always open plains.
   const i = tileIndex(world, hx, hy);
   world.terrain = world.terrain.slice(0, i) + 'p' + world.terrain.slice(i + 1);
@@ -112,8 +116,8 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
   const peoples = [{ at: home, culture }, ...spots.map((at, k) => ({ at, culture: cultures[k] }))];
   const nameAt = (x: number, y: number) =>
     placeName(rng, peoples.reduce((best, p) => (distance(p.at, { x, y }) < distance(best.at, { x, y }) ? p : best)).culture, usedNames);
-  const barbarians = generateBarbarians(rng, world, home, spots, nameAt, size.camps);
-  const shrines = generateShrines(rng, world, home, spots, [home, ...capitals, ...barbarians]);
+  const shrines = generateShrines(rng, world);
+  const barbarians = generateBarbarians(rng, world, home, spots, nameAt, size.camps, shrines);
   const placed = [home, ...capitals, ...barbarians, ...shrines];
   const oases = generateOases(rng, { world, villages: Object.fromEntries(placed.map((v) => [v.id, v])) }, home, size.oases);
   reveal(world, hx, hy, VILLAGE_SIGHT);
@@ -121,7 +125,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
   const warlord = newWarlord(rng, home.id, culture);
 
   if (opts.observer) {
-    // One more clan takes the middle of the land: the same start as every other capital.
+    // One more clan takes the player's place: the same start as every other capital.
     const id: TribeId = 't0';
     const nature = personalities(rng, 1)[0];
     tribes.unshift({
@@ -138,7 +142,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
     all[at] = capital;
   }
 
-  return {
+  const state: GameState = {
     version: SAVE_VERSION,
     gameId: opts.gameId ?? `g${seed.toString(36)}`,
     ironman: !!opts.ironman && !opts.observer,
@@ -166,4 +170,7 @@ export function newGame(seed: number = Date.now() >>> 0, difficulty: Difficulty 
     research: {},
     stats: newStats(),
   };
+  firstAlliances(state, state.log);
+  for (const v of Object.values(state.villages)) v.loyalty = loyaltyCap(state, v);
+  return state;
 }

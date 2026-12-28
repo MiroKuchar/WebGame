@@ -128,6 +128,8 @@ export const ICON_PATHS = {
       <circle className="k" cx="16.5" cy="17" r="2.2" />
     </>
   ),
+  warden: <path className="f" d="M12 2l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V5z" />,
+  knight: <path className="f" d="M12 3c5 0 8 3.5 8 8v3l-5 1v6H9v-6l-5-1v-3c0-4.5 3-8 8-8z" />,
   wolf: (
     <>
       <path className="f" d="M4 3l4 5h8l4-5v9l-3 4-5 5-5-5-3-4z" />
@@ -421,6 +423,7 @@ export const ICON_PATHS = {
     </>
   ),
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  edit: <path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z M14 6.5l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />,
   back: <path d="M15 5l-7 7 7 7" />,
   forward: <path d="M9 5l7 7-7 7" />,
   search: (

@@ -13,6 +13,8 @@ export function movementLabel(m: Movement): string {
       return 'Assaulting';
     case 'reinforce':
       return 'Reinforcing';
+    case 'support':
+      return 'Supporting';
     case 'trade':
       return 'Merchants to';
   }
@@ -21,7 +23,7 @@ export function movementLabel(m: Movement): string {
 /** The icon for a movement. */
 export function movementIcon(m: Movement): string {
   if (m.merchants) return 'trade';
-  return m.kind === 'return' ? 'back' : m.kind === 'reinforce' ? 'reinforce' : m.kind;
+  return m.kind === 'return' ? 'back' : m.kind === 'support' ? 'reinforce' : m.kind;
 }
 
 /** "Dec 15, 14:02" */

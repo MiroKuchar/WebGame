@@ -92,7 +92,11 @@ export function alertReason(before: GameState, after: GameState): string | null 
   const threat = after.movements.find((m) => m.spotted && !seen.has(m.id) && m.kind !== 'return' && m.kind !== 'trade' && after.villages[m.toId]?.owner === 'player' && after.villages[m.homeId]?.owner !== 'player');
   if (threat) return `Enemy army spotted marching on ${after.villages[threat.toId].name}!`;
   const lost = before.villageOrder.find((id) => before.villages[id].owner === 'player' && after.villages[id]?.owner !== 'player');
-  if (lost) return `${before.villages[lost].name} has fallen!`;
+  if (lost) {
+    // Whoever loses the last village starts again in a new one.
+    const fresh = after.villageOrder.find((id) => !before.villages[id] && after.villages[id].owner === 'player');
+    return `${before.villages[lost].name} has fallen!${fresh ? ` Your people start again at ${after.villages[fresh].name}.` : ''}`;
+  }
   const known = new Set(before.reports.map((r) => r.id));
   const attacked = after.reports.find((r) => !known.has(r.id) && r.kind === 'battle' && r.defenderOwner === 'player' && r.attackerOwner !== 'player');
   if (attacked?.kind === 'battle') return `${after.villages[attacked.defenderVillageId]?.name ?? 'Your village'} was attacked.`;

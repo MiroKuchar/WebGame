@@ -31,6 +31,8 @@ const MAP: Record<string, string> = {
   wolf: 'wolf-head',
   boar: 'boar',
   bear: 'bear-head',
+  warden: 'templar-shield',
+  knight: 'black-knight-helm',
   // buildings
   hall: 'viking-longhouse',
   warehouse: 'warehouse',

@@ -1,10 +1,10 @@
 import { create } from 'zustand';
-import type { Owner, VillageId } from '../../engine/types';
+import type { AllianceId, Owner, VillageId } from '../../engine/types';
 import { useGame } from '../../store/gameStore';
 import { useObserver } from '../observer/store';
 
-/** A village or a clan to show in the details window. */
-export type DossierTarget = { kind: 'village'; id: VillageId } | { kind: 'clan'; id: Owner };
+/** What the details window shows. */
+export type DossierTarget = { kind: 'village'; id: VillageId } | { kind: 'clan'; id: Owner } | { kind: 'alliance'; id: AllianceId };
 
 interface DossierStore {
   current: DossierTarget | null;
@@ -33,6 +33,7 @@ export const useDossier = create<DossierStore>((set, get) => ({
 
 export const openVillage = (id: VillageId) => useDossier.getState().open({ kind: 'village', id });
 export const openClan = (id: Owner) => useDossier.getState().open({ kind: 'clan', id });
+export const openAlliance = (id: AllianceId) => useDossier.getState().open({ kind: 'alliance', id });
 
 /** Shows a tile on the map of whichever screen is up (the player's map, or the observer's). */
 export function showOnMap(x: number, y: number): void {

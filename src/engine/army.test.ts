@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyUnits, UNITS, type UnitCounts } from '../data/units';
+import { emptyUnits, trainingPointsPerHour, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
 import { totalUnits } from './army';
 import { defensePower, simulateBattle, takeLoot } from './combat/simulate';
@@ -73,12 +73,14 @@ describe('training', () => {
 
   it('pays up front and trains units over turns', () => {
     let s = armedGame();
-    s = run(s, { type: 'train', villageId: 'v1', unitId: 'axe', count: 6 });
-    expect(s.villages.v1.resources.ore).toBe(5000 - 6 * UNITS.axe.cost.ore);
-    s = endTurns(s, 1); // 22 points / 5 per axe
-    expect(s.villages.v1.troops.axe).toBe(4);
+    s = run(s, { type: 'train', villageId: 'v1', unitId: 'axe', count: 30 });
+    expect(s.villages.v1.resources.ore).toBe(5000 - 30 * UNITS.axe.cost.ore);
     s = endTurns(s, 1);
-    expect(s.villages.v1.troops.axe).toBe(6);
+    const first = Math.floor(trainingPointsPerHour(s.villages.v1.buildings.barracks) / UNITS.axe.trainPoints);
+    expect(first).toBeLessThan(30);
+    expect(s.villages.v1.troops.axe).toBe(first);
+    s = endTurns(s, 1);
+    expect(s.villages.v1.troops.axe).toBe(30);
     expect(s.villages.v1.training.barracks).toHaveLength(0);
   });
 
@@ -186,12 +188,12 @@ describe('famine', () => {
   it('troops desert when grain runs out, at most 10% per turn', () => {
     let s = newGame(1);
     const v = s.villages.v1;
-    v.troops = units({ lightCav: 100 });
+    v.troops = units({ lightCav: 1000 });
     v.resources.grain = 0;
     s = endTurns(s, 1);
     const left = s.villages.v1.troops.lightCav;
-    expect(left).toBeLessThan(100);
-    expect(left).toBeGreaterThanOrEqual(90);
-    expect(s.log.at(-1)?.kind).toBe('warning');
+    expect(left).toBeLessThan(1000);
+    expect(left).toBeGreaterThanOrEqual(900);
+    expect(s.log.some((e) => e.kind === 'warning' && /Famine/.test(e.text))).toBe(true);
   });
 });

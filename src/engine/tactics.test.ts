@@ -132,8 +132,8 @@ describe('prediction', () => {
     const s = armedGame();
     const camp = visibleCamps(s).find((v) => (v.barbarian?.tier ?? 0) >= 1)!;
     camp.barbarian!.tier = 2;
-    camp.troops = units({ spear: 15, axe: 6, archer: 6 });
-    const army = units({ axe: 25 });
+    camp.troops = units({ spear: 75, axe: 30, archer: 30 });
+    const army = units({ axe: 125 });
     const rumor = predictBattle({ mission: 'raid', attacker: army, plan: plan({}, 'raid'), defenders: estimateDefenders(s, camp.id), traits: [] }, 400);
     const spread = (q: { p10: number; p90: number }) => q.p90 - q.p10;
     const exact = predictBattle({ mission: 'raid', attacker: army, plan: plan({}, 'raid'), defenders: known(camp.troops, camp.buildings.wall), traits: [] }, 400);
@@ -149,10 +149,10 @@ describe('prediction', () => {
 
 describe('scouting', () => {
   it('enough scouts reveal everything, including traits', () => {
-    let s = armedGame({ scout: 10 });
+    let s = armedGame({ scout: 50 });
     const camp = visibleCamps(s)[0];
-    camp.troops.scout = 1;
-    s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ scout: 10 }), mission: 'scout' });
+    camp.troops.scout = 5;
+    s = run(s, { type: 'sendArmy', fromId: 'v1', toId: camp.id, troops: units({ scout: 50 }), mission: 'scout' });
     s = endTurns(s, travelHours(distance(s.villages.v1, camp), UNITS.scout.speed));
     const report = s.reports[0] as ScoutReport;
     expect(report.kind).toBe('scout');

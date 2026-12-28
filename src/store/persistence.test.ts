@@ -68,6 +68,22 @@ describe('older saves', () => {
     expect(r.ok && r.value).toMatchObject({ version: SAVE_VERSION, alliances: {}, relicRace: { side: 't1' } });
     if (r.ok) expect(endTurn(r.value).time).toBeGreaterThan(before.time);
   });
+
+  it('alliances from before tags and pages get them, with their members and wars kept', async () => {
+    const saves = createSaveService(memoryStorage());
+    const now = game();
+    const { tag: _t, motto: _m, about: _a, posts: _p, joined: _j, history: _h, ...old } = Object.values(now.alliances)[0];
+    const war = now.tribeOrder.find((id) => !now.tribes[id].alliance)!;
+    await saves.autosave({ ...now, version: 11, alliances: { [old.id]: { ...old, target: war } } } as unknown as GameState);
+    const r = await saves.load('auto');
+    if (!r.ok) throw new Error('did not load');
+    const a = r.value.alliances[old.id];
+    expect(a).toMatchObject({ name: old.name, members: old.members, target: war, posts: {} });
+    expect(a.tag.length).toBeGreaterThan(1);
+    expect(a.about).toBeTruthy();
+    expect(Object.keys(a.joined).sort()).toEqual([...old.members].sort());
+    expect(endTurn(r.value).alliances[old.id].history.length).toBeGreaterThan(0);
+  });
 });
 
 describe('ironman', () => {

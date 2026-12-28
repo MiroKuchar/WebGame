@@ -117,6 +117,12 @@ export function villagesChanged(state: GameState): void {
   active.oases = null;
 }
 
+/** A new village stands in the land. */
+export function landChanged(state: GameState): void {
+  villagesChanged(state);
+  if (active?.state === state) active.grid = null;
+}
+
 /** An owner's villages, in the order of the land. */
 export function villagesOf(state: GameState, owner: Owner): readonly Village[] {
   if (active?.state !== state) {

@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { ALLIANCE_START } from '../../data/alliances';
 import { checkFound, checkJoin, checkTarget } from '../../engine/aiAlliance';
 import { allianceOf, memberLimit, sideStandings } from '../../engine/alliance';
-import { whenText } from '../../engine/calendar';
 import { ownerName, standing } from '../../engine/diplomacy';
-import { villagesOf } from '../../engine/lookup';
-import type { Alliance, GameState, Owner, Side, TribeId } from '../../engine/types';
+import type { Alliance, GameState, Side, TribeId } from '../../engine/types';
 import { useGame } from '../../store/gameStore';
 import { fmt } from '../charts/chartUtils';
+import { rankOf } from '../dossier/allianceRank';
 import { ClanLink } from '../dossier/Links';
+import { openAlliance } from '../dossier/store';
 import { useFit, usePaged } from '../hooks/useFit';
 import { Icon } from '../icons/Icon';
 import { Help } from './Help';
@@ -22,15 +21,13 @@ export function AllianceTable({ game }: { game: GameState }) {
   const rows = Object.values(game.alliances).sort((a, b) => (share.get(b.id)?.villages ?? 0) - (share.get(a.id)?.villages ?? 0));
   const [ref, fit] = useFit<HTMLDivElement>(30, 3);
   const paged = usePaged(rows, Math.max(1, fit - 1));
-  const [picked, setPicked] = useState<string | null>(null);
-  const shown = rows.find((a) => a.id === picked) ?? rows[0];
   const people = (a: Alliance) => a.members.reduce((n, o) => n + standing(game, o).population, 0);
   const ask = !game.observer && !game.playerAlliance;
   return (
     <>
       <div ref={ref} className="fill-body">
         {rows.length === 0 ? (
-          <p className="muted small nothing">No alliances yet. The clans found their first ones from {whenText(ALLIANCE_START)}.</p>
+          <p className="muted small nothing">No alliances right now. Any clan may found one at any time.</p>
         ) : (
           <table className="ledger-table alliance-table">
             <thead>
@@ -46,6 +43,7 @@ export function AllianceTable({ game }: { game: GameState }) {
                 </th>
                 <th title="Share of all settled villages">Share</th>
                 <th>At war with</th>
+                {game.observer && <th>Motto</th>}
                 {ask && <th />}
               </tr>
             </thead>
@@ -53,9 +51,9 @@ export function AllianceTable({ game }: { game: GameState }) {
               {paged.items.map((a) => {
                 const join = ask ? checkJoin(game, a.id) : null;
                 return (
-                  <tr key={a.id} className={`clickable ${a.id === game.playerAlliance ? 'me' : ''} ${a === shown ? 'sel' : ''}`} onClick={() => setPicked(a.id)} title="Show its members">
+                  <tr key={a.id} className={`clickable ${a.id === game.playerAlliance ? 'me' : ''}`} onClick={() => openAlliance(a.id)} title="Open its page">
                     <td>
-                      <ClanLink owner={a.id} />
+                      <b className="tag" style={{ background: a.color }}>{a.tag}</b> <ClanLink owner={a.id} dot={false} />
                     </td>
                     <td className="text-cell">
                       <ClanLink owner={a.members[0]} dot={false} />
@@ -68,6 +66,7 @@ export function AllianceTable({ game }: { game: GameState }) {
                     <td>{fmt(people(a))}</td>
                     <td>{Math.round(100 * (share.get(a.id)?.share ?? 0))}%</td>
                     <td className="text-cell">{a.target ? <ClanLink owner={a.target} /> : <span className="muted">nobody</span>}</td>
+                    {game.observer && <td className="text-cell motto muted">{a.motto && `“${a.motto}”`}</td>}
                     {join && (
                       <td>
                         <button className="mini" disabled={!join.ok} title={join.ok ? 'They would take you in' : join.reason} onClick={(e) => (e.stopPropagation(), dispatch({ type: 'joinAlliance', allianceId: a.id }))}>
@@ -83,36 +82,7 @@ export function AllianceTable({ game }: { game: GameState }) {
         )}
       </div>
       <Pager {...paged} />
-      {shown && <Members key={shown.id} game={game} a={shown} />}
     </>
-  );
-}
-
-const MEMBER_COLUMNS = 3;
-
-function Members({ game, a }: { game: GameState; a: Alliance }) {
-  const [ref, fit] = useFit<HTMLUListElement>(27, 2);
-  const size = (o: Owner) => villagesOf(game, o).length;
-  // The leader first, then by size.
-  const members = [a.members[0], ...a.members.slice(1).sort((p, q) => size(q) - size(p))];
-  const paged = usePaged(members, Math.max(1, fit) * MEMBER_COLUMNS);
-  return (
-    <section className="alliance-members">
-      <h3>
-        <i className="swatch-dot" style={{ background: a.color }} /> Members of {a.name} <span className="muted small">founded {whenText(a.foundedAt)}</span>
-      </h3>
-      <ul ref={ref} className="member-list columns">
-        {paged.items.map((o) => (
-          <li key={o}>
-            <ClanLink owner={o} />
-            <span className="muted small">
-              {size(o)} village{size(o) === 1 ? '' : 's'}{o === a.members[0] ? ', leads' : a.submitted.includes(o) ? ', submitted' : ''}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <Pager {...paged} />
-    </section>
   );
 }
 
@@ -142,13 +112,18 @@ export function YourAlliance({ game }: { game: GameState }) {
     );
   }
   const leads = a.members[0] === 'player';
+  const picksWar = leads || a.posts.marshal === 'player';
   const targets = sideStandings(game).sides.filter((s) => checkTarget(game, s.side).ok).slice(0, 30);
   return (
     <section className="panel your-alliance">
       <div className="row-between">
         <h2>
-          <i className="swatch-dot" style={{ background: a.color }} /> {a.name} <Help to="topic:alliances" label="About alliances" />
+          <ClanLink owner={a.id} /> <Help to="topic:alliances" label="About alliances" />
         </h2>
+        <span className="button-pair">
+        <button onClick={() => openAlliance(a.id)} title={leads ? 'Its description, ranks, members and chronicle. You can change them there' : 'Its description, ranks, members and chronicle'}>
+          <Icon name="eye" /> Open
+        </button>
         <button
           onClick={() => {
             if (confirm(`Leave ${a.name}? Its members will trust you less.`)) dispatch({ type: 'leaveAlliance' });
@@ -156,13 +131,14 @@ export function YourAlliance({ game }: { game: GameState }) {
         >
           Leave
         </button>
+        </span>
       </div>
       <p className="small muted">
-        {a.members.length - a.submitted.length} of {memberLimit(game)} places taken{a.submitted.length ? `, ${a.submitted.length} more submitted` : ''}. {leads ? 'You lead it.' : `Led by ${ownerName(game, a.members[0])}.`}
+        {a.members.length - a.submitted.length} of {memberLimit(game)} places taken{a.submitted.length ? `, ${a.submitted.length} more submitted` : ''}. {leads ? 'You lead it.' : `Led by ${ownerName(game, a.members[0])}; you are ${rankOf(a, 'player').name}.`}
       </p>
       <label className="war-row small">
         <Icon name="assault" /> At war with{' '}
-        {leads ? (
+        {picksWar ? (
           <select value={a.target ?? ''} onChange={(e) => dispatch({ type: 'setWarTarget', side: (e.target.value || null) as Side | null })}>
             <option value="">nobody</option>
             {a.target && !targets.some((t) => t.side === a.target) && <option value={a.target}>{ownerName(game, a.target)}</option>}
@@ -182,7 +158,7 @@ export function YourAlliance({ game }: { game: GameState }) {
         {paged.items.map((o) => (
           <li key={o}>
             <ClanLink owner={o} />
-            {a.submitted.includes(o) && <span className="muted small"> submitted</span>}
+            <span className="muted small"> {rankOf(a, o).name}</span>
             {leads && o !== 'player' && (
               <button className="mini" title="Send them away from the alliance" onClick={() => dispatch({ type: 'expelClan', tribeId: o as TribeId })}>
                 Send away

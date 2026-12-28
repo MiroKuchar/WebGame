@@ -9,7 +9,8 @@ import { GRAIN_RESERVE, nukeReadiness, phaseAtLeast, reviewPlan, roleOf } from '
 import { warTurn } from './aiWar';
 import { checkTrain, enqueueTraining, freeExpansionSlots, MAX_TRAIN_QUEUE, ownedTroops, totalUnits, trainingHoursLeft } from './army';
 import { checkUpgrade, enqueueUpgrade, MAX_QUEUE, pendingLevel } from './construction';
-import { aliveTribes } from './diplomacy';
+import { isBase, wantsBase } from './aiRelic';
+import { aliveTribes, isTribe } from './diplomacy';
 import { marchesTo, villagesOf } from './lookup';
 import { checkExchange, checkSendResources, exchange, exchangeLeft, merchantsAvailable, sendResources } from './market';
 import type { ClanPlan, ConstructionTarget, GameState, Tribe, TribeId, Village } from './types';
@@ -82,7 +83,7 @@ export function buildWishes(state: GameState, v: Village, def: PersonalityDef, p
           : { barracks: 3, stable: 2 };
     if (phaseAtLeast(plan, 'buildup') && avg >= 4) least.smithy = 2;
     // A full Noble train needs more than one Noble, and a second expansion slot comes at Academy level 5.
-    if (plan.phase === 'expansion' && avg >= 6 && role !== 'defense') least.lodge = 5;
+    if (plan.phase === 'expansion' && avg >= 6 && role !== 'defense') least.lodge = avg >= 8 && isTribe(v.owner) && (wantsBase(state, state.tribes[v.owner]) || isBase(state, v)) ? 10 : 5;
     // Fields nearly done: the income goes into armies, and into carts for the younger villages.
     if (avg >= 8) {
       Object.assign(least, role === 'defense' ? { barracks: 12, wall: 10, watchtower: 6 } : { barracks: 12, stable: 8, watchtower: 3 });
@@ -90,6 +91,8 @@ export function buildWishes(state: GameState, v: Village, def: PersonalityDef, p
       if (Object.keys(plan.roles).length > 1) least.market = 8;
     }
     if (avg >= 9.5) least.smithy = 10;
+    // The base before a shrine lives or dies by its wall.
+    if (v.wrathAt !== undefined) least.wall = 10;
     for (const [id, level] of Object.entries(least) as [BuildingId, number][]) {
       if (pendingLevel(v, { type: 'building', id }) >= level) continue;
       wantBuilding(id, 9);

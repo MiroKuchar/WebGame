@@ -1,11 +1,13 @@
-import { emptyUnits } from '../data/units';
+import { emptyUnits, UNIT_IDS } from '../data/units';
 import { forgetVillage } from './aiIntel';
 import { villagesChanged, villagesOf } from './lookup';
 import type { Rng } from './rng';
 import { releaseOasesOf } from './oasis';
 import { warlordFlees } from './warlord';
 import { distance, isExplored } from './world';
-import { rollTraits } from './worldgen';
+import { partGuests } from './guests';
+import { loyaltyCap, shrineGarrison } from './guardians';
+import { BARBARIAN_TIERS, rollTraits } from './worldgen';
 import type { GameEvent, GameState, Owner, Village } from './types';
 import { population } from './village';
 
@@ -31,7 +33,7 @@ export function regenLoyalty(state: GameState): void {
     const v = state.villages[id];
     if (v.unrestUntil !== undefined && state.time < v.unrestUntil) continue;
     v.unrestUntil = undefined;
-    v.loyalty = Math.min(100, v.loyalty + LOYALTY_REGEN);
+    v.loyalty = Math.min(loyaltyCap(state, v), v.loyalty + LOYALTY_REGEN);
   }
 }
 
@@ -57,12 +59,17 @@ export function morale(attackerPop: number, defenderPop: number, defenderOwner: 
  */
 export function captureVillage(state: GameState, v: Village, newOwner: Owner, garrison: Village['troops'], rng: Rng, events: GameEvent[]): void {
   const oldOwner = v.owner;
+  if (oldOwner !== 'barbarian') {
+    const others = villagesOf(state, oldOwner).filter((o) => o !== v);
+    partGuests(state, v, others.length ? others.reduce((best, o) => (distance(o, v) < distance(best, v) ? o : best)) : undefined);
+  }
   const wasCamp = !!v.barbarian;
   v.owner = newOwner;
   v.barbarian = undefined;
   villagesChanged(state);
   v.loyalty = LOYALTY_AFTER_CAPTURE;
   v.unrestUntil = undefined;
+  v.wrathAt = undefined;
   v.doctrine = 'hold';
   v.queue = [];
   v.training = { barracks: [], stable: [], workshop: [], lodge: [] };
@@ -97,4 +104,15 @@ export function captureVillage(state: GameState, v: Village, newOwner: Owner, ga
   }
 }
 
-const tribeName = (state: GameState, owner: Owner) => (owner === 'player' || owner === 'barbarian' ? owner : (state.tribes[owner]?.name ?? 'a tribe'));
+/** The guardians drove a village's people out: it goes back to the wild, or a shrine back to its guardians. Mutates state. */
+export function backToTheWild(state: GameState, v: Village, rng: Rng, events: GameEvent[]): void {
+  captureVillage(state, v, 'barbarian', emptyUnits(), rng, events);
+  v.loyalty = loyaltyCap(state, v);
+  const tier = 3;
+  const garrison = v.relic ? shrineGarrison(state.time) : { ...BARBARIAN_TIERS[tier].garrison };
+  v.barbarian = { tier: v.relic ? 4 : tier, garrison, grudge: 0 };
+  for (const u of UNIT_IDS) v.troops[u] = Math.ceil(garrison[u] / 2);
+  v.traits = rollTraits(rng, v.barbarian.tier, garrison);
+}
+
+const tribeName = (state: GameState, owner: Owner) => (owner === 'barbarian' ? 'the wilds' : owner === 'player' ? owner : (state.tribes[owner]?.name ?? 'a tribe'));

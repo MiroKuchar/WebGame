@@ -1,3 +1,4 @@
+import type { RegionId } from '../data/regions';
 import { create } from 'zustand';
 import { applyAction } from '../engine/actions';
 import { newGame } from '../engine/newGame';
@@ -19,6 +20,8 @@ export interface NewGameSettings {
   ironman: boolean;
   speed?: WorldSpeed;
   size?: WorldSizeId;
+  /** Which part of the land the player starts in. */
+  region?: RegionId;
 }
 
 /** Time passing is saved at most this often (real ms); the player's own moves are saved at once. */
@@ -128,8 +131,8 @@ export const useGame = create<Store>((setState, getState) => {
       setState({ saves: list, ready: true });
     },
 
-    startNewGame({ seed, difficulty, culture, ironman, speed, size }) {
-      const game = newGame(seed, difficulty, culture, { ironman, gameId: freshGameId(), speed, size });
+    startNewGame({ seed, difficulty, culture, ironman, speed, size, region }) {
+      const game = newGame(seed, difficulty, culture, { ironman, gameId: freshGameId(), speed, size, region });
       persist(game);
       setState(opened(game));
     },

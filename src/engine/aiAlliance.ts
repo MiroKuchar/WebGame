@@ -1,13 +1,16 @@
+import { DIFFICULTIES } from '../data/tribes';
 import {
-  ALLIANCE_COOLDOWN, ALLIANCE_EVERY, ALLIANCE_NAMES, ALLIANCE_RANGE, ALLIANCE_START, ALLIANCE_TRUST,
+  ALLIANCE_COOLDOWN, ALLIANCE_EVERY, ALLIANCE_NAMES, ALLIANCE_RANGE, ALLIANCE_SETTLES, ALLIANCE_SWAY, ALLIANCE_TRUST, SWAY_COST,
   SUBMIT_EASE, SUBMIT_EASE_EVERY, SUBMIT_EASE_START, SUBMIT_MEMORY, SUBMIT_RATIO, SUBMIT_RATIO_MIN, SUBMIT_START, TARGET_EVERY,
 } from '../data/alliances';
+import { POST_IDS, type PostId } from '../data/allianceTexts';
 import { PERSONALITIES } from '../data/tribes';
 import { planOf } from './aiIntel';
 import { AI_WAR_RANGE } from './aiWar';
 import { allianceOf, foundAlliance, freePlaces, joinAlliance, leaveAlliance, livingRivals, memberLimit, membersOf, onSide, retarget, say, sideOf, sideStandings } from './alliance';
+import { cleanTag, givePost, mayHoldPost, postOf, record } from './allianceCharter';
 import { whenText } from './calendar';
-import { adjustAttitude, attitude, ownerName, type Check } from './diplomacy';
+import { adjustAttitude, attitude, ownerName, standing, type Check } from './diplomacy';
 import { villagesNear, villagesOf } from './lookup';
 import type { Alliance, AllianceId, GameEvent, GameState, Owner, Side, TribeId, Village } from './types';
 import { population } from './village';
@@ -83,12 +86,16 @@ const allianceName = (state: GameState, founder: Owner): string => {
 /** Would this clan enter an alliance with the player (invited, or asked by them as its leader)? */
 export function trustAnswer(state: GameState, tribeId: TribeId): Check & { needed: number; have: number } {
   const tribe = state.tribes[tribeId];
-  const needed = PERSONALITIES[tribe?.personality ?? 'builder'].pactThreshold + ALLIANCE_TRUST;
-  const have = tribe ? Math.round(attitude(tribe, 'player')) : 0;
+  const sways = tribe?.alliance && tribe.alliance !== state.playerAlliance && state.alliances[tribe.alliance]?.members[0] !== tribeId;
+  const needed = PERSONALITIES[tribe?.personality ?? 'builder'].pactThreshold + ALLIANCE_TRUST + (sways ? ALLIANCE_SWAY : 0);
+  // A clan judges by whoever it likes best of you and those who speak for your alliance.
+  const a = allianceOf(state, 'player');
+  const voices: Owner[] = a && a.members[0] !== tribeId ? ['player', a.members[0], ...(a.posts.envoy ? [a.posts.envoy] : [])] : ['player'];
+  const have = tribe ? Math.round(Math.max(...voices.map((o) => attitude(tribe, o)))) : 0;
   const fail = (reason: string) => ({ ok: false as const, reason, needed, have });
   if (!tribe || tribe.fallen !== undefined) return fail('That clan is gone');
   if (tribe.refusedAt !== undefined && state.time - tribe.refusedAt < ALLIANCE_COOLDOWN) return fail(`They will hear you again on ${whenText(tribe.refusedAt + ALLIANCE_COOLDOWN)}`);
-  if (have < needed) return fail(`${tribe.chieftain} does not trust you enough (attitude ${have}, needs ${needed})`);
+  if (have < needed) return fail(`${tribe.chieftain} does not trust ${a ? 'your alliance' : 'you'} enough (attitude ${have}, needs ${needed})`);
   return { ok: true, needed, have };
 }
 
@@ -101,8 +108,11 @@ export function checkFound(state: GameState, name: string): Check {
 export function checkInvite(state: GameState, tribeId: TribeId): Check {
   const a = allianceOf(state, 'player');
   if (!a) return { ok: false, reason: 'Found an alliance first' };
-  if (a.members[0] !== 'player') return { ok: false, reason: 'Only the leader of an alliance invites' };
-  if (state.tribes[tribeId]?.alliance) return { ok: false, reason: a.members.includes(tribeId) ? 'They are already in your alliance' : 'They belong to another alliance' };
+  if (a.members[0] !== 'player' && a.posts.envoy !== 'player') return { ok: false, reason: 'Only the leader and the Envoy of an alliance invite' };
+  const theirs = allianceOf(state, tribeId);
+  if (theirs === a) return { ok: false, reason: 'They are already in your alliance' };
+  if (theirs?.members[0] === tribeId) return { ok: false, reason: `They lead ${theirs.name} and will not leave it` };
+  if (theirs?.submitted.includes(tribeId)) return { ok: false, reason: `They are sworn to ${theirs.name} and dare not leave it` };
   if (freePlaces(state, a) <= 0) return { ok: false, reason: 'Your alliance is full. Only beaten clans can still join, by submitting' };
   if (reach(state, tribeId, a.members) > ALLIANCE_RANGE) return { ok: false, reason: `They live too far away (more than ${ALLIANCE_RANGE} tiles)` };
   return trustAnswer(state, tribeId);
@@ -119,14 +129,62 @@ export function checkJoin(state: GameState, id: AllianceId): Check {
 
 export function checkTarget(state: GameState, side: Side | null): Check {
   const a = allianceOf(state, 'player');
-  if (!a || a.members[0] !== 'player') return { ok: false, reason: 'Only the leader of an alliance picks its war' };
+  if (!a || (a.members[0] !== 'player' && a.posts.marshal !== 'player')) return { ok: false, reason: 'Only the leader and the Marshal of an alliance pick its war' };
   if (side && (side === a.id || side === 'barbarian' || !membersOf(state, side).some((o) => villagesOf(state, o).length))) return { ok: false, reason: 'Choose another clan or alliance' };
   return { ok: true };
 }
 
+export function checkEdit(state: GameState, text: { name: string; tag: string }): Check {
+  const a = allianceOf(state, 'player');
+  if (!a || a.members[0] !== 'player') return { ok: false, reason: 'Only the leader writes the page of an alliance' };
+  if (!text.name.trim()) return { ok: false, reason: 'Give the alliance a name' };
+  const tag = cleanTag(text.tag);
+  if (tag.length < 2) return { ok: false, reason: 'A tag needs at least two letters' };
+  const others = Object.values(state.alliances).filter((x) => x !== a);
+  if (others.some((x) => x.tag === tag)) return { ok: false, reason: `Another alliance already uses the tag ${tag}` };
+  if (others.some((x) => x.name.toLowerCase() === text.name.trim().toLowerCase())) return { ok: false, reason: 'Another alliance already has that name' };
+  return { ok: true };
+}
+
+export function checkPost(state: GameState, to: Owner | null): Check {
+  const a = allianceOf(state, 'player');
+  if (!a || a.members[0] !== 'player') return { ok: false, reason: 'Only the leader fills the posts of an alliance' };
+  if (to && !a.members.includes(to)) return { ok: false, reason: 'They are not in your alliance' };
+  if (to && !mayHoldPost(a, to)) return { ok: false, reason: 'Clans beaten into the alliance hold no post' };
+  return { ok: true };
+}
+
+/** Clans that lead fill empty posts: the biggest free member is Second, the strongest Marshal, the longest-standing Envoy. */
+export function fillPosts(state: GameState, a: Alliance): void {
+  if (a.members[0] === 'player' || POST_IDS.every((p) => a.posts[p])) return;
+  const best: Record<PostId, (o: Owner) => number> = {
+    second: (o) => standing(state, o).population,
+    marshal: (o) => standing(state, o).might,
+    envoy: (o) => -(a.joined[o] ?? 0),
+  };
+  for (const p of POST_IDS) {
+    if (a.posts[p]) continue;
+    const free = a.members.filter((o) => mayHoldPost(a, o) && !postOf(a, o)).map((o) => ({ o, n: best[p](o) }));
+    if (!free.length) return;
+    givePost(state, a, p, free.reduce((x, y) => (y.n > x.n ? y : x)).o);
+  }
+}
+
+/** Sends the alliance to war with a side, or calls it home. */
+export function setWar(state: GameState, a: Alliance, side: Side | undefined): void {
+  a.targetAt = state.time;
+  if (side === a.target) return;
+  record(state, a, side ? { kind: 'war', side, name: ownerName(state, side) } : { kind: 'peace', side: a.target, name: ownerName(state, a.target!) });
+  a.target = side;
+}
+
 export function playerJoins(state: GameState, a: Alliance, joined: Owner, events: GameEvent[]): void {
+  const left = joined === 'player' ? undefined : allianceOf(state, joined);
   joinAlliance(state, a, joined);
+  // Whoever is left behind blames the player for it.
+  for (const o of left?.members ?? []) if (o !== 'player' && o !== 'barbarian') adjustAttitude(state.tribes[o], 'player', -SWAY_COST);
   settleFeelings(state, a, joined);
+  fillPosts(state, a);
   say(state, events, joined === 'player' ? `You joined ${a.name}.` : `${ownerName(state, joined)} joined ${a.name}.`);
 }
 
@@ -135,7 +193,7 @@ export function partWays(state: GameState, owner: Owner, events: GameEvent[]): v
   const a = allianceOf(state, owner);
   if (!a) return;
   const hurt: Owner[] = owner === 'player' ? [...a.members] : [owner];
-  leaveAlliance(state, owner);
+  leaveAlliance(state, owner, owner === 'player' ? 'left' : 'sentAway');
   for (const o of hurt) if (o !== 'player' && o !== 'barbarian') adjustAttitude(state.tribes[o], 'player', -25);
   say(state, events, owner === 'player' ? `You left ${a.name}.` : `You sent ${ownerName(state, owner)} away from ${a.name}.`);
 }
@@ -146,9 +204,11 @@ export function partWays(state: GameState, owner: Owner, events: GameEvent[]): v
 export function chooseTarget(state: GameState, a: Alliance): Side | undefined {
   const { sides } = sideStandings(state);
   const top = sides[0];
+  // Nobody plans a war on the player while the clans still leave them alone.
+  const settling = !state.observer && state.time < DIFFICULTIES[state.difficulty].peaceHours;
   const near = villagesNear(state, a.members.flatMap((o) => villagesOf(state, o)), AI_WAR_RANGE);
   const inReach = new Map<Side, number>();
-  for (const v of near) if (v.owner !== 'barbarian' && !a.members.includes(v.owner)) inReach.set(sideOf(state, v.owner), (inReach.get(sideOf(state, v.owner)) ?? 0) + 1);
+  for (const v of near) if (v.owner !== 'barbarian' && !a.members.includes(v.owner) && !(settling && onSide(state, sideOf(state, v.owner), 'player'))) inReach.set(sideOf(state, v.owner), (inReach.get(sideOf(state, v.owner)) ?? 0) + 1);
   if (top && top.side !== a.id && top.share >= 0.5 && inReach.has(top.side)) return top.side;
   const mine = sidePeople(state, a.id);
   let best: Side | undefined;
@@ -166,24 +226,30 @@ const stagger = (id: string): number => Number(id.slice(1));
 export function allianceTurn(state: GameState, events: GameEvent[]): void {
   const hour = Math.round(state.time);
   for (const a of Object.values(state.alliances)) {
-    for (const o of a.members) if (o !== 'player' && o !== 'barbarian' && state.tribes[o].fallen !== undefined) leaveAlliance(state, o);
+    for (const o of a.members) if (o !== 'player' && o !== 'barbarian' && state.tribes[o].fallen !== undefined) leaveAlliance(state, o, 'fell');
     if (!state.alliances[a.id]) continue;
+    fillPosts(state, a);
     if (a.target && !membersOf(state, a.target).some((o) => villagesOf(state, o).length)) a.target = undefined;
     if (a.members[0] !== 'player' && (hour + stagger(a.id)) % TARGET_EVERY === 0 && hour >= SUBMIT_START && unite(state, a, events)) continue;
-    if (a.members[0] === 'player' || (a.target && hour - (a.targetAt ?? 0) < TARGET_EVERY)) continue;
+    // The player's choice of war stands, as leader or Marshal; a clan in the other seat only fills the gap when there is none.
+    const chief = a.members[0];
+    const { marshal } = a.posts;
+    if (chief === 'player' && !marshal) continue;
+    if (a.target && (chief === 'player' || marshal === 'player' || hour - (a.targetAt ?? 0) < TARGET_EVERY)) continue;
     const next = chooseTarget(state, a);
-    a.targetAt = hour;
-    if (next !== a.target) {
-      a.target = next;
+    const was = a.target;
+    setWar(state, a, next);
+    if (next !== was) {
       if (next && (a.members.includes('player') || onSide(state, next, 'player'))) {
         say(state, events, `${a.name} goes to war with ${ownerName(state, next)}.`, onSide(state, next, 'player') ? 'warning' : 'diplomacy');
       }
     }
   }
-  if (hour < ALLIANCE_START) return;
-  for (const id of livingRivals(state)) {
+  for (const [k, id] of state.tribeOrder.entries()) {
+    if (state.tribes[id].fallen !== undefined) continue;
+    const from = seeksFrom(state, k);
+    if (hour >= from && (hour - from) % ALLIANCE_EVERY === 0 && !allianceOf(state, id)) seekAllies(state, id, events);
     if ((hour + stagger(id)) % ALLIANCE_EVERY) continue;
-    const mine = allianceOf(state, id);
     // Beaten clans give in to the strongest side that is after them. The player asks for it themselves.
     if (hour >= SUBMIT_START) {
       const by = planOf(state.tribes[id]).attackedBy;
@@ -191,12 +257,18 @@ export function allianceTurn(state: GameState, events: GameEvent[]): void {
       const lord = [...foes].filter((s) => !onSide(state, s, 'player') && submissionAnswer(state, id, s).ok).sort((x, y) => sidePeople(state, y) - sidePeople(state, x))[0];
       if (lord) {
         submit(state, id, lord, events);
-        continue;
       }
     }
-    if (mine) continue;
-    seekAllies(state, id, events);
   }
+}
+
+/** The hour the k-th clan starts to look for allies, spread evenly over the first days and differently in every land. */
+const seeksFrom = (state: GameState, k: number): number => Math.floor(ALLIANCE_SETTLES * ((k * 0.618034 + (state.seed % 997) * 0.7548777) % 1));
+
+/** The land wakes with its first alliances: the clans that seek company soonest have already found it. Mutates state. */
+export function firstAlliances(state: GameState, events: GameEvent[]): void {
+  for (const [k, id] of state.tribeOrder.entries()) if (seeksFrom(state, k) < ALLIANCE_EVERY && !allianceOf(state, id)) seekAllies(state, id, events);
+  for (const a of Object.values(state.alliances)) fillPosts(state, a);
 }
 
 /**
@@ -220,7 +292,7 @@ function unite(state: GameState, a: Alliance, events: GameEvent[]): boolean {
   const yielded = new Set(small.submitted);
   retarget(state, small.id, big.id);
   for (const o of [...small.members]) {
-    joinAlliance(state, big, o, yielded.has(o));
+    joinAlliance(state, big, o, yielded.has(o), small.name);
     settleFeelings(state, big, o);
   }
   say(state, events, `${small.name} became part of ${big.name}.`);

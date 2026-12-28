@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DOMINION_HOLD_HOURS } from '../data/alliances';
-import { RELIC_HOLD_HOURS, RELIC_IDS, SHRINE_DISTANCE } from '../data/relics';
+import { RELIC_HOLD_HOURS, RELIC_IDS } from '../data/relics';
 import { applyAction } from './actions';
 import { CULTURE_IDS, CULTURES } from '../data/cultures';
 import { emptyUnits } from '../data/units';
@@ -12,7 +12,9 @@ import { buildTimeFactor, checkVictory, mountedSpeedBonus, realmMods, relicLeade
 import { withoutRivals, nextHour, setTime } from './testing';
 import type { GameAction, GameEvent, GameState, Village } from './types';
 import { netProduction } from './village';
-import { distance } from './world';
+import { distance, terrainAt } from './world';
+import { middleOf } from './guardians';
+import { START_MARGIN } from '../data/worldSize';
 
 const run = (state: GameState, action: GameAction): GameState => {
   const r = applyAction(state, action);
@@ -99,15 +101,17 @@ describe('cultures', () => {
 });
 
 describe('relic shrines', () => {
-  it('five shrines, one per relic, at mid range from home and away from rival capitals', () => {
+  it('five shrines, one per relic, on open ground in the middle of the land, where nobody starts', () => {
     for (let seed = 1; seed <= 25; seed++) {
       const s = newGame(seed, 'hard');
       const list = shrines(s);
+      const middle = middleOf(s);
+      for (const v of Object.values(s.villages)) if (v.owner !== 'barbarian') expect(distance(v, middle)).toBeGreaterThanOrEqual(s.world.heart! + START_MARGIN - 1);
       expect(list.map((v) => v.relic).sort()).toEqual([...RELIC_IDS].sort());
       for (const v of list) {
         expect(v.owner).toBe('barbarian');
-        expect(distance(v, s.villages.v1)).toBeGreaterThanOrEqual(SHRINE_DISTANCE[0] - 1);
-        expect(distance(v, s.villages.v1)).toBeLessThanOrEqual(SHRINE_DISTANCE[1] + 8);
+        expect(distance(v, middle)).toBeLessThan(s.world.heart!);
+        expect(['lake', 'mountain']).not.toContain(terrainAt(s.world, v.x, v.y));
       }
     }
   });
