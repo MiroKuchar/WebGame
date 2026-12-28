@@ -1,0 +1,25 @@
+[package]
+name = "emberwild-engine"
+version = "1.0.0"
+edition = "2024"
+description = "The rules of Emberwild: the whole world, its clans and its battles."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Works some powers out the slow way, bit for bit as the first engine did (to compare the two).
+classic = []
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+indexmap = { version = "2", features = ["serde"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

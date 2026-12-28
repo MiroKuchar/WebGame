@@ -1,5 +1,5 @@
 import { LEADER, MEMBER, POSTS, SWORN } from '../../data/allianceTexts';
-import { postOf } from '../../engine/allianceCharter';
+import { postOf } from '../../engine/alliance';
 import type { Alliance, Owner } from '../../engine/types';
 
 /** What a member is in its alliance: leader, holder of a post, plain member or sworn. */

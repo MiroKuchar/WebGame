@@ -3,17 +3,13 @@ import { zeroResources } from '../data/resources';
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, UNITS, type UnitCounts } from '../data/units';
 import { villageUnder } from '../ui/map/mapDraw';
-import { copyState } from './actions';
-import { newClanPlan } from './aiIntel';
-import { checkUpgrade, enqueueUpgrade } from './construction';
-import { captureVillage } from './conquest';
-import { marchesFrom, oasesHeldBy, takeMovement, villagesOf, withLookup } from './lookup';
+import { advance, captureVillage, enqueueUpgrade, newClanPlan, settle, store } from './drills';
+import { checkUpgrade, netProduction, storageCaps } from './village';
+import { villagesOf } from './world';
 import { newGame } from './newGame';
 import { createRng } from './rng';
 import { setTime, withoutRivals } from './testing';
-import { advance, settle } from './time';
 import type { GameState, Movement, Village } from './types';
-import { netProduction, storageCaps, store } from './village';
 
 /* Rules that hold whatever happens: nothing is lost, leaked or left waiting by accident. */
 
@@ -28,48 +24,13 @@ function march(s: GameState, m: Partial<Movement> & Pick<Movement, 'kind' | 'hom
   return full;
 }
 
-describe('the index of villages and armies', () => {
-  it('gives the same answers as looking everywhere, through sends, arrivals and captures', () => {
-    const s = newGame(7, 'hard', 'norse', { observer: true });
-    const look = () => {
-      for (const id of s.tribeOrder) expect(villagesOf(s, id).map((v) => v.id)).toEqual(s.villageOrder.filter((v) => s.villages[v].owner === id));
-      for (const id of s.villageOrder) {
-        expect(marchesFrom(s, id).map((m) => m.id)).toEqual(s.movements.filter((m) => m.homeId === id).map((m) => m.id));
-        expect(oasesHeldBy(s, id)).toEqual([]);
-      }
-    };
-    const a = clanVillage(s);
-    const b = clanVillage(s, s.tribeOrder[1]);
-    withLookup(s, () => {
-      look();
-      const one = march(s, { kind: 'raid', homeId: a.id, toId: b.id });
-      march(s, { kind: 'raid', homeId: b.id, toId: a.id });
-      look();
-      takeMovement(s, one);
-      march(s, { kind: 'scout', homeId: a.id, toId: b.id });
-      look();
-      captureVillage(s, b, a.owner, emptyUnits(), createRng(1), []);
-      look();
-    });
-  });
-
-  it('copies a state in full, sharing only what never changes', () => {
-    const s = newGame(7);
-    march(s, { kind: 'raid', homeId: 'v1', toId: camp(s).id });
-    const c = copyState(s);
-    expect(c).toEqual(structuredClone(s));
-    expect(c.villages.v1.resources).not.toBe(s.villages.v1.resources);
-    expect(c.movements[0].troops).not.toBe(s.movements[0].troops);
-  });
-});
-
 describe('stores', () => {
   it('never throw away stock already above what they hold', () => {
     const s = quiet();
     const v = s.villages.v1;
     const cap = storageCaps(v).timber;
     v.resources = { timber: cap + 700, clay: cap - 30, ore: 0, grain: 0 };
-    expect(store(v, { timber: 50, clay: 50, ore: 50, grain: 50 })).toEqual({ timber: 0, clay: 30, ore: 50, grain: 50 });
+    expect(store(s, v, { timber: 50, clay: 50, ore: 50, grain: 50 })).toEqual({ timber: 0, clay: 30, ore: 50, grain: 50 });
     expect(v.resources.timber).toBe(cap + 700);
   });
 

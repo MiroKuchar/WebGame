@@ -1,110 +1,14 @@
-import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, merchantsFor } from '../data/buildings';
-import { hasResources, mapResources, RESOURCE_KEYS, zeroResources, type ResourceKey, type Resources } from '../data/resources';
-import { emptyUnits } from '../data/units';
-import { marchesFrom } from './lookup';
-import type { GameState, Movement, Village, VillageId } from './types';
-import { store } from './village';
-import { distance, marchHours } from './world';
+import { EXCHANGE_RATE } from '../data/buildings';
+import type { ResourceKey, Resources } from '../data/resources';
+import { ask, rule } from './core';
+import type { Check, GameState, Village, VillageId } from './types';
 
-export type Check = { ok: true } | { ok: false; reason: string };
+export const merchantsAvailable = (state: GameState, v: Village): number => ask(state, 'merchantsAvailable', v.id);
+export const merchantsNeeded = (goods: Resources): number => rule('merchantsNeeded', goods);
+export const checkSendResources = (state: GameState, from: VillageId, to: VillageId, goods: Resources): Check & { travel: number; merchants: number } =>
+  ask(state, 'checkSendResources', from, to, goods);
 
-export const merchantsBusy = (state: GameState, v: Village): number =>
-  marchesFrom(state, v.id).reduce((s, m) => s + (m.merchants ?? 0), 0);
-
-export const merchantsAvailable = (state: GameState, v: Village): number =>
-  Math.max(0, merchantsFor(v.buildings.market) - merchantsBusy(state, v));
-
-export const merchantsNeeded = (r: Resources): number =>
-  Math.ceil(RESOURCE_KEYS.reduce((s, k) => s + r[k], 0) / MERCHANT_CAPACITY);
-
-export function checkSendResources(state: GameState, fromId: VillageId, toId: VillageId, r: Resources): Check & { travel: number; merchants: number } {
-  const from = state.villages[fromId];
-  const to = state.villages[toId];
-  const merchants = merchantsNeeded(r);
-  const travel = from && to ? marchHours(state, distance(from, to), MERCHANT_SPEED) : 0;
-  const fail = (reason: string) => ({ ok: false as const, reason, travel, merchants });
-  if (!from || from.owner === 'barbarian') return fail('Unknown village');
-  if (!to || to.owner !== from.owner || to.id === from.id) return fail('Merchants only travel between your own villages');
-  if (from.buildings.market < 1) return fail('Build a Marketplace first');
-  if (!RESOURCE_KEYS.every((k) => Number.isInteger(r[k]) && r[k] >= 0)) return fail('Invalid amounts');
-  if (merchants === 0) return fail('Choose what to send');
-  if (!hasResources(from.resources, r)) return fail('Not enough resources');
-  if (merchants > merchantsAvailable(state, from)) return fail(`Needs ${merchants} merchants, ${merchantsAvailable(state, from)} free`);
-  return { ok: true, travel, merchants };
-}
-
-export function sendResources(state: GameState, fromId: VillageId, toId: VillageId, r: Resources): Movement {
-  const check = checkSendResources(state, fromId, toId, r);
-  if (!check.ok) throw new Error(check.reason);
-  const from = state.villages[fromId];
-  from.resources = mapResources(from.resources, (have, k) => have - r[k]);
-  const m: Movement = {
-    id: `m${state.nextId++}`,
-    kind: 'trade',
-    merchants: check.merchants,
-    homeId: fromId,
-    fromId,
-    toId,
-    troops: emptyUnits(),
-    loot: { ...r },
-    departAt: state.time,
-    arriveAt: state.time + check.travel,
-  };
-  state.movements.push(m);
-  return m;
-}
-
-/**
- * Delivers what fits in the target's storage and starts the merchants' trip home,
- * carrying back whatever did not fit. Returns [delivered, carried back]. Mutates state.
- */
-export function deliverGoods(state: GameState, m: Movement): [number, number] {
-  const to = state.villages[m.toId];
-  const home = state.villages[m.homeId];
-  let delivered = 0;
-  let leftover = { ...m.loot };
-  if (to && to.owner === home?.owner) {
-    const added = store(to, m.loot);
-    leftover = mapResources(m.loot, (sent, k) => sent - added[k]);
-    delivered = RESOURCE_KEYS.reduce((s, k) => s + added[k], 0);
-  }
-  if (home && to) {
-    state.movements.push({
-      id: `m${state.nextId++}`,
-      kind: 'return',
-      merchants: m.merchants,
-      homeId: home.id,
-      fromId: to.id,
-      toId: home.id,
-      troops: emptyUnits(),
-      loot: leftover,
-      departAt: state.time,
-      arriveAt: state.time + marchHours(state, distance(to, home), MERCHANT_SPEED),
-    });
-  }
-  return [delivered, RESOURCE_KEYS.reduce((s, k) => s + leftover[k], 0)];
-}
-
-// ---------- exchange with traders ----------
-
-export const exchangeLimit = (v: Village): number => v.buildings.market * EXCHANGE_PER_LEVEL;
-export const exchangeLeft = (v: Village): number => Math.max(0, exchangeLimit(v) - v.exchangeUsed);
+/** What a Marketplace can still swap this hour. */
+export const exchangeLeft = (v: Village): number => rule('exchangeLeft', v);
 export const exchangeReturn = (amount: number): number => Math.floor(amount * EXCHANGE_RATE);
-
-export function checkExchange(v: Village, give: ResourceKey, get: ResourceKey, amount: number): Check {
-  if (v.buildings.market < 1) return { ok: false, reason: 'Build a Marketplace first' };
-  if (give === get) return { ok: false, reason: 'Choose two different resources' };
-  if (!Number.isInteger(amount) || amount <= 0) return { ok: false, reason: 'Choose an amount' };
-  if (amount > v.resources[give]) return { ok: false, reason: 'Not enough to trade' };
-  if (amount > exchangeLeft(v)) return { ok: false, reason: `Traders take at most ${exchangeLeft(v)} more this hour` };
-  return { ok: true };
-}
-
-/** Swaps resources at EXCHANGE_RATE. What does not fit in storage is lost. Mutates the village. */
-export function exchange(v: Village, give: ResourceKey, get: ResourceKey, amount: number): void {
-  const check = checkExchange(v, give, get, amount);
-  if (!check.ok) throw new Error(check.reason);
-  v.resources[give] -= amount;
-  store(v, { ...zeroResources(), [get]: exchangeReturn(amount) });
-  v.exchangeUsed += amount;
-}
+export const checkExchange = (v: Village, give: ResourceKey, get: ResourceKey, amount: number): Check => rule('checkExchange', v, give, get, amount);

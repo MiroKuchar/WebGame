@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CULTURES } from '../data/cultures';
+import { CULTURE_IDS } from '../data/cultures';
 import { emptyUnits, type UnitCounts } from '../data/units';
 import { combatTable, playAiGame } from './balance';
-import { catapultDamage, defensePower, ramDamage } from './combat/simulate';
+import { catapultDamage, defensePower, ramDamage } from './battle';
 import { cultureMods } from './realm';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
@@ -52,7 +52,7 @@ describe('siege', () => {
 describe('cultures', () => {
   it('give bonuses only, each on its own side', () => {
     const neutral = cultureMods(null, null);
-    for (const c of Object.values(CULTURES)) {
+    for (const c of CULTURE_IDS) {
       const m = cultureMods(c, c);
       expect(m.att).toBe(1);
       expect(m.def).toBe(1);
@@ -61,9 +61,9 @@ describe('cultures', () => {
         expect(v).toBeLessThanOrEqual(1.35);
       }
     }
-    expect(cultureMods(CULTURES.slavs, null).wallFactor).toBe(neutral.wallFactor);
-    expect(cultureMods(null, CULTURES.slavs).wallFactor).toBeGreaterThan(1);
-    expect(cultureMods(CULTURES.norse, null).carry).toBeGreaterThan(1);
+    expect(cultureMods('slavs', null).wallFactor).toBe(neutral.wallFactor);
+    expect(cultureMods(null, 'slavs').wallFactor).toBeGreaterThan(1);
+    expect(cultureMods('norse', null).carry).toBeGreaterThan(1);
   });
 });
 

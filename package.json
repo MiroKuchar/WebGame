@@ -13,6 +13,11 @@
     "sim": "tsx scripts/sim.ts",
     "balance": "tsx scripts/balance.ts",
     "war-stats": "tsx scripts/war-stats.ts",
+    "engine:data": "tsx scripts/gen-engine-data.ts",
+    "engine:check": "tsx scripts/gen-engine-data.ts --check",
+    "pretest": "npm run -s engine:check",
+    "prebuild": "npm run -s engine:check",
+    "engine": "npm run engine:data && RUSTFLAGS=\"--remap-path-prefix=$HOME=~\" cargo build --release --manifest-path engine/Cargo.toml --target wasm32-unknown-unknown && install -m 644 engine/target/wasm32-unknown-unknown/release/emberwild_engine.wasm src/engine/engine.wasm",
     "icons": "tsx scripts/gen-icons.ts"
   },
   "dependencies": {

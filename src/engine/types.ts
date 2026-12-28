@@ -10,9 +10,10 @@ import type { StatId, TalentId } from '../data/warlord';
 import type { TrainingBuilding, UnitCounts, UnitId } from '../data/units';
 import type { AchievementId } from '../data/achievements';
 import type { WorldSpeed } from '../data/speed';
+import type { SAVE_VERSION } from '../data/rules';
 
-/** Bump when the save shape changes. Older saves are then refused. */
-export const SAVE_VERSION = 13;
+/** May the player do this, and if not, why. */
+export type Check = { ok: true } | { ok: false; reason: string };
 
 export type VillageId = string;
 export type TribeId = `t${number}`;

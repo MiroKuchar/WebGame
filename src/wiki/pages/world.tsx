@@ -4,6 +4,10 @@ import { WORLD_SIZE_IDS, WORLD_SIZES, clansIn, SAFE_HOURS, START_MARGIN } from '
 import { RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN, GUARD_EVERY, GUARD_GROWTH, GUARD_GROWTH_EVERY, GUARD_GROWTH_MAX, GUARD_LOYALTY, GUARD_RANGE, GUARDED_LOYALTY, SHRINE_GARRISON, SHRINE_HOST, SHRINE_WALL, type RelicId } from '../../data/relics';
 import { DIFFICULTIES, DIFFICULTY_IDS, PERSONALITIES, PERSONALITY_IDS, type Difficulty, type Personality } from '../../data/tribes';
 import { describeUnits } from '../../engine/army';
+import { MAX_NOBLE_WAVES, RELIC_ARMIES } from '../../data/rules';
+import { guardHost, shrineGarrison } from '../../engine/guardians';
+import { hasRelicLand, relicHolder } from '../../engine/world';
+import { ownerName } from '../../engine/diplomacy';
 import {
   HEAL_PER_HOUR,
   MIN_HEALTH_TO_LEAD,
@@ -18,11 +22,6 @@ import {
   xpToNext,
   type TalentId,
 } from '../../data/warlord';
-import { RELIC_ARMIES } from '../../engine/aiRelic';
-import { MAX_NOBLE_WAVES } from '../../engine/aiWar';
-import { guardHost, hasRelicLand, shrineGarrison } from '../../engine/guardians';
-import { relicHolder } from '../../engine/realm';
-import { ownerName } from '../../engine/diplomacy';
 import { pct } from '../format';
 import { Facts, InYourGame, L, Prose, Table, Tip } from '../parts';
 import type { WikiPage } from '../types';

@@ -20,9 +20,18 @@ npm run dev      # http://localhost:5173
 npm test         # engine tests (Vitest)
 npm run build
 npm run sim -- --hours 300 --seed 1 --difficulty hard --bot   # headless game for balancing
-npm run balance -- --seeds 60 --hours 300 --samples 2000      # culture backtest (about a minute, on 8 cores)
+npm run balance -- --seeds 60 --hours 300 --samples 2000      # culture backtest (under half a minute, on 8 cores)
 npm run war-stats -- --seed 7 --hours 480                 # how AI clans wage war: army sizes, scouting, farming, captures
 ```
+
+**The engine** is written in Rust (`engine/`) and runs as WebAssembly. The built engine is part of the project (`src/engine/engine.wasm`), so playing and working on the screens needs no Rust. After changing a rule in `engine/src` or a number in `src/data`, build it again:
+
+```sh
+export PATH=~/.cargo/bin:$PATH
+npm run engine   # writes the Rust tables from src/data, builds, and copies the result to src/engine/engine.wasm (about 40 s)
+```
+
+This needs Rust with the browser target: install it from [rustup.rs](https://rustup.rs), then `rustup target add wasm32-unknown-unknown`. `npm test` and `npm run build` stop with a message when the Rust tables no longer match `src/data`.
 
 `npm run sim` plays a game without the UI. It plays the world game hour by game hour, prints each tribe's standing every `--every` hours (25 by default), counts attacks and captures (`--size small|medium|large|huge` picks the land), times every hour (the median, 95th percentile and slowest), and fails on broken invariants. With `--bot` a simple AI also plays your side; without it you stay idle.
 
@@ -45,23 +54,25 @@ A **side** is a whole alliance, or a clan (or you) standing alone. A side wins t
 - **Normal games** save themselves as they go. The in-game menu (☰ or Esc) saves to 5 named slots, loads, exports a `.json` file and imports one. Space pauses.
 - **Time away**: the live world (the autosave, or an Ironman game) goes on while the game is closed. On Continue the time away is played out, up to 10 game days, with a "While you were away" summary. A named slot or an imported file starts exactly where it was saved.
 - **Ironman** (a checkbox at New game) keeps a single save, written after every action. There is no pause, manual save, load, export or import while it runs, and the save is erased when you are defeated. After a victory you can keep playing.
-- Saves live in IndexedDB. Saves from version 10 on (M14 to M18) are brought up to date when they are opened (`src/engine/migrate.ts`); older ones show as incompatible and can only be deleted.
+- Saves live in IndexedDB. Saves from version 10 on (M14 to M18) are brought up to date when they are opened (`engine/src/migrate.rs`); older ones show as incompatible and can only be deleted.
 
 ## Layout
 
 - `src/data/`: game content (resources, fields, buildings, units, tactics, tribes) and balance numbers
-- `src/engine/`: pure, deterministic game engine. `applyAction(state, action)` is the only way to change state
+- `engine/`: the game engine in Rust: pure and deterministic. `state.rs` is the world, `actions.rs` what can be done in it, `bridge.rs` the way in and out, `patch.rs` tells the screens what changed
+- `src/engine/`: the way to the engine from TypeScript. `core.ts` loads it and keeps the screens' copy of the world up to date; the other files ask it questions, by subject. `applyAction(state, action)` is the only way to change the world; `drills.ts` holds single steps for tests and scripts
+- `scripts/gen-engine-data.ts` (`npm run engine:data`): writes `engine/src/data.rs` from `src/data`, so that every number is written down once
 - `src/store/`: Zustand store; `persistence.ts` holds save slots, ironman, export and import
-- `src/engine/ai.ts`, `src/engine/diplomacy.ts`: rival tribes (building, training, choosing targets) and pacts, attitude, tribute, coalitions
+- `engine/src/ai*.rs`, `engine/src/diplomacy.rs`: rival tribes (building, training, choosing targets) and pacts, attitude, tribute, coalitions
 - `src/ui/`: React screens and components; `src/ui/village/` draws the isometric village, `src/ui/map/mapDraw.ts` the world map and minimap
-- `src/engine/time.ts`: real time. `advance(state, to)` moves from event to event (a build or research finishing, an army arriving) and gives the world its turn on every whole game hour; resources and training run continuously in between (`settle`)
+- `engine/src/time.rs`: real time. `advance` moves from event to event (a build or research finishing, an army arriving) and gives the world its turn on every whole game hour; resources and training run continuously in between (`settle`)
 - `src/store/clock.ts`: the clock in the browser (world speed, pause, time away, toasts and alerts); `src/data/speed.ts` holds the world speeds
 - `src/ui/screens/ObserverView.tsx`, `src/engine/news.ts`: observer mode, and the world news worked out by comparing the world before and after each step
 - `scripts/gen-icons.ts` (`npm run icons`): picks the game-icons.net shapes the game uses and writes `src/ui/icons/gameIcons.ts`
 - `src/wiki/`: the in-game wiki. Pages are generated from `src/data/*` and engine constants, so numbers stay in step with balance changes; `src/ui/wiki/WikiOverlay.tsx` shows it
-- `src/engine/guardians.ts`, `guests.ts`, `restart.ts`, `aiRelic.ts`: the shrines' guardians, support troops, starting again, and how alliances of computer clans go for the relics; `src/data/regions.ts`: where a game can start
+- `engine/src/guardians.rs`, `guests.rs`, `restart.rs`, `ai_relic.rs`: the shrines' guardians, support troops, starting again, and how alliances of computer clans go for the relics; `src/data/regions.ts`: where a game can start
 - `src/engine/balance.ts`, `scripts/balance.ts`: culture backtest
-- `docs/why-typescript.txt`: why the engine is TypeScript and not Rust or C, with measurements
+- `docs/why-rust.txt`: why the engine is Rust and the screens TypeScript, with measurements before and after
 - `scripts/sim.ts`: headless simulation
 
 ## Balance
@@ -114,7 +125,7 @@ Targets: the largest culture is at most 12% larger than the smallest at hour 200
 - **Victory** (11 games with only clans, Normal: three on Small, three on Medium, five on Large): every one was won between hour 450 and 843, eight by ruling the land and three by relics, always by an alliance.
 - **Clan wars** (`npm run war-stats`, Normal, Small, seeds 3 and 7): from hour 384 on, a strike on another clan has a median of 1,150–1,550 troops and up to about 2,900, nearly always after scouting, and 98–100% of them win. Farming parties have about 40–65 troops.
 - **The player** in simulated games of 480 hours, with a simple bot in charge that never joins an alliance (seed 7 on Small): no clan attacks on Easy, 4 on Normal and 19 on Hard. It kept its village in all three.
-- **Speed:** clans take their turns spread over the hour, a few at a time. Late in a Large world (hour 600) the longest pause is about 27 ms and a whole game hour takes 83 ms; in a Huge one (hour 480), 28 ms and 86 ms; in a Small one, 12 ms and 17 ms.
+- **Speed:** clans take their turns spread over the hour, a few at a time. Late in a Large world (hour 600) a live update takes about 4 ms and the longest pause is about 8 ms. Catching up takes 7.6 ms per game hour there, 9 ms in a Huge world (hour 480) and 1.5 ms in a Small one.
 
 ## Credits
 
@@ -144,7 +155,8 @@ In dev builds the store is on `window.__emberwild` (the wiki's on `window.__embe
 - [x] M13 Real time: no more turns. Builds, training, research and marches finish at their own moment; resources and training run continuously; the world takes its turn every game hour and goes on while the game is closed (time away played out on Continue, up to 10 game days, with a summary). World speed at New game: 1×, 5×, 25×, 100× or Custom per part. Pause (not in Ironman), toasts for finished jobs, alerts and a flashing tab title for attacks, the next job in the tab title. Natural casualties: every defender who fights takes some of the winners with them (Travian's (loser ÷ winner)^1.5 rule), so only an empty village is free. Quartermaster is now +25% march speed. Reports open the newest report; travel shown in real time; wiki page Time and speed
 - [x] M14 Clans that play like people: AI clans go through phases (opening, farming, building up, expanding), give each village a job (attack, defense), farm barbarian camps with small right-sized parties, scout a rival before striking it and decide only by what the Scouts saw, strike with a whole attack army or not at all, time joint strikes and Noble trains to the minute, lend defenders to threatened villages, and send resources to their young villages. Difficulty scales what they commit against you. You are warned when foreign Scouts are caught or seen. Observers get a Villages tab and can walk into any village's own screen (read-only), see each clan's plan in the ledger, and filter farming apart from wars; the news shows proper times again. The behaviour follows guides by Tribal Wars players: the Tribal Wars Pocket Bible, Karmalot's guide, Openeye's farming guide and the InnoGames knowledge base
 - [x] M15 Map & news: villages on the map are drawn as pictures that grow through six levels by their people (Hamlet, Village, Large village, Town, Large town, City; barbarian villages have four of their own), and shrink to dots sized by level from far away; the news of the land is a feed to explore: related events are gathered into stories, a click opens the story with its armies, battles and a countdown, marks it on the map and leads to the report, the village or the clan; topic, Followed and Live filters
-- [x] M16 Engine: about four times faster (a game hour late in a Hard world takes 12 ms instead of 47, copying the state 1 ms instead of 3.5), with an index of who owns what and which armies belong where (`src/engine/lookup.ts`). Fixed: other clans' merchants filled the player's chronicle; builds stuck in the queue after a siege; stock above a damaged Warehouse thrown away; the wrong season paid out at its turn; armies coming home in the very moment their village fell joined the conqueror; the Watchtower noticing armies up to an hour late; custom resource speeds changing how many people the land feeds. Each has a test in `src/engine/integrity.test.ts`
+- [x] M16 Engine: about four times faster (a game hour late in a Hard world takes 12 ms instead of 47, copying the state 1 ms instead of 3.5), with an index of who owns what and which armies belong where (now `engine/src/lookup.rs`). Fixed: other clans' merchants filled the player's chronicle; builds stuck in the queue after a siege; stock above a damaged Warehouse thrown away; the wrong season paid out at its turn; armies coming home in the very moment their village fell joined the conqueror; the Watchtower noticing armies up to an hour late; custom resource speeds changing how many people the land feeds. Each has a test in `src/engine/integrity.test.ts`
 - [x] M17 Wide lands & alliances: four world sizes, from 100×100 tiles to 400×400 with over 150 clans and 2,700 villages (Large, 300×300, by default); alliances with a war target, invitations, joining, submission of beaten clans and mergers; victory by holding 80% of all settled villages or 4 relics for a day, alone or as an alliance; a Victory view with every condition and each side's progress, and an Alliances view with members, both in the ledger and on the Tribes screen; map colours by alliance; saves from M14 to M16 still open. The engine works from event queues and indexes, forecasts battles without playing them out, and spreads the clans' turns over the hour; the map paints only the land in view
 - [x] M18 Living alliances: founded from the start of the world, with a page each (tag, motto, description, posts with rights, relations, members, chronicle, growth), written by the clans in their own voice or by the player; clans can be won over from other alliances; lists that stay readable with over 100 clans
 - [x] M19 Relic land & armies of thousands: choose the part of the map you start in; the five shrines in the middle, where nobody starts, with guardians (two units of their own) that attack whoever settles nearby; Nobles win a shrine only from a base within 10 tiles; support troops for allies and your own villages, with recall; computer alliances that settle, hold and supply such a base together; whoever loses their last village starts again under protection (not in Ironman); soldiers at a fifth of their old cost and a tenth of their upkeep, so developed villages hold thousands; two even alliances can no longer deadlock the end; saves from M14 to M18 still open
+- [x] M20 Rust engine: all the rules rewritten in Rust and run as WebAssembly, checked against the old engine step by step; the screens stay in TypeScript and are told only what changed. Ten game days away on a Large world catch up in 1.5 seconds instead of 8.5

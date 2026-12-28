@@ -1,5 +1,6 @@
 import { CULTURES } from '../../data/cultures';
-import { currentQuest, QUESTS } from '../../engine/quests';
+import { currentQuest, questDone } from '../../engine/quests';
+import { QUEST_TEXTS } from '../../data/quests';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Help } from './Help';
 import type { WikiPageId } from '../../wiki/types';
@@ -38,7 +39,7 @@ export function GuideBanner() {
     return (
       <div className="guide collapsed">
         <button className="link-btn" onClick={toggle}>
-          Show the guide{q ? ` (${step + 1}/${QUESTS.length})` : ''}
+          Show the guide{q ? ` (${step + 1}/${QUEST_TEXTS.length})` : ''}
         </button>
       </div>
     );
@@ -56,11 +57,11 @@ export function GuideBanner() {
       </div>
     );
   }
-  const done = q.done(game);
+  const done = questDone(game, q);
   return (
     <div className={done ? 'guide ready' : 'guide'}>
-      <span className="guide-step" title={`Goal ${step + 1} of ${QUESTS.length}`}>
-        {step + 1}/{QUESTS.length}
+      <span className="guide-step" title={`Goal ${step + 1} of ${QUEST_TEXTS.length}`}>
+        {step + 1}/{QUEST_TEXTS.length}
       </span>
       <span className="guide-text" title={q.hint}>
         <strong>{q.title}</strong>

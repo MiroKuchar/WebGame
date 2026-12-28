@@ -1,10 +1,10 @@
 import { whenText } from '../../engine/calendar';
-import { useMemo } from 'react';
-import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type ResourceKey } from '../../data/resources';
 import { ownedTroops, totalUnits } from '../../engine/army';
 import type { GameState } from '../../engine/types';
 import { netProduction, population, storageCaps } from '../../engine/village';
-import { ledgerRow, stockDays, type LedgerRow } from '../../engine/worldStats';
+import { ledgerRow, type LedgerRow, stockDays } from '../../engine/records';
+import { useMemo } from 'react';
+import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type ResourceKey } from '../../data/resources';
 import { ClanLink } from '../dossier/Links';
 import { LineChart } from '../charts/LineChart';
 import { fmt } from '../charts/chartUtils';

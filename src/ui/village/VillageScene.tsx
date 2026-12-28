@@ -4,7 +4,7 @@ import { BUILDINGS, type BuildingId } from '../../data/buildings';
 import { CULTURES } from '../../data/cultures';
 import { FIELD_NAMES } from '../../data/fields';
 import type { ResourceKey } from '../../data/resources';
-import { checkUpgrade, currentLevel, maxLevel, pendingLevel, sameTarget } from '../../engine/construction';
+import { checkUpgrade, currentLevel, maxLevel, pendingLevel, sameTarget } from '../../engine/village';
 import type { ConstructionTarget, GameState, Village } from '../../engine/types';
 import { buildingArt, Construction, Dwelling, tierOf } from './buildings';
 import { footprint, Pine, rand, roofMat, Tree, type P } from './iso';

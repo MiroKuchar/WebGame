@@ -1,9 +1,10 @@
 import { del, get, set } from 'idb-keyval';
 import type { CultureId } from '../data/cultures';
 import type { Difficulty } from '../data/tribes';
-import { SAVE_VERSION, type GameState } from '../engine/types';
+import { OLDEST_SAVE, SAVE_VERSION } from '../data/rules';
+import type { GameState } from '../engine/types';
 import { dayOf } from '../engine/calendar';
-import { migrate, OLDEST_SAVE } from '../engine/migrate';
+import { migrate } from '../engine/newGame';
 import { speedLabel } from '../data/speed';
 
 /**

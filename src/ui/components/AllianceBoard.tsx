@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { checkFound, checkJoin, checkTarget } from '../../engine/aiAlliance';
-import { allianceOf, memberLimit, sideStandings } from '../../engine/alliance';
+import { allianceOf, checkFound, checkJoin, checkTarget, memberLimit, sideStandings } from '../../engine/alliance';
 import { ownerName, standing } from '../../engine/diplomacy';
 import type { Alliance, GameState, Side, TribeId } from '../../engine/types';
 import { useGame } from '../../store/gameStore';

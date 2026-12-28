@@ -3,12 +3,13 @@ import { emptyUnits } from '../data/units';
 import { storageCapacity } from '../data/buildings';
 import { FIELD_BASE_COST, FIELD_PRODUCTION, fieldOutput, MAX_FIELD_LEVEL } from '../data/fields';
 import { applyAction } from './actions';
-import { checkUpgrade, upgradeCost, builders, isBuilding } from './construction';
-import { withoutRivals, nextHour } from './testing';
-import { newGame, STARTING_RESOURCES } from './newGame';
+import { levelCost, builders, checkUpgrade, grossProduction, isBuilding, netProduction, storageCaps } from './village';
+import { nextHour, withoutRivals } from './testing';
+import { newGame } from './newGame';
+import { STARTING_RESOURCES } from '../data/rules';
 import { createRng } from './rng';
 import type { GameAction, GameState } from './types';
-import { grossProduction, netProduction, playerVillages, storageCaps } from './village';
+import { playerVillages } from './world';
 
 const run = (state: GameState, action: GameAction): GameState => {
   const r = applyAction(state, action);
@@ -121,8 +122,7 @@ describe('construction', () => {
     s = run(s, { type: 'upgradeField', villageId: 'v1', kind: 'grain' });
     s = run(s, { type: 'cancelQueueItem', villageId: 'v1', index: 0 });
     expect(s.villages.v1.queue).toHaveLength(0);
-    const v = newGame(1).villages.v1;
-    const c1 = upgradeCost(v, { type: 'field', kind: 'grain' }, 1);
+    const c1 = levelCost({ type: 'field', kind: 'grain' }, 1);
     expect(s.villages.v1.resources.timber).toBe(STARTING_RESOURCES.timber - c1.timber + Math.floor(c1.timber * 0.75));
   });
 
@@ -172,9 +172,8 @@ describe('one field per resource', () => {
   });
 
   it('two levels cost about what one old level cost on four fields', () => {
-    const v = newGame(1).villages.v1;
     const total = (lvl: number) => {
-      const c = upgradeCost(v, { type: 'field', kind: 'timber' }, lvl);
+      const c = levelCost({ type: 'field', kind: 'timber' }, lvl);
       return c.timber + c.clay + c.ore + c.grain;
     };
     const oldBase = OLD_TIMBER_COST.timber + OLD_TIMBER_COST.clay + OLD_TIMBER_COST.ore + OLD_TIMBER_COST.grain;

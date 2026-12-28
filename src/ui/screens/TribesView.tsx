@@ -1,14 +1,12 @@
 import { whenText } from '../../engine/calendar';
+import { attitude, checkTribute, dominantOwner, findPact, ownerColor, pactAnswer, rankings, tributeGain } from '../../engine/diplomacy';
+import { distance, isExplored, villagesOf } from '../../engine/world';
+import type { GameState, Owner, Tribe, TribeId, Village } from '../../engine/types';
+import { allianceOf, allied, checkInvite, sideOf, submissionAnswer } from '../../engine/alliance';
 import { useState } from 'react';
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type Resources } from '../../data/resources';
 import { attitudeLabel, DIFFICULTIES, PACT_HOURS, PERSONALITIES } from '../../data/tribes';
-import { attitude, checkTribute, dominantOwner, findPact, ownerColor, pactAnswer, rankings, tributeGain } from '../../engine/diplomacy';
-import { villagesOf } from '../../engine/lookup';
-import type { GameState, Owner, Tribe, TribeId, Village } from '../../engine/types';
-import { distance, isExplored } from '../../engine/world';
 import { CULTURES } from '../../data/cultures';
-import { checkInvite, submissionAnswer } from '../../engine/aiAlliance';
-import { allianceOf, allied, sideOf } from '../../engine/alliance';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Modal } from '../components/Modal';
 import { AllianceTable, YourAlliance } from '../components/AllianceBoard';

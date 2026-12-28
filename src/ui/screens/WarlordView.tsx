@@ -1,9 +1,9 @@
 import { MIN_HEALTH_TO_LEAD, STAT_IDS, STATS, TALENT_IDS, TALENT_LEVELS, TALENTS, xpToNext } from '../../data/warlord';
 import { whenText } from '../../engine/calendar';
-import { CULTURES } from '../../data/cultures';
-import { canLead, healPerHour, talentsPending, totalStats } from '../../engine/warlord';
-import { useGame, useGameState } from '../../store/gameStore';
+import { canLead, healPerHour, talentsPending } from '../../engine/warlord';
 import type { BattleReport, GameState } from '../../engine/types';
+import { CULTURES } from '../../data/cultures';
+import { useGame, useGameState } from '../../store/gameStore';
 import { Help } from '../components/Help';
 import { Pager } from '../components/Pager';
 import { useFit, usePaged } from '../hooks/useFit';
@@ -14,7 +14,7 @@ export function WarlordView() {
   const game = useGameState();
   const dispatch = useGame((s) => s.dispatch);
   const w = game.warlord;
-  const stats = totalStats(w);
+  const stats = w.stats;
   const pending = talentsPending(w);
   const home = game.villages[w.homeId];
   const march = w.away ? game.movements.find((m) => m.warlord) : undefined;

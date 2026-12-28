@@ -2,11 +2,9 @@ import type { BuildingId } from '../data/buildings';
 import type { ResourceKey, Resources } from '../data/resources';
 import type { TraitId } from '../data/traits';
 import type { UnitCounts, UnitId } from '../data/units';
-import { intelFor } from './intel';
-import { oasesHeldBy } from './lookup';
+import { intelFor, oasesHeldBy, terrainAt } from './world';
 import type { GameState, Movement, Terrain, Village, VillageId } from './types';
 import { netProduction, population, storageCaps } from './village';
-import { terrainAt } from './world';
 
 /** A fact the viewer knows, possibly from an old look (`asOf` is the game hour it was seen). */
 export type Known<T> = { known: true; value: T; asOf?: number } | { known: false };

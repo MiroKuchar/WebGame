@@ -10,26 +10,25 @@
  *    under a pact with everyone.
  */
 import { membersOf } from './alliance';
-import { CULTURE_IDS, CULTURES, type CultureId } from '../data/cultures';
+import { planEffects, predictBattle } from './battle';
+import { relicsOf, villagesOf } from './world';
+import { newGame } from './newGame';
+import { cultureMods } from './realm';
+import { createRng } from './rng';
+import { edited } from './core';
+import { advance, simulateBattle, withRealm } from './drills';
+import type { GameState, Owner } from './types';
+import { population } from './village';
+import { CULTURE_IDS, type CultureId } from '../data/cultures';
 import { RELIC_HOLD_HOURS } from '../data/relics';
-import { RESOURCE_KEYS } from '../data/resources';
+import { RESOURCE_KEYS, zeroResources } from '../data/resources';
 import type { BattlePlan } from '../data/tactics';
 import { PERSONALITY_IDS } from '../data/tribes';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
-import { predictBattle } from './combat/predict';
-import { villagesOf } from './lookup';
-import { newGame } from './newGame';
-import { applyRealm, cultureMods, relicsOf } from './realm';
-import { createRng } from './rng';
-import { advance } from './time';
-import type { GameState, Owner } from './types';
-import { population } from './village';
-import { simulateBattle } from './combat/simulate';
-import { planEffects } from './combat/modifiers';
 
 export type Side = CultureId | 'neutral';
 export const SIDES: Side[] = ['neutral', ...CULTURE_IDS];
-const def = (s: Side) => (s === 'neutral' ? null : CULTURES[s]);
+const def = (s: Side) => (s === 'neutral' ? null : s);
 
 const cost = (u: UnitCounts) => UNIT_IDS.reduce((s, id) => s + u[id] * RESOURCE_KEYS.reduce((t, k) => t + UNITS[id].cost[k], 0), 0);
 const scale = (u: UnitCounts, f: number): UnitCounts => {
@@ -69,7 +68,7 @@ export function attackWinChance(att: Side, dfn: Side, size: number, samples: num
       mission: 'assault',
       attacker: armies.offence,
       plan: PLAN,
-      defenders: { sample: () => ({ troops: scale(armies.defence, size), wall: TEST_WALL, resources: { timber: 0, clay: 0, ore: 0, grain: 0 } }) },
+      defenders: { belief: { fixed: { troops: scale(armies.defence, size), wall: TEST_WALL, resources: zeroResources() } } },
       traits: [],
       realm: cultureMods(def(att), def(dfn)),
     },
@@ -82,8 +81,7 @@ export function attackWinChance(att: Side, dfn: Side, size: number, samples: num
 /** Resources the attacker lost per resource of defenders killed. */
 function exchangeRatio(att: Side, dfn: Side, size: number, samples: number, seed: number, armies: Armies): number {
   const rng = createRng(seed + 99);
-  const effects = planEffects(PLAN, []);
-  applyRealm(effects, cultureMods(def(att), def(dfn)));
+  const effects = withRealm(planEffects(PLAN, []), cultureMods(def(att), def(dfn)));
   const defenders = scale(armies.defence, size);
   let lost = 0;
   let killed = 0;
@@ -171,6 +169,7 @@ export function playAiGame(s: number, turns = 300, difficulty: 'normal' | 'hard'
   // The player sits the game out: a pact with every tribe for good, and no moves.
   g.pacts = g.tribeOrder.map((id) => ({ a: 'player' as Owner, b: id, until: 1e9 }));
   g.playOn = true;
+  edited(g);
 
   const results: Record<string, TribeResult> = Object.fromEntries(
     g.tribeOrder.map((id) => [id, { culture: g.tribes[id].culture, pop: {}, villages: 0, relics: 0, fallen: false, won: false }]),
@@ -178,7 +177,9 @@ export function playAiGame(s: number, turns = 300, difficulty: 'normal' | 'hard'
   let winner: Owner | null = null;
   for (let turn = 1; turn <= turns; turn++) {
     advance(g, turn);
-    for (const p of g.pacts) if (p.a === 'player' || p.b === 'player') p.until = 1e9;
+    const ending = g.pacts.filter((p) => (p.a === 'player' || p.b === 'player') && p.until < 1e9);
+    for (const p of ending) p.until = 1e9;
+    if (ending.length) edited(g);
     if (!winner && g.relicRace && g.time - g.relicRace.since >= RELIC_HOLD_HOURS && g.relicRace.side !== 'player') winner = membersOf(g, g.relicRace.side)[0];
     if (CHECKPOINTS.includes(turn)) {
       for (const id of g.tribeOrder) results[id].pop[turn] = villagesOf(g, id).reduce((sum, v) => sum + population(v), 0);

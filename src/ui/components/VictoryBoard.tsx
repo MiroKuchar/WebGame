@@ -1,9 +1,10 @@
 import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../../data/alliances';
 import { RELIC_HOLD_HOURS, RELIC_IDS, RELICS, RELICS_TO_WIN } from '../../data/relics';
-import { dominionCountdown, membersOf, sideOf, sideStandings, villagesToRule } from '../../engine/alliance';
+import { dominionCountdown, relicCountdown, sideRelics } from '../../engine/realm';
+import { membersOf, sideOf, sideStandings, villagesToRule } from '../../engine/alliance';
 import { hoursText } from '../../engine/calendar';
 import { ownerName } from '../../engine/diplomacy';
-import { relicCountdown, relicHolder, sideRelics } from '../../engine/realm';
+import { relicHolder } from '../../engine/world';
 import type { GameState, Side } from '../../engine/types';
 import { ClanLink, VillageLink } from '../dossier/Links';
 import { useFit, usePaged } from '../hooks/useFit';

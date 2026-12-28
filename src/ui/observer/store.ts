@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { storyPlaces, worldNews, type NewsItem, type NewsKind, type NewsTopic } from '../../engine/news';
+import { type NewsItem, type NewsKind, type NewsTopic, storyPlaces, worldNews } from '../../engine/news';
 import type { GameState, TribeId, VillageId } from '../../engine/types';
 import { useGame } from '../../store/gameStore';
 import type { Mark } from '../map/mapDraw';

@@ -1,9 +1,10 @@
 import { hoursText } from '../../engine/calendar';
+import { estimateLoyalty } from '../../engine/intel';
+import { intelFor } from '../../engine/world';
+import type { GameState, Village } from '../../engine/types';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
 import { TRAITS } from '../../data/traits';
 import { UNIT_IDS, UNITS } from '../../data/units';
-import { estimateLoyalty, intelFor } from '../../engine/intel';
-import type { GameState, Village } from '../../engine/types';
 import { Help } from './Help';
 import { Icon } from '../icons/Icon';
 

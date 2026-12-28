@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { RESOURCE_KEYS } from '../../data/resources';
-import { PHASE_NAME, ROLE_NAME } from '../../engine/aiPlan';
-import { villagesOf } from '../../engine/lookup';
+import { PHASE_NAME, ROLE_NAME } from '../../engine/clans';
+import { villagesOf } from '../../engine/world';
 import type { GameState, TribeId, Village } from '../../engine/types';
 import { netProduction, population, storageCaps } from '../../engine/village';
 import { fmt } from '../charts/chartUtils';

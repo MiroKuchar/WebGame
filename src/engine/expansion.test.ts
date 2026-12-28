@@ -4,15 +4,15 @@ import { EXCHANGE_RATE } from '../data/buildings';
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
-import { freeExpansionSlots, ownedTroops } from './army';
-import { predictBattle } from './combat/predict';
-import { LOYALTY_REGEN, morale, UNREST_HOURS } from './conquest';
+import { expansionSlots, ownedTroops } from './army';
+import { morale, predictBattle } from './battle';
+import { LOYALTY_REGEN, UNREST_HOURS } from '../data/rules';
 import { estimateLoyalty } from './intel';
 import { newGame } from './newGame';
-import { withoutRivals, nextHour, setTime } from './testing';
+import { nextHour, setTime, withoutRivals, travelHours } from './testing';
 import type { BattleReport, GameAction, GameState, Village } from './types';
-import { playerVillages, storageCaps } from './village';
-import { distance, isExplored, travelHours } from './world';
+import { distance, isExplored, playerVillages } from './world';
+import { storageCaps } from './village';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -55,12 +55,12 @@ function withSecondVillage(s: GameState): Village {
 describe('expansion slots and Nobles', () => {
   it('Nobles need a free expansion slot', () => {
     let s = richGame();
-    expect(freeExpansionSlots(s)).toBe(1);
+    expect(expansionSlots(s).free).toBe(1);
     expect(applyAction(s, { type: 'train', villageId: 'v1', unitId: 'noble', count: 2 }).ok).toBe(false);
     s = run(s, { type: 'train', villageId: 'v1', unitId: 'noble', count: 1 });
-    expect(freeExpansionSlots(s)).toBe(0);
+    expect(expansionSlots(s).free).toBe(0);
     s.villages.v1.buildings.lodge = 5;
-    expect(freeExpansionSlots(s)).toBe(1);
+    expect(expansionSlots(s).free).toBe(1);
   });
 
   it('Nobles cannot join raids', () => {
@@ -108,11 +108,11 @@ describe('conquest', () => {
     expect(s.movements.filter((m) => m.homeId === 'v1')).toHaveLength(0);
     expect(s.log.some((e) => e.kind === 'conquest')).toBe(true);
     // The Noble is used up, so its slot now holds the village.
-    expect(freeExpansionSlots(s)).toBe(0);
+    expect(expansionSlots(s).free).toBe(0);
   });
 
   it('the forecast shows the chance to capture', () => {
-    const known = { sample: () => ({ troops: units({ spear: 3 }), wall: 0, resources: { timber: 0, clay: 0, ore: 0, grain: 0 } }) };
+    const known = { belief: { fixed: { troops: units({ spear: 3 }), wall: 0, resources: { timber: 0, clay: 0, ore: 0, grain: 0 } } } };
     const base = { mission: 'assault' as const, plan: defaultPlan('assault'), defenders: known, traits: [] };
     expect(predictBattle({ ...base, attacker: units({ lightCav: 30, noble: 2 }), loyalty: 40 }).captureChance).toBeGreaterThan(0.9);
     expect(predictBattle({ ...base, attacker: units({ lightCav: 30, noble: 1 }), loyalty: 100 }).captureChance).toBe(0);

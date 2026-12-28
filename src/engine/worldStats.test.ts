@@ -1,14 +1,13 @@
 import { nextHour } from './testing';
-import { describe, expect, it } from 'vitest';
-import { STAT_EVERY, MAX_HISTORY } from './chronicle';
-import { villagesOf } from './lookup';
+import { MAX_HISTORY, MAX_REPORTS, OBSERVER_MAX_MINOR, STAT_EVERY } from '../data/rules';
+import { villagesOf, zeroTotals } from './world';
 import { applyAction } from './actions';
 import { newGame } from './newGame';
-import { MAX_REPORTS, OBSERVER_MAX_MINOR } from './time';
-import { advance } from './time';
-import { reportClass, type BattleReport, type GameState } from './types';
+import { advance } from './drills';
+import { type BattleReport, type GameState, reportClass } from './types';
 import { knownVillage } from './villageFacts';
-import { stockDays, zeroTotals } from './worldStats';
+import { stockDays } from './records';
+import { describe, expect, it } from 'vitest';
 
 const run = (s: GameState, days: number) => {
   for (let d = 0; d < days; d++) advance(s, Math.floor(s.time + 1e-6) + 1);

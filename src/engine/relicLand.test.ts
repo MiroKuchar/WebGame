@@ -1,23 +1,19 @@
+import { readAnew } from './core';
 import { describe, expect, it } from 'vitest';
 import { REGION_IDS, REGIONS } from '../data/regions';
 import { GUARD_EVERY, GUARD_LOYALTY, GUARD_RANGE, GUARDED_LOYALTY } from '../data/relics';
 import { emptyUnits, UNITS, type UnitCounts } from '../data/units';
 import { SAFE_HOURS, START_MARGIN, WORLD_SIZE_IDS } from '../data/worldSize';
 import { applyAction } from './actions';
-import { foundAlliance, joinAlliance } from './alliance';
-import { totalUnits, unitsUpkeep } from './army';
-import { guardedBy, guardHost, guardStrength, middleOf } from './guardians';
-import { addGuests, garrisonOf, loseTroops, stationedAbroad } from './guests';
-import { shrinesOf, villagesOf } from './lookup';
-import { migrate } from './migrate';
-import { checkSend } from './movement';
-import { newGame } from './newGame';
-import { isSafe } from './restart';
+import { addGuests, advance, foundAlliance, joinAlliance, loseTroops } from './drills';
+import { checkSend, totalUnits, unitsUpkeep } from './army';
+import { guardedBy, guardHost, guardStrength } from './guardians';
+import { distance, garrisonOf, isSafe, middleOf, shrinesOf, stationedAbroad, villagesOf } from './world';
+import { migrate, newGame } from './newGame';
 import { setTime, withoutRivals } from './testing';
-import { advance } from './time';
-import { SAVE_VERSION, type BattleReport, type GameAction, type GameState, type Village } from './types';
+import { SAVE_VERSION } from '../data/rules';
+import type { BattleReport, GameAction, GameState, Village } from './types';
 import { netProduction } from './village';
-import { distance } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (s: GameState, a: GameAction): GameState => {
@@ -53,6 +49,8 @@ describe('where a game starts', () => {
   });
 
   it('every size has five shrines in the middle and room around them', () => {
+    // Nothing is changed by hand here, and reading a huge land anew for each of its villages takes minutes.
+    readAnew(false);
     for (const size of WORLD_SIZE_IDS) {
       const s = newGame(3, 'normal', 'norse', { size, observer: true });
       expect(shrinesOf(s)).toHaveLength(5);
@@ -60,6 +58,7 @@ describe('where a game starts', () => {
       expect(near.length).toBeGreaterThan(3);
       for (const v of [...near, ...shrinesOf(s)]) expect(v.loyalty).toBe(GUARDED_LOYALTY);
     }
+    readAnew(true);
   });
 });
 

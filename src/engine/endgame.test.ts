@@ -2,18 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { DOMINION_HOLD_HOURS } from '../data/alliances';
 import { RELIC_HOLD_HOURS, RELIC_IDS } from '../data/relics';
 import { applyAction } from './actions';
+import { armySpeed, checkVictory } from './drills';
+import { checkTrain } from './army';
+import { checkUpgrade, netProduction } from './village';
+import { newGame } from './newGame';
+import { QUEST_TEXTS } from '../data/quests';
+import { realmMods, relicLeader } from './realm';
+import { questDone } from './quests';
+import { checkSend } from './army';
+import { nextHour, setTime, withoutRivals } from './testing';
+import type { GameAction, GameEvent, GameState, Village } from './types';
+import { distance, middleOf, terrainAt } from './world';
 import { CULTURE_IDS, CULTURES } from '../data/cultures';
 import { emptyUnits } from '../data/units';
-import { armySpeed, checkTrain } from './army';
-import { checkUpgrade, upgradeHours } from './construction';
-import { newGame } from './newGame';
-import { QUESTS } from './quests';
-import { buildTimeFactor, checkVictory, mountedSpeedBonus, realmMods, relicLeader, scoutPower } from './realm';
-import { withoutRivals, nextHour, setTime } from './testing';
-import type { GameAction, GameEvent, GameState, Village } from './types';
-import { netProduction } from './village';
-import { distance, terrainAt } from './world';
-import { middleOf } from './guardians';
 import { START_MARGIN } from '../data/worldSize';
 
 const run = (state: GameState, action: GameAction): GameState => {
@@ -60,20 +61,21 @@ describe('cultures', () => {
     // Magyars: mounted units hit harder and ride faster.
     expect(realmMods(magyars, 'player', camp).attMounted).toBeGreaterThan(1);
     const riders = { ...emptyUnits(), lightCav: 5 };
-    expect(armySpeed(riders, mountedSpeedBonus(magyars, 'player'))).toBe(armySpeed(riders) + 1);
-    expect(mountedSpeedBonus(norse, 'player')).toBe(0);
+    const rideTo = (s: GameState) => checkSend(s, 'v1', camp.id, riders).travel;
+    expect(armySpeed(riders, CULTURES[magyars.culture].mountedSpeed)).toBe(armySpeed(riders) + 1);
+    expect(rideTo(magyars)).toBeLessThan(rideTo(norse));
     // Franks: faster building, stronger Nobles.
     const turns = (s: GameState) => checkUpgrade(s, s.villages.v1, { type: 'field', kind: 'timber' }).hours;
     const late = (s: GameState) => {
       s.villages.v1.buildings.hall = 1;
-      return upgradeHours(s.villages.v1, { type: 'building', id: 'warehouse' }, 12, buildTimeFactor(s, 'player'));
+      return checkUpgrade(s, s.villages.v1, { type: 'building', id: 'warehouse' }).hours;
     };
     expect(turns(franks)).toBeLessThanOrEqual(turns(norse));
     expect(late(franks)).toBeLessThan(late(norse));
     expect(realmMods(franks, 'player', camp).envoy).toBeGreaterThan(realmMods(norse, 'player', camp).envoy);
     // Celts: stronger scouts and archers.
-    expect(scoutPower(celts, 'player')).toBeGreaterThan(scoutPower(norse, 'player'));
-    expect(realmMods(norse, camp.owner, celts.villages.v1).defClass.ranged).toBeUndefined();
+    expect(CULTURES.celts.scoutPower).toBeGreaterThan(CULTURES.norse.scoutPower ?? 1);
+    expect(realmMods(norse, camp.owner, celts.villages.v1).defClass.ranged ?? 1).toBe(1);
     expect(realmMods(celts, camp.owner, celts.villages.v1).defClass.ranged).toBeGreaterThan(1);
   });
 
@@ -201,14 +203,14 @@ describe('the guide', () => {
     const before = s.villages.v1.resources.timber;
     s = run(s, { type: 'claimQuest' });
     expect(s.quests.current).toBe(1);
-    expect(s.villages.v1.resources.timber).toBe(Math.min(600, before + QUESTS[0].reward));
+    expect(s.villages.v1.resources.timber).toBe(Math.min(600, before + QUEST_TEXTS[0].reward));
   });
 
   it('goals are unique and none is done at the start', () => {
     const s = withoutRivals(newGame(9));
-    expect(QUESTS.length).toBeGreaterThanOrEqual(10);
-    expect(new Set(QUESTS.map((q) => q.id)).size).toBe(QUESTS.length);
+    expect(QUEST_TEXTS.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(QUEST_TEXTS.map((q) => q.id)).size).toBe(QUEST_TEXTS.length);
     // The first goals are already testable on a fresh game: none is done yet.
-    expect(QUESTS.some((q) => q.done(s))).toBe(false);
+    expect(QUEST_TEXTS.some((q) => questDone(s, q))).toBe(false);
   });
 });

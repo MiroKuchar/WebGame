@@ -3,17 +3,15 @@ import { defaultPlan, type BattlePlan } from '../data/tactics';
 import { TRAITS, type TraitId } from '../data/traits';
 import { emptyUnits, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
-import { advise } from './combat/advisor';
-import { planEffects } from './combat/modifiers';
-import { predictBattle } from './combat/predict';
-import { simulateBattle } from './combat/simulate';
-import { barbarianTurn, WAR_PARTY_START_HOUR } from './barbarians';
-import { estimateDefenders, intelFor } from './intel';
+import { advise, planEffects, predictBattle } from './battle';
+import { barbarianTurn, simulateBattle } from './drills';
+import { WAR_PARTY_START_HOUR } from '../data/rules';
+import { estimateDefenders } from './intel';
+import { distance, intelFor, isExplored } from './world';
 import { newGame } from './newGame';
-import { withoutRivals, nextHour, setTime } from './testing';
+import { nextHour, setTime, withoutRivals, travelHours } from './testing';
 import { createRng } from './rng';
 import type { BattleReport, GameAction, GameState, ScoutReport, Village } from './types';
-import { distance, isExplored, travelHours } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -26,9 +24,9 @@ const endTurns = (s: GameState, n: number) => {
   return s;
 };
 const plan = (p: Partial<BattlePlan>, mission: 'raid' | 'assault' = 'assault'): BattlePlan => ({ ...defaultPlan(mission), ...p });
-/** A sampler that always returns the same, fully known defenders. */
+/** Fully known defenders. */
 const known = (troops: UnitCounts, wall = 0) => ({
-  sample: () => ({ troops, wall, resources: { timber: 500, clay: 500, ore: 500, grain: 500 } }),
+  belief: { fixed: { troops, wall, resources: { timber: 500, clay: 500, ore: 500, grain: 500 } } },
 });
 
 function armedGame(troops: Partial<UnitCounts> = {}): GameState {

@@ -2,9 +2,8 @@ import { useMemo } from 'react';
 import type { BattlePlan } from '../../data/tactics';
 import type { UnitCounts } from '../../data/units';
 import { totalUnits } from '../../engine/army';
-import { predictBattle } from '../../engine/combat/predict';
+import { type LeaderBonus, predictBattle } from '../../engine/battle';
 import type { DefenderEstimate } from '../../engine/intel';
-import type { LeaderBonus } from '../../engine/combat/modifiers';
 import type { BattleMission } from '../../engine/types';
 import type { RealmMods } from '../../engine/realm';
 

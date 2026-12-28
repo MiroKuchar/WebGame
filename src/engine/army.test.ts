@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { emptyUnits, trainingPointsPerHour, UNITS, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
 import { totalUnits } from './army';
-import { defensePower, simulateBattle, takeLoot } from './combat/simulate';
+import { defensePower, takeLoot } from './battle';
+import { simulateBattle } from './drills';
 import { newGame } from './newGame';
-import { withoutRivals, nextHour } from './testing';
+import { nextHour, withoutRivals, travelHours } from './testing';
 import { createRng } from './rng';
 import type { BattleReport, GameAction, GameState } from './types';
 import { netProduction } from './village';
-import { distance, isExplored, terrainAt, travelHours } from './world';
+import { distance, isExplored, terrainAt } from './world';
 
 const run = (state: GameState, action: GameAction): GameState => {
   const r = applyAction(state, action);

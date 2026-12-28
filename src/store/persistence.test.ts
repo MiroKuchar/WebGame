@@ -1,9 +1,9 @@
 import { nextHour } from '../engine/testing';
-import { describe, expect, it } from 'vitest';
 import { newGame } from '../engine/newGame';
 import { applyAction } from '../engine/actions';
-import { OLDEST_SAVE } from '../engine/migrate';
-import { SAVE_VERSION, type GameState } from '../engine/types';
+import { OLDEST_SAVE, SAVE_VERSION } from '../data/rules';
+import type { GameState } from '../engine/types';
+import { describe, expect, it } from 'vitest';
 import { createSaveService, exportGame, importGame, ironSlot, isCompatible, memoryStorage } from './persistence';
 
 const game = (ironman = false, id = 'gA') => newGame(7, 'normal', 'slavs', { ironman, gameId: id });

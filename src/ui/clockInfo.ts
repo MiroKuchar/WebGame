@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import { formatEta, msUntil, useClock } from '../store/clock';
 import { useGame } from '../store/gameStore';
 import type { GameEvent, GameState } from '../engine/types';
-import { playerVillages } from '../engine/village';
-import { levelHours, targetName } from '../engine/construction';
+import { playerVillages } from '../engine/world';
+import { levelHours, targetName } from '../engine/village';
 import { trainingPointsPerHour, UNITS } from '../data/units';
 import type { WorldSpeed } from '../data/speed';
 import type { IconName } from './icons/paths';
@@ -59,7 +59,7 @@ export function nextJob(game: GameState): { label: string; at: number } | null {
     if (at !== undefined && at > game.time - 1e-9 && (!best || at < best.at)) best = { label, at };
   };
   for (const v of playerVillages(game)) {
-    for (const q of v.queue) consider(`${targetName(v, q.target)} ${q.toLevel}`, q.finishAt);
+    for (const q of v.queue) consider(`${targetName(q.target)} ${q.toLevel}`, q.finishAt);
   }
   const job = game.research.player?.job;
   if (job) consider(`${UNITS[job.unit].plural} research`, job.finishAt);

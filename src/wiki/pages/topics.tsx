@@ -2,31 +2,21 @@ import { VILLAGE_LEVELS } from '../../data/villageLevels';
 import { EXCHANGE_PER_LEVEL, EXCHANGE_RATE, MERCHANT_CAPACITY, MERCHANT_SPEED, storageCapacity, wallBonus } from '../../data/buildings';
 import { CULTURE_IDS, CULTURES } from '../../data/cultures';
 import { PACT_COOLDOWN, PACT_HOURS, GRIEVANCE, BETRAYAL } from '../../data/tribes';
-import { BARBARIAN_TIERS } from '../../engine/worldgen';
+import { BARBARIAN_TIERS, BASE_VILLAGE_DEFENSE, BEAST_REGEN, CASUALTY_EXPONENT, COALITION_INTERVAL, COALITION_START, DEFAULT_SAMPLES, DEFENDING_SCOUT_STRENGTH, ENVOY_HIT_MAX, ENVOY_HIT_MIN, LOYALTY_AFTER_CAPTURE, LOYALTY_REGEN, MAX_DESERTION, MAX_LUCK, MAX_QUEUE, OASIS_QUIET_HOURS, OASIS_RANGE, OASIS_TIERS, ROUND_NOISE, SCOUT_TIER_SURVIVORS, STAT_EVERY, UNREST_HOURS, WAR_PARTY_START_HOUR } from '../../data/rules';
 import { describeUnits } from '../../engine/army';
-import { BASE_VILLAGE_DEFENSE, CASUALTY_EXPONENT, MAX_LUCK, ROUND_NOISE } from '../../engine/combat/simulate';
-import { DEFAULT_SAMPLES } from '../../engine/combat/predict';
-import { ENVOY_HIT_MAX, ENVOY_HIT_MIN, LOYALTY_AFTER_CAPTURE, LOYALTY_REGEN, morale, UNREST_HOURS } from '../../engine/conquest';
-import { MAX_QUEUE } from '../../engine/construction';
-import { COALITION_INTERVAL, COALITION_START } from '../../engine/diplomacy';
-import { DEFENDING_SCOUT_STRENGTH, SCOUT_TIER_SURVIVORS } from '../../engine/intel';
-import { BEAST_REGEN, OASIS_QUIET_HOURS, OASIS_RANGE, OASIS_TIERS } from '../../engine/oasis';
-import { MAX_DESERTION } from '../../engine/time';
+import { morale } from '../../engine/battle';
 import { hoursText, whenText } from '../../engine/calendar';
-import { levelHours } from '../../engine/construction';
+import { levelHours } from '../../engine/village';
 import { MAX_CUSTOM_SPEED, realMs, SPEED_PRESETS, speedLabel } from '../../data/speed';
-import { WAR_PARTY_START_HOUR } from '../../engine/barbarians';
 import { WORLD_SIZE_IDS, WORLD_SIZES } from '../../data/worldSize';
 import { LEADER, MEMBER, POST_IDS, POSTS, SWORN } from '../../data/allianceTexts';
 import { ALLIANCE_GROWS_EVERY, ALLIANCE_GROWTH, ALLIANCE_MIN_LIMIT, ALLIANCE_RANGE, ALLIANCE_SHARE, ALLIANCE_SHARE_MAX, ALLIANCE_SETTLES, ALLIANCE_SWAY, ALLIANCE_TRUST, SWAY_COST, SUBMIT_EASE, SUBMIT_EASE_EVERY, SUBMIT_EASE_START, SUBMIT_MEMORY, SUBMIT_RATIO, SUBMIT_RATIO_MIN, SUBMIT_START } from '../../data/alliances';
 import { MANUAL_SLOTS } from '../../store/persistence';
-import { trainingPointsPerHour, UNITS, type UnitId } from '../../data/units';
+import { FIGHTER_IDS, trainingPointsPerHour, UNITS, type UnitId } from '../../data/units';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
 import { hoursToNextSeason, nextSeason, SEASON_HOURS, SEASON_IDS, SEASONS, seasonOf } from '../../data/seasons';
 import { RESEARCH_MAX, RESEARCH_SMITHY, RESEARCH_STEP, researchCost, researchHours } from '../../data/research';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../../data/achievements';
-import { RESEARCHABLE } from '../../engine/research';
-import { STAT_EVERY } from '../../engine/chronicle';
 import { formatEta, MAX_AWAY_HOURS } from '../../store/clock';
 import { pct, pctChange } from '../format';
 import { Facts, InYourGame, L, Prose, Res, Table, Tip } from '../parts';
@@ -237,7 +227,7 @@ export const TOPIC_PAGES: WikiPage[] = [
           <>
             <Table
               head={['Soldier', 'Level 1', 'Level 2', 'Level 3']}
-              rows={RESEARCHABLE.map((u) => [UNITS[u].name, ...[1, 2, 3].map((l) => <Res key={l} r={researchCost(u, l)} />)])}
+              rows={FIGHTER_IDS.map((u) => [UNITS[u].name, ...[1, 2, 3].map((l) => <Res key={l} r={researchCost(u, l)} />)])}
             />
             <p className="muted small">
               Days with a level-1 Smithy: {[1, 2, 3].map((l) => researchHours(l, 1)).join(', ')}; with a level-10 Smithy: {[1, 2, 3].map((l) => researchHours(l, 10)).join(', ')}.

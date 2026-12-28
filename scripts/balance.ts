@@ -7,6 +7,7 @@
  * (how each culture fares over whole games), then checks both against the balance targets.
  * The games are shared out over a few processes; which process plays a game doesn't change its result.
  */
+import './engine';
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';

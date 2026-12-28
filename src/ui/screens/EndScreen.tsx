@@ -1,10 +1,9 @@
 import { whenText } from '../../engine/calendar';
-import { RELICS_TO_WIN, RELIC_HOLD_HOURS } from '../../data/relics';
 import { isTribe, ownerName, rankings, standing } from '../../engine/diplomacy';
-import { villagesOf } from '../../engine/lookup';
-import { DOMINION_HOLD_HOURS } from '../../data/alliances';
+import { relicsOf, villagesOf } from '../../engine/world';
 import { membersOf, onSide, sideOf, sideStandings } from '../../engine/alliance';
-import { relicsOf } from '../../engine/realm';
+import { RELICS_TO_WIN, RELIC_HOLD_HOURS } from '../../data/relics';
+import { DOMINION_HOLD_HOURS } from '../../data/alliances';
 import { RELICS } from '../../data/relics';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Emblem } from '../components/Emblem';

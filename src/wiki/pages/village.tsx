@@ -7,9 +7,9 @@ import { FIELD_NAMES, FIELD_POP_PER_LEVEL, GRAIN_FIELD_BONUS, MAX_FIELD_LEVEL } 
 import { RESOURCE_INFO, RESOURCE_KEYS, type ResourceKey } from '../../data/resources';
 import { TRAINABLE_IDS, UNITS } from '../../data/units';
 import { RESEARCH_SMITHY, RESEARCH_STEP } from '../../data/research';
-import { levelCost, levelHours } from '../../engine/construction';
+import { levelCost, levelHours } from '../../engine/village';
 import type { ConstructionTarget } from '../../engine/types';
-import { playerVillages } from '../../engine/village';
+import { playerVillages } from '../../engine/world';
 import { effectAt } from '../../ui/effects';
 import { Facts, InYourGame, L, Prose, Res, Table } from '../parts';
 import type { WikiPage } from '../types';

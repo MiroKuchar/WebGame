@@ -10,7 +10,7 @@ import { TRAIT_IDS } from '../data/traits';
 import { DIFFICULTY_IDS, PERSONALITY_IDS } from '../data/tribes';
 import { UNIT_IDS } from '../data/units';
 import { TALENT_IDS } from '../data/warlord';
-import { levelCost, levelHours } from '../engine/construction';
+import { levelCost, levelHours } from '../engine/village';
 import { hasWikiPage, searchWiki, WIKI_PAGES, wikiPage } from './pages';
 import { TOPIC_IDS, type WikiPage } from './types';
 

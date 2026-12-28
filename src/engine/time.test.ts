@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction } from './actions';
+import { checkSend } from './army';
+import { villagesOf } from './world';
 import { newGame } from './newGame';
 import { withoutRivals } from './testing';
-import { levelHours } from './construction';
-import { netProduction, storageCaps } from './village';
-import { marchHours } from './world';
-import { advance } from './time';
-import { simulateBattle } from './combat/simulate';
+import { levelHours, netProduction, storageCaps } from './village';
+import { advance, simulateBattle } from './drills';
 import { createRng } from './rng';
-import { emptyUnits, trainingPointsPerHour, UNITS, type UnitCounts } from '../data/units';
-import { LOYALTY_REGEN } from './conquest';
+import { LOYALTY_REGEN } from '../data/rules';
 import type { GameAction, GameState } from './types';
+import { emptyUnits, trainingPointsPerHour, UNITS, type UnitCounts } from '../data/units';
 import type { WorldSpeed } from '../data/speed';
 
 const run = (s: GameState, a: GameAction): GameState => {
@@ -100,7 +99,8 @@ describe('world speed', () => {
     const rich = newGame(1, 'normal', 'norse', { speed: custom({ produce: 100 }) });
     expect(netProduction(rich, rich.villages.v1).timber).toBe(4 * netProduction(base, base.villages.v1).timber);
     const fast = newGame(1, 'normal', 'norse', { speed: custom({ march: 75 }) });
-    expect(marchHours(fast, 10, 5)).toBeCloseTo(marchHours(base, 10, 5) / 3, 9);
+    const travel = (s: GameState) => checkSend(s, 'v1', villagesOf(s, 'barbarian').at(-1)!.id, units({ axe: 1 })).travel;
+    expect(travel(fast)).toBeCloseTo(travel(base) / 3, 9);
   });
 
   it('a preset is the same world at a different pace: game times do not change', () => {

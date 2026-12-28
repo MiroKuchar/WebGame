@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { DIFFICULTIES } from '../data/tribes';
-import { villagesOf } from './lookup';
+import { villagesOf } from './world';
 import { newGame } from './newGame';
-import { advance } from './time';
+import { advance } from './drills';
+import { type NewsItem, newsStories, newsText, storyPlaces, worldNews } from './news';
 import { levelForPeople, levelName } from '../data/villageLevels';
-import { newsStories, newsText, storyPlaces, worldNews, type NewsItem } from './news';
 
 describe('observer mode', () => {
   it('gives the middle of the land to one more clan and leaves the player out', () => {

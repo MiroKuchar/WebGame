@@ -1,12 +1,12 @@
 import { BUILDINGS } from '../../data/buildings';
 import { whenText } from '../../engine/calendar';
+import { subUnits, totalUnits } from '../../engine/army';
+import { waveLabel } from '../../engine/clans';
+import { type BattleReport, type BattleResult, type GameState, type Owner, type Report, reportClass, type ScoutReport } from '../../engine/types';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
 import { APPROACHES, DOCTRINES, OPENINGS } from '../../data/tactics';
 import { TRAITS } from '../../data/traits';
 import { UNIT_IDS, UNITS } from '../../data/units';
-import { subUnits, totalUnits } from '../../engine/army';
-import { waveLabel } from '../../engine/aiIntel';
-import { reportClass, type BattleReport, type BattleResult, type GameState, type Owner, type Report, type ScoutReport } from '../../engine/types';
 import { useGame, useGameState } from '../../store/gameStore';
 import { useState } from 'react';
 import { ClanLink, VillageLink } from '../dossier/Links';

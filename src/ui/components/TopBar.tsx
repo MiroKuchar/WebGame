@@ -1,13 +1,14 @@
 import { useEffect } from 'react';
 import { RESOURCE_INFO, RESOURCE_KEYS, type ResourceKey } from '../../data/resources';
 import { hoursText } from '../../engine/calendar';
-import { useLiveStock } from '../live';
 import type { Village } from '../../engine/types';
 import { talentsPending } from '../../engine/warlord';
-import { relicCountdown, relicsOf } from '../../engine/realm';
-import { dominionCountdown, onSide } from '../../engine/alliance';
+import { dominionCountdown, relicCountdown } from '../../engine/realm';
+import { playerVillages, relicsOf } from '../../engine/world';
+import { onSide } from '../../engine/alliance';
 import { ownerName } from '../../engine/diplomacy';
-import { netProduction, playerVillages, storageCaps } from '../../engine/village';
+import { netProduction, storageCaps } from '../../engine/village';
+import { useLiveStock } from '../live';
 import { useGame, useGameState, type View } from '../../store/gameStore';
 import { useWiki } from '../../wiki/store';
 import { ClockControls } from './ClockControls';

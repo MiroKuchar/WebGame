@@ -1,7 +1,7 @@
 import { useMemo, type KeyboardEvent } from 'react';
 import { clockOf, dayOf, whenText } from '../../engine/calendar';
 import { ownerName } from '../../engine/diplomacy';
-import { NEWS_TOPICS, newsStories, topicOf, type NewsItem, type NewsKind, type NewsPart, type NewsStory, type NewsTopic } from '../../engine/news';
+import { NEWS_TOPICS, type NewsItem, type NewsKind, type NewsPart, newsStories, type NewsStory, type NewsTopic, topicOf } from '../../engine/news';
 import type { BattleReport, GameState, Owner, TribeId } from '../../engine/types';
 import { totalUnits } from '../../engine/army';
 import { Eta } from '../components/Eta';

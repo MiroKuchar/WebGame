@@ -6,15 +6,15 @@
  * Prints, every four days: villages and armies, clan-against-clan battles and their size, farming,
  * scouting and captures. Run several seeds side by side as separate processes.
  */
+import './engine';
 import { CULTURE_IDS } from '../src/data/cultures';
 import { WORLD_SIZE_IDS, type WorldSizeId } from '../src/data/worldSize';
 import { DIFFICULTY_IDS, type Difficulty } from '../src/data/tribes';
-import { armyWorth, isFresh, sumResources } from '../src/engine/aiIntel';
+import { advance, armyWorth, isFresh, sumResources } from '../src/engine/drills';
 import { ownedTroops, totalUnits } from '../src/engine/army';
 import { aliveTribes } from '../src/engine/diplomacy';
-import { villagesOf } from '../src/engine/lookup';
+import { villagesOf } from '../src/engine/world';
 import { newGame } from '../src/engine/newGame';
-import { advance } from '../src/engine/time';
 import type { BattleReport } from '../src/engine/types';
 import { population } from '../src/engine/village';
 

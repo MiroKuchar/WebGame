@@ -5,15 +5,16 @@ import { emptyUnits, type UnitCounts } from '../data/units';
 import { seasonOf } from '../data/seasons';
 import { MIN_HEALTH_TO_LEAD, POINTS_PER_LEVEL, xpToNext } from '../data/warlord';
 import { applyAction } from './actions';
-import { applyLeader, planEffects } from './combat/modifiers';
-import { checkSend } from './movement';
+import { planEffects } from './battle';
+import { checkSend } from './army';
 import { newGame } from './newGame';
-import { OASIS_QUIET_HOURS, OASIS_RANGE } from './oasis';
-import { withoutRivals, nextHour } from './testing';
+import { OASIS_QUIET_HOURS, OASIS_RANGE } from '../data/rules';
+import { nextHour, withoutRivals, travelHours } from './testing';
 import type { BattleReport, GameAction, GameEvent, GameState, Village } from './types';
 import { grossProduction, netProduction } from './village';
 import { leaderBonus, xpForKills } from './warlord';
-import { distance, reveal, travelHours } from './world';
+import { distance } from './world';
+import { gainXp, withLeader, reveal } from './drills';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -78,8 +79,7 @@ describe('the Hero', () => {
     expect(led.warlord.homeId).toBe('v1');
   });
 
-  it('a won battle that pushes past the threshold raises the level and grants points', async () => {
-    const { gainXp } = await import('./warlord');
+  it('a won battle that pushes past the threshold raises the level and grants points', () => {
     const s = game();
     const events: GameEvent[] = [];
     const gained = gainXp(s, xpToNext(1) + xpToNext(2), events);
@@ -99,8 +99,7 @@ describe('the Hero', () => {
     expect(plain).toMatchObject({ openingDef: 1, attLoss: 1, rangedDefOpening: 1, rangedDef: 1 });
     s.warlord.talents.push('ambusher', 'warcaller', 'trickster');
     const b = leaderBonus(s.warlord, camp);
-    const e = planEffects(defaultPlan('raid'), []);
-    applyLeader(e, b);
+    const e = withLeader(planEffects(defaultPlan('raid'), []), b);
     expect(e.opening.def).toBeCloseTo(0.85);
     expect(e.all.attLoss).toBeCloseTo(0.92);
     expect(e.opening.defClass.ranged).toBeCloseTo(0.7);
@@ -254,7 +253,7 @@ describe('oases', () => {
     expect(!low.ok && low.error).toMatch(/Main Building level 5/);
     const far = Object.values(s.villages).find((v) => v.oasis && distance(v, s.villages.v1) > OASIS_RANGE)!;
     far.troops = units({});
-    reveal(s.world, far.x, far.y, 1);
+    reveal(s, far.x, far.y, 1);
     s.villages.v1.buildings.hall = 5;
     const r = applyAction(s, { type: 'claimOasis', villageId: 'v1', oasisId: far.id });
     expect(!r.ok && r.error).toMatch(/Too far/);

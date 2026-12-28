@@ -1,7 +1,6 @@
 import { ownerName } from '../../engine/diplomacy';
-import { stationedAbroad } from '../../engine/guests';
+import { playerVillages, stationedAbroad } from '../../engine/world';
 import type { GameState, Village } from '../../engine/types';
-import { playerVillages } from '../../engine/village';
 import { useGame } from '../../store/gameStore';
 import { VillageLink } from '../dossier/Links';
 import { Icon } from '../icons/Icon';

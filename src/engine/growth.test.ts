@@ -6,13 +6,14 @@ import { hoursToNextSeason, SEASON_HOURS, SEASON_IDS, SEASONS, seasonOf } from '
 import { defaultPlan } from '../data/tactics';
 import { emptyUnits, type UnitCounts } from '../data/units';
 import { applyAction } from './actions';
-import { neutralEffects } from './combat/modifiers';
-import { simulateBattle, takeLoot } from './combat/simulate';
-import { checkSend } from './movement';
+import { neutralEffects, simulateBattle } from './drills';
+import { takeLoot } from './battle';
+import { checkSend } from './army';
 import { newGame } from './newGame';
-import { researchLevel, researchMods } from './research';
+import { researchLevel } from './world';
+import { researchMods } from './research';
 import { createRng } from './rng';
-import { withoutRivals, nextHour } from './testing';
+import { nextHour, withoutRivals } from './testing';
 import type { GameAction, GameState } from './types';
 import { netProduction } from './village';
 

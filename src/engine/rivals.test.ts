@@ -1,20 +1,17 @@
-import { nextHour, setTime } from './testing';
+import { nextHour, setTime, travelHours } from './testing';
+import { applyAction } from './actions';
+import { diplomacyTurn, planOf, planStrike, reveal } from './drills';
+import { checkSend, ownedTroops } from './army';
+import { attitude, hasPact, pactAnswer, tributeGain } from './diplomacy';
+import { COALITION_START, RIVAL_MIN_HOME_DISTANCE } from '../data/rules';
+import { distance, isExplored, villagesOf } from './world';
+import { newGame } from './newGame';
+import type { BattleReport, GameAction, GameEvent, GameState, TribeId, Village } from './types';
+import { population } from './village';
 import { describe, expect, it } from 'vitest';
 import { RESOURCE_KEYS } from '../data/resources';
 import { BETRAYAL, DIFFICULTIES, GRIEVANCE, PACT_HOURS, PERSONALITIES } from '../data/tribes';
 import { emptyUnits, UNIT_IDS, UNITS, type UnitCounts } from '../data/units';
-import { applyAction } from './actions';
-import { planOf } from './aiIntel';
-import { planStrike } from './aiWar';
-import { ownedTroops } from './army';
-import { attitude, COALITION_START, diplomacyTurn, hasPact, pactAnswer, tributeGain } from './diplomacy';
-import { villagesOf } from './lookup';
-import { checkSend } from './movement';
-import { newGame } from './newGame';
-import { RIVAL_MIN_HOME_DISTANCE } from './worldgen';
-import type { BattleReport, GameAction, GameEvent, GameState, TribeId, Village } from './types';
-import { population } from './village';
-import { distance, isExplored, reveal, travelHours } from './world';
 
 const units = (u: Partial<UnitCounts>): UnitCounts => ({ ...emptyUnits(), ...u });
 const run = (state: GameState, action: GameAction): GameState => {
@@ -94,7 +91,7 @@ describe('rival tribes: growth and war', () => {
     s.tribes[t].attitude.player = -80;
     const plan = planOf(s.tribes[t]);
     plan.sightings.v1 = { at: s.time, troops: { ...s.villages.v1.troops }, wall: 0, loyalty: 100, resources: { ...s.villages.v1.resources } };
-    return { t, cap, plan, strike: () => planStrike(s, s.tribes[t], plan, PERSONALITIES.aggressor) };
+    return { t, cap, plan, strike: () => planStrike(s, s.tribes[t], PERSONALITIES.aggressor) };
   };
 
   it('a warlike tribe goes for a rich, weak player once the peace is over', () => {
@@ -111,7 +108,7 @@ describe('rival tribes: growth and war', () => {
     expect(strike()?.id).not.toBe('v1');
 
     s.villages.v1.troops = units({ axe: 10 });
-    reveal(s.world, cap.x, cap.y, 1);
+    reveal(s, cap.x, cap.y, 1);
     const check = checkSend(s, 'v1', cap.id, units({ axe: 10 }), 'raid');
     expect(check.ok).toBe(false);
     expect(!check.ok && check.reason).toMatch(/pact/);
@@ -252,7 +249,7 @@ describe('conquest by rivals', () => {
     const cap = capitalOf(s, t);
     cap.troops = units({});
     cap.loyalty = 5;
-    reveal(s.world, cap.x, cap.y, 1);
+    reveal(s, cap.x, cap.y, 1);
     s.villages.v1.troops = units({ axe: 40, noble: 1 });
     s.movements.push({
       id: 'mX', kind: 'assault', homeId: 'v1', fromId: 'v1', toId: cap.id, troops: units({ axe: 40, noble: 1 }),

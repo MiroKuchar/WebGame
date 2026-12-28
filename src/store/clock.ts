@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import type { GameEvent, GameState } from '../engine/types';
+import { nextPlayerEventAt } from '../engine/time';
+import { timeStands } from '../engine/world';
+import { HOURS_PER_DAY } from '../data/rules';
 import { useGame } from './gameStore';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../data/achievements';
 import { seasonOf } from '../data/seasons';
-import { nextPlayerEventAt, timeStands } from '../engine/time';
-import { HOURS_PER_DAY } from '../engine/calendar';
 
 /**
  * Real time. The world clock runs at the world's speed (25× by default: a game hour every 2 min 24 s)

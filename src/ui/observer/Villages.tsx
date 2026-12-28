@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { RESOURCE_KEYS } from '../../data/resources';
-import { defenseOf, offenseOf, ROLE_NAME } from '../../engine/aiPlan';
+import { defenseOf, offenseOf, ROLE_NAME } from '../../engine/clans';
 import { ownedTroops, totalUnits } from '../../engine/army';
 import type { GameState, Owner, Village, VillageRole } from '../../engine/types';
 import { netProduction, population, storageCaps } from '../../engine/village';

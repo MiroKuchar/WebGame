@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { whenText } from '../../engine/calendar';
-import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../../data/achievements';
-import { statPoint } from '../../engine/chronicle';
+import { statPoint } from '../../engine/records';
 import type { StatPoint, StatTotals } from '../../engine/types';
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../../data/achievements';
 import { useGameState } from '../../store/gameStore';
 import { Help } from '../components/Help';
 import { Pager } from '../components/Pager';

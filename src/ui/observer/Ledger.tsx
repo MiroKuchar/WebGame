@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CULTURES } from '../../data/cultures';
 import { RESOURCE_INFO, RESOURCE_KEYS } from '../../data/resources';
-import { PHASE_NAME } from '../../engine/aiPlan';
+import { PHASE_NAME } from '../../engine/clans';
 import type { GameState, TribeId, VillageRole } from '../../engine/types';
-import { ledgerRow, type LedgerRow } from '../../engine/worldStats';
+import { ledgerRow, type LedgerRow } from '../../engine/records';
 import { fmt } from '../charts/chartUtils';
 import { AllianceTable } from '../components/AllianceBoard';
 import { VictoryBoard } from '../components/VictoryBoard';

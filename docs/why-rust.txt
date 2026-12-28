@@ -1,0 +1,115 @@
+WHY EMBERWILD'S ENGINE IS WRITTEN IN RUST, AND ITS SCREENS IN TYPESCRIPT
+=========================================================================
+
+THE SHORT ANSWER
+
+Since M20 all the rules of the game (the world, the clans, the battles) are
+written in Rust and run in the browser as WebAssembly. The screens, the wiki
+and the saves stay in TypeScript, which is what browsers and React are made
+for.
+
+You notice it most when you come back after a long absence: ten game days
+away on a Large world now take 1.5 seconds instead of 8.5.
+
+
+THE LANGUAGES COMPARED (on your Mac, before the rewrite)
+
+  The same small calculations, written in each language. All versions gave
+  exactly the same results. Times in milliseconds, lower is better.
+
+                                 C    C++   Rust   Rust in     TypeScript
+                                                   a browser*
+  1 million battles             890    900    945    2,030       2,270
+  1 million battles, simpler    545    545    615      620       1,080
+    formula**
+  Finding the nearest enemy     280    245    280      345         780
+    village, 100 rounds
+
+  *  Compiled to WebAssembly, the only way a browser can run Rust, C or C++.
+     Run in Node, which uses the same JavaScript engine as Chrome. I did not
+     measure C or C++ this way.
+  ** A square root instead of the general power function.
+
+  C, C++ and Rust are about equally fast. Rust was chosen because it also
+  rules out the memory bugs that C and C++ allow.
+
+
+THE WHOLE ENGINE, BEFORE AND AFTER (Normal difficulty, computer clans only)
+
+  One game hour, in milliseconds:
+
+  World                    TypeScript   Rust, catching up   Rust, hour by hour
+  Small, hour 600               9              1.5                  3.8
+  Large, hour 600              60              7.6                 16.3
+  Huge,  hour 480              54              9.0                 21.5
+
+  The Rust times include handing the changes over to the screens. Catching up
+  goes in long steps, so there is less to hand over.
+
+  While you play, on a Large world at 25x (an update every half second):
+
+                             TypeScript     Rust
+  Typical update                  2 ms     3.6 ms
+  Longest pause                  22 ms     8.4 ms
+
+  The typical update costs a little more than before: that is the handover.
+  The longest one, the only one you could ever notice, is much shorter.
+
+  In the browser (work per second of play, late Large world):
+
+  Screen     Scripts before   after      Everything, drawing too, before   after
+  Village             93 ms   37 ms                             211 ms    171 ms
+  Map                 71 ms   47 ms                             303 ms    292 ms
+
+  Most of the Map's work is drawing, which the engine does not touch.
+
+  The balance backtest (60 games of 300 hours) plays in 7 seconds.
+
+
+HOW THE TWO PARTS WORK TOGETHER
+
+  - The world lives in the engine. The screens keep a copy of it.
+  - After every change the engine says only what is different, and the copy is
+    brought up to date.
+  - What the screens want to know (may I build this? how would this battle
+    go?) they ask the engine. Answers are remembered until the world changes.
+  - Names, costs and balance numbers are written down once, in src/data. The
+    Rust tables are generated from them, so the wiki, the screens and the
+    engine cannot disagree.
+  - If the engine ever crashes, it starts again and reads the world back from
+    the copy.
+
+
+HOW I KNOW THE RULES ARE STILL THE SAME
+
+  - Old and new engine played the same worlds side by side, on all three
+    difficulties, and were compared after every step: identical. For this
+    comparison Rust used the old engine's way of working out powers. The
+    engine in the game uses its own, which can differ in the last of about 16
+    digits.
+  - Well over a million questions the screens can ask were put to both, with
+    the same answers.
+  - The balance backtest gives exactly the same table as before.
+  - The 240 tests from before, adapted to the new way in, pass on the Rust
+    engine, and 9 new ones watch the handover.
+
+
+WHAT IT COSTS
+
+  - Changing a rule now needs Rust installed and a build of about 40 seconds
+    (npm run engine). Changing a number in src/data needs it too. Working on
+    the screens does not: the built engine is part of the project.
+  - The first visit loads about 630 KB more, compressed.
+  - Two languages instead of one.
+
+
+STILL EASY TO OPTIMIZE
+
+  Both are in the drawing, not in the engine, and neither is in the game yet.
+  Measured before the rewrite, in a browser without a graphics card, so the
+  gain on your screen may be smaller:
+
+  1. Update the clock 10 times a second instead of on every frame. The Map's
+     work more than halved (309 to 136 ms per second). A small change.
+  2. Cheaper village animations (shields, flags, smoke, mill). With all of
+     them off, the Village's work more than halved (186 to 82 ms per second).

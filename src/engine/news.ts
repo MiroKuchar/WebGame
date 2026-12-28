@@ -1,12 +1,12 @@
 import { whenText } from './calendar';
-import { RELICS, RELIC_HOLD_HOURS, RELICS_TO_WIN } from '../data/relics';
-import { levelForPeople, levelName } from '../data/villageLevels';
-import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../data/alliances';
 import { membersOf } from './alliance';
 import { totalUnits } from './army';
 import { ownerName } from './diplomacy';
-import { reportClass, type BattleReport, type ClanPhase, type AllianceId, type GameState, type Owner, type Side, type VillageId } from './types';
+import { type AllianceId, type BattleReport, type ClanPhase, type GameState, type Owner, reportClass, type Side, type VillageId } from './types';
 import { population } from './village';
+import { RELICS, RELIC_HOLD_HOURS, RELICS_TO_WIN } from '../data/relics';
+import { levelForPeople, levelName } from '../data/villageLevels';
+import { DOMINION_HOLD_HOURS, DOMINION_SHARE } from '../data/alliances';
 
 /** What clans do when they enter a phase. */
 const PHASE_NEWS: Record<ClanPhase, string> = {

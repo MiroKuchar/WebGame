@@ -1,24 +1,23 @@
 import { fmt } from '../charts/chartUtils';
-import { stationedAbroad } from '../../engine/guests';
+import { oasesHeldBy, playerVillages, researchLevel, researchOf, stationedAbroad, warlordAt } from '../../engine/world';
+import { checkTrain, expansionSlots, totalUnits, trainingHoursLeft, unitsUpkeep } from '../../engine/army';
+import { checkExchange, checkSendResources, exchangeLeft, exchangeReturn, merchantsAvailable, merchantsNeeded } from '../../engine/market';
+import { oasisSlots } from '../../engine/oasis';
+import { guardBonus } from '../../engine/warlord';
+import { describeStrength } from '../../engine/intel';
+import { ownerName } from '../../engine/diplomacy';
+import { builders, checkUpgrade, currentLevel, netProduction, pendingLevel, popPerLevel, population, storageCaps, targetName } from '../../engine/village';
+import type { ConstructionTarget, GameState, Village } from '../../engine/types';
+import { clockOf, dayOf, whenText } from '../../engine/calendar';
+import { checkResearch, smithyLevel } from '../../engine/research';
 import { GuardNote } from '../components/GuardNote';
 import { Guests, StationedTroops } from '../components/Support';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { BUILDING_IDS, BUILDINGS, EXCHANGE_RATE, MERCHANT_CAPACITY, merchantsFor, wallBonus } from '../../data/buildings';
 import { RESOURCE_INFO, RESOURCE_KEYS, zeroResources, type ResourceKey, type Resources } from '../../data/resources';
-import { TRAINING_BUILDINGS, UNIT_IDS, UNITS, type TrainingBuilding, type UnitId } from '../../data/units';
+import { FIGHTER_IDS, TRAINING_BUILDINGS, UNIT_IDS, UNITS, type TrainingBuilding, type UnitId } from '../../data/units';
 import { DOCTRINE_IDS, DOCTRINES } from '../../data/tactics';
-import { checkTrain, totalExpansionSlots, totalUnits, trainingHoursLeft, unitsUpkeep, usedExpansionSlots } from '../../engine/army';
-import { checkExchange, checkSendResources, exchangeLeft, exchangeReturn, merchantsAvailable, merchantsNeeded } from '../../engine/market';
-import { oasisSlots } from '../../engine/oasis';
-import { oasesHeldBy } from '../../engine/lookup';
-import { unitCost } from '../../engine/realm';
-import { guardBonus, warlordAt } from '../../engine/warlord';
-import { describeStrength } from '../../engine/barbarians';
-import { ownerName } from '../../engine/diplomacy';
-import { builders, checkUpgrade, currentLevel, pendingLevel, targetName } from '../../engine/construction';
-import type { ConstructionTarget, GameState, Village } from '../../engine/types';
 import type { BuildingId } from '../../data/buildings';
-import { netProduction, playerVillages, popPerLevel, population, storageCaps } from '../../engine/village';
 import { useGame, useGameState } from '../../store/gameStore';
 import { Cost } from '../components/Cost';
 import { GuideBanner } from '../components/GuidePanel';
@@ -34,8 +33,6 @@ import { VillageReports } from '../dossier/DossierOverlay';
 import { showOnMap } from '../dossier/store';
 import { Icon } from '../icons/Icon';
 import { Eta, RealDuration } from '../components/Eta';
-import { clockOf, dayOf, whenText } from '../../engine/calendar';
-import { checkResearch, RESEARCHABLE, researchLevel, researchOf, smithyLevel } from '../../engine/research';
 import { RESEARCH_MAX, RESEARCH_STEP, researchCap, researchFactor } from '../../data/research';
 
 type SideTab = 'selected' | 'troops' | 'queue' | 'log';
@@ -67,7 +64,7 @@ export function VillageView({ village, header }: { village: Village; header?: Re
   };
 
   const tabs: { id: SideTab; label: string; badge?: number; warn?: boolean }[] = [
-    { id: 'selected', label: targetName(village, selected) },
+    { id: 'selected', label: targetName(selected) },
     { id: 'troops', label: 'Troops', badge: incoming || undefined, warn: incoming > 0 },
     { id: 'queue', label: 'Queue', badge: queued || undefined },
     { id: 'log', label: watching ? 'Battles' : 'Log' },
@@ -228,7 +225,7 @@ function Details({ game, village, target }: { game: GameState; village: Village;
         <Medallion icon={target.type === 'field' ? RESOURCE_INFO[target.kind].icon : target.id} size="lg" />
         <div className="details-title">
           <h2>
-            {targetName(village, target)}
+            {targetName(target)}
             <Help to={target.type === 'field' ? `field:${target.kind}` : `building:${target.id}`} />
           </h2>
           <span className={level > 0 ? 'level-pill' : 'level-pill none'}>{level > 0 ? `Level ${level}` : 'Not built'}</span>
@@ -271,6 +268,7 @@ function Details({ game, village, target }: { game: GameState; village: Village;
 }
 
 function TrainPanel({ game, village, building }: { game: GameState; village: Village; building: TrainingBuilding }) {
+  const slots = expansionSlots(game, village.owner);
   const watching = useContext(Watching);
   const dispatch = useGame((s) => s.dispatch);
   const [counts, setCounts] = useState<Partial<Record<UnitId, number>>>({});
@@ -285,7 +283,7 @@ function TrainPanel({ game, village, building }: { game: GameState; village: Vil
         <h3>{watching ? 'Troops from here' : 'Train'}</h3>
         {building === 'lodge' && (
           <span className="muted small" title="Each extra village and each Noble takes a slot">
-            Noble slots {usedExpansionSlots(game, village.owner)}/{totalExpansionSlots(game, village.owner)}
+            Noble slots {slots.used}/{slots.total}
           </span>
         )}
         {queue.length > 0 && (
@@ -314,11 +312,11 @@ function TrainPanel({ game, village, building }: { game: GameState; village: Vil
                 <span className="reason small train-ctrl">Needs {BUILDINGS[building].name} level {def.buildingLevel}</span>
               ) : watching ? (
                 <span className="train-ctrl">
-                  <Cost cost={unitCost(game, village.owner, id)} />
+                  <Cost cost={UNITS[id].cost} />
                 </span>
               ) : (
                 <span className="train-ctrl">
-                  <Cost cost={unitCost(game, 'player', id)} have={village.resources} />
+                  <Cost cost={UNITS[id].cost} have={village.resources} />
                   <input
                     type="number"
                     min={1}
@@ -354,7 +352,7 @@ function ResearchPanel({ game, village }: { game: GameState; village: Village })
   const job = researchOf(game, village.owner).job;
   const smithy = smithyLevel(game, village.owner);
   const [ref, rows] = useFit<HTMLDivElement>(58, 2);
-  const paged = usePaged(RESEARCHABLE as UnitId[], rows);
+  const paged = usePaged(FIGHTER_IDS, rows);
   return (
     <section className="train">
       <div className="row-between">
@@ -635,7 +633,7 @@ function QueuePanel({ game, village }: { game: GameState; village: Village }) {
         {village.queue.map((q, i) => (
           <li key={i}>
             <span>
-              {targetName(village, q.target)} → {q.toLevel}
+              {targetName(q.target)} → {q.toLevel}
             </span>
             {q.finishAt !== undefined ? <Eta at={q.finishAt} total={q.totalHours} /> : <span className="muted" title="Waiting for a free builder">waiting · <RealDuration hours={q.totalHours} /></span>}
             {!watching && (

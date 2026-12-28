@@ -10,27 +10,25 @@
  * without it the player does nothing at all.
  * Fails loudly on broken invariants (negative or NaN stock, bad troop counts).
  */
+import './engine';
 import { RESOURCE_KEYS } from '../src/data/resources';
 import { DIFFICULTY_IDS, PERSONALITIES, type Difficulty } from '../src/data/tribes';
 import { UNIT_IDS } from '../src/data/units';
 import { WORLD_SIZE_IDS, type WorldSizeId } from '../src/data/worldSize';
 import { applyAction } from '../src/engine/actions';
-import { aiBuild, aiTrain, DRAFT_EVERY } from '../src/engine/ai';
-import { newClanPlan } from '../src/engine/aiIntel';
-import { farmCamps } from '../src/engine/aiWar';
+import { aiBuild, aiTrain, farmAs, newClanPlan } from '../src/engine/drills';
+import { DRAFT_EVERY } from '../src/data/rules';
 import { ownerName, rankings } from '../src/engine/diplomacy';
-import { villagesOf } from '../src/engine/lookup';
+import { distance, relicHolder, villagesOf } from '../src/engine/world';
 import { newGame } from '../src/engine/newGame';
 import type { GameState, Owner, Village } from '../src/engine/types';
-import { RELIC_IDS, RELICS } from '../src/data/relics';
-import { relicHolder } from '../src/engine/realm';
-import { advise } from '../src/engine/combat/advisor';
+import { advise } from '../src/engine/battle';
 import { estimateDefenders } from '../src/engine/intel';
 import { checkClaim } from '../src/engine/oasis';
 import { canLead, leaderBonus, talentsPending } from '../src/engine/warlord';
-import { STAT_IDS, TALENT_IDS } from '../src/data/warlord';
 import { totalUnits } from '../src/engine/army';
-import { distance } from '../src/engine/world';
+import { RELIC_IDS, RELICS } from '../src/data/relics';
+import { STAT_IDS, TALENT_IDS } from '../src/data/warlord';
 import { emptyUnits } from '../src/data/units';
 
 const args = process.argv.slice(2);
@@ -99,7 +97,7 @@ function summary() {
     const h = relicHolder(s, r);
     return `${RELICS[r].icon} ${h && h.owner !== 'barbarian' ? ownerName(s, h.owner) : '—'}`;
   });
-  console.log('Relics:', relics.join('  '), s.relicRace ? `· race: ${ownerName(s, s.relicRace.owner)} since hour ${s.relicRace.since}` : '');
+  console.log('Relics:', relics.join('  '), s.relicRace ? `· race: ${ownerName(s, s.relicRace.side)} since hour ${s.relicRace.since}` : '');
   if (s.pacts.length) console.log('Pacts:', s.pacts.map((p) => `${ownerName(s, p.a)} + ${ownerName(s, p.b)} (to hour ${p.until})`).join('; '));
 }
 
@@ -141,15 +139,15 @@ function botWarlord(): void {
 }
 
 const dayMs: number[] = [];
-const botPlan = newClanPlan();
+let botPlan = newClanPlan();
 for (let i = 0; i < hours && !s.outcome; i++) {
   if (bot) {
     for (const v of villagesOf(s, 'player')) {
       // A careful player: grows, keeps a mixed army at home and lives off the nearest camps.
       if (v.buildings.barracks >= 2) botPlan.phase = 'farming';
-      const saving = aiBuild(s, v, PERSONALITIES.builder, botPlan);
-      if (i % DRAFT_EVERY === 0) aiTrain(s, v, PERSONALITIES.builder, botPlan, saving);
-      farmCamps(s, v, botPlan);
+      const saving = aiBuild(s, v, PERSONALITIES.builder);
+      if (i % DRAFT_EVERY === 0) aiTrain(s, v, PERSONALITIES.builder, saving);
+      botPlan = farmAs(s, v, botPlan);
     }
     botWarlord();
   }

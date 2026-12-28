@@ -9,8 +9,8 @@ export interface Rng {
   int(min: number, max: number): number;
   /** Random element of a non-empty array. */
   pick<T>(items: readonly T[]): T;
-  /** Current internal state, to store back into GameState. */
-  readonly state: number;
+  /** Where it stands, to store or to go on from. */
+  state: number;
 }
 
 export function createRng(state: number): Rng {
@@ -29,10 +29,8 @@ export function createRng(state: number): Rng {
     get state() {
       return s;
     },
+    set state(to) {
+      s = to >>> 0;
+    },
   };
-}
-
-/** Derive an independent stream, e.g. for Monte Carlo runs that must not disturb the game RNG. */
-export function forkSeed(state: number, salt: number): number {
-  return createRng((state ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0).int(0, 0xffffffff);
 }

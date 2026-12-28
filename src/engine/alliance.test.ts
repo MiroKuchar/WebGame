@@ -4,21 +4,15 @@ import { WORLD_SIZE_IDS, WORLD_SIZES, clansIn } from '../data/worldSize';
 import { ABOUT_MAX, MOTTO_MAX } from '../data/allianceTexts';
 import { emptyUnits } from '../data/units';
 import { applyAction } from './actions';
-import { allianceTurn, checkInvite, submissionAnswer, submitRatio } from './aiAlliance';
-import { allied, allianceOf, foundAlliance, joinAlliance, leaveAlliance, memberLimit, sideOf, sideStandings } from './alliance';
-import { mayHoldPost } from './allianceCharter';
-import { planOf } from './aiIntel';
-import { mayAttack } from './aiWar';
-import { PERSONALITIES } from '../data/tribes';
+import { advance, allianceTurn, checkVictory, foundAlliance, joinAlliance, leaveAlliance, mayAttack, planOf } from './drills';
+import { allianceOf, allied, checkInvite, mayHoldPost, memberLimit, sideOf, sideStandings, submissionAnswer, submitRatio } from './alliance';
 import { hasPact } from './diplomacy';
-import { villagesNear, villagesOf, withLookup } from './lookup';
-import { checkSend } from './movement';
+import { distance, villagesNear, villagesOf } from './world';
+import { checkSend } from './army';
 import { newGame } from './newGame';
-import { checkVictory } from './realm';
-import { advance } from './time';
 import { setTime } from './testing';
 import type { GameEvent, GameState, TribeId } from './types';
-import { distance } from './world';
+import { PERSONALITIES } from '../data/tribes';
 
 const seat = (s: GameState, id: TribeId) => villagesOf(s, id)[0];
 const act = (s: GameState, a: Parameters<typeof applyAction>[1]) => {
@@ -281,13 +275,11 @@ describe('world sizes', () => {
   it('the index of near villages agrees with looking at every one', () => {
     const s = newGame(9, 'normal', 'celts', { size: 'medium' });
     const vs = s.villageOrder.map((id) => s.villages[id]);
-    withLookup(s, () => {
-      for (const from of [[vs[0]], vs.slice(3, 9), [vs.at(-1)!]]) {
-        for (const range of [5, 14, 28]) {
-          expect(villagesNear(s, from, range).map((v) => v.id)).toEqual(vs.filter((v) => from.some((f) => distance(f, v) <= range)).map((v) => v.id));
-        }
+    for (const from of [[vs[0]], vs.slice(3, 9), [vs.at(-1)!]]) {
+      for (const range of [5, 14, 28]) {
+        expect(villagesNear(s, from, range).map((v) => v.id)).toEqual(vs.filter((v) => from.some((f) => distance(f, v) <= range)).map((v) => v.id));
       }
-    });
+    }
     // A moved village is found where it now stands.
     Object.assign(vs[1], { x: vs[0].x + 1, y: vs[0].y });
     expect(villagesNear(s, [vs[0]], 2)).toContain(vs[1]);
